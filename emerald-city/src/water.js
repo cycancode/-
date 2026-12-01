@@ -1,0 +1,65 @@
+// Elliott Bay / Puget Sound: analytic sky reflections, sun glitter, city-light streaks.
+import * as THREE from 'three';
+import { U, ATM_GLSL } from './atmosphere.js';
+
+export function createWater() {
+  const g = new THREE.PlaneGeometry(90000, 90000, 1, 1);
+  g.rotateX(-Math.PI / 2);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: U,
+    vertexShader: /* glsl */ `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vW;
+      ${ATM_GLSL}
+      vec2 waveGrad(vec2 p, float t){
+        // sum of directional sine waves + noise gradient: cheap, stable at distance
+        vec2 g = vec2(0.0);
+        float a = 1.0, f = 1.0;
+        for (int i = 0; i < 5; i++) {
+          float fi = float(i);
+          vec2 d = normalize(vec2(cos(fi * 1.7 + 0.6), sin(fi * 1.7 + 0.6)));
+          float ph = dot(p, d) * 0.11 * f + t * (0.9 + fi * 0.37) * sqrt(f);
+          g += d * cos(ph) * a;
+          a *= 0.62; f *= 1.9;
+        }
+        return g;
+      }
+      void main(){
+        vec2 p = vW.xz;
+        vec3 vv = cameraPosition - vW; float dist = length(vv); vec3 V = vv / dist;
+        float t = uTime;
+        float e = 0.6;
+        float n0 = fbm(p * 0.16 + vec2(t * 0.11, t * 0.07));
+        vec2 ng = vec2(fbm(p * 0.16 + vec2(e, 0.0) + vec2(t * 0.11, t * 0.07)) - n0, fbm(p * 0.16 + vec2(0.0, e) + vec2(t * 0.11, t * 0.07)) - n0) / e;
+        float chop = mix(0.16, 0.30, uRain);
+        float farFade = 1.0 / (1.0 + dist * 0.0012);
+        vec2 grad = waveGrad(p, t) * 0.055 * farFade + ng * chop * mix(0.25, 1.0, farFade);
+        vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
+        vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.002; R = normalize(R);
+        float ndv = max(dot(N, V), 0.0);
+        float fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
+        vec3 refl = skyColor(R, 0.0);
+        vec3 deep = vec3(0.012, 0.045, 0.055) * (uAmb * 1.6 + uLightCol * 0.10) ;
+        // subsurface scatter toward the light on wave faces
+        deep += vec3(0.02, 0.09, 0.08) * uLightCol * 0.06 * max(dot(N.xz, -normalize(uLightDir.xz + 1e-4)), 0.0);
+        vec3 col = mix(deep, refl, fres);
+        // sun / moon glitter path
+        float sd = max(dot(R, uLightDir), 0.0);
+        col += uLightCol * (pow(sd, 900.0) * 28.0 + pow(sd, 90.0) * 0.55) * (1.0 - uRain);
+        // night: smeared reflections of the waterfront
+        if (uNight > 0.01) {
+          float shore = smoothstep(-520.0, -34.0, p.x) * step(p.x, -30.0) * smoothstep(-1300.0, -900.0, p.y) * smoothstep(2100.0, 1650.0, p.y);
+          float col1 = vnoise(vec2(p.y * 0.09 + N.x * 30.0, p.x * 0.012)), col2 = vnoise(vec2(p.y * 0.031 + N.x * 22.0, p.x * 0.02 + 7.0));
+          float streak = smoothstep(0.58, 0.9, col1) + 0.5 * smoothstep(0.5, 0.9, col2);
+          vec3 lc = mix(vec3(1.0, 0.62, 0.3), vec3(0.6, 0.8, 1.0), vnoise(vec2(p.y * 0.02, 3.0)));
+          col += lc * streak * shore * shore * 0.30 * uNight * (0.15 + fres) * 2.0;
+        }
+        col = applyFog(col, vW);
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
+  const m = new THREE.Mesh(g, mat);
+  m.frustumCulled = false;
+  m.renderOrder = -1;
+  return m;
+}

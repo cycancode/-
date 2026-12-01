@@ -1,0 +1,140 @@
+// Ambient traffic (signal-obeying, car-following) and parked cars, all instanced.
+import * as THREE from 'three';
+import { rng, lerp, clamp } from './util.js';
+import { aveX, stZ, N_AVE, N_ST, ST_Z0, inPark, PARK } from './world.js';
+import { buildCar, paintMaterial, restMaterial, blobMaterial, blobGeometry } from './car.js';
+import { terrainPose } from './vehicle.js';
+import { setSignalPhase, makeGlows } from './props.js';
+
+const PAINTS = [0x0d0f12, 0x15171a, 0xb9bcc0, 0xd8d9d6, 0x8a8d90, 0x5b6066, 0x7a1414, 0x10284a, 0x1d3a2c, 0x6f6a5c, 0xc8c2b0, 0x23425e, 0x30343a, 0x9a5a12, 0xe8e8e6];
+const TYPES = ['sedan', 'suv', 'coupe', 'sedan', 'suv'];
+const _m = new THREE.Matrix4(), _c = new THREE.Color();
+
+export class Traffic {
+  constructor(scene, density = 1) {
+    const R = rng(4242);
+    this.cars = []; this.parked = []; this.lanes = [];
+    // ---- lanes ----
+    for (let k = 0; k < N_AVE; k++) {
+      if (k === 3 || k === 4) continue;
+      for (const dir of [1, -1]) for (const off of [1.75, 5.25]) {
+        if (k === 0 && off > 3) continue;
+        this.lanes.push({ axis: 'z', line: aveX(k) - dir * off, dir, a0: ST_Z0 + 6, a1: stZ(N_ST - 1) - 6, n: Math.round((off < 3 ? 5 : 3) * density), speed: off < 3 ? 13 : 10.5 });
+      }
+    }
+    for (let j = 0; j < N_ST; j++) {
+      if (j === 7 || j === 8) continue;
+      for (const dir of [1, -1]) this.lanes.push({ axis: 'x', line: stZ(j) + dir * 1.75, dir, a0: 4, a1: 796, n: Math.round(2 * density), speed: 11 });
+    }
+    for (const lane of this.lanes) {
+      lane.cars = [];
+      for (let i = 0; i < lane.n; i++) {
+        const car = { lane, s: lerp(lane.a0, lane.a1, (i + R() * 0.7) / lane.n), v: lane.speed, vmax: lane.speed * lerp(0.85, 1.15, R()), type: Math.floor(R() * TYPES.length), color: PAINTS[Math.floor(R() * PAINTS.length)], bump: 0, x: 0, z: 0, braking: 0 };
+        lane.cars.push(car); this.cars.push(car);
+      }
+    }
+    // ---- parked cars on the cross streets ----
+    for (let j = 0; j < N_ST; j++) for (const side of [1, -1]) for (let k = 0; k < N_AVE - 1; k++) for (let sl = 0; sl < 10; sl++) {
+      if (R() > 0.13 * density) continue;
+      const x = aveX(k) + 19 + sl * 6.9 + (R() - 0.5) * 0.5, z = stZ(j) + side * (6.05 + (R() - 0.5) * 0.25);
+      if ((j === 7 || j === 8) && x > PARK.x0 - 10 && x < PARK.x1 + 10) continue;
+      if (inPark(x, z)) continue;
+      this.parked.push({ x, z, heading: side > 0 ? Math.PI / 2 : -Math.PI / 2, type: Math.floor(R() * TYPES.length), color: PAINTS[Math.floor(R() * PAINTS.length)] });
+    }
+    // ---- instanced meshes per body type ----
+    this.sets = TYPES.map((t, ti) => {
+      const car = buildCar(t, false);
+      const n = this.cars.filter((c) => c.type === ti).length + this.parked.filter((c) => c.type === ti).length;
+      const paint = new THREE.InstancedMesh(car.paint, paintMaterial(0xffffff), Math.max(n, 1));
+      const rest = new THREE.InstancedMesh(car.rest, restMaterial({ uBrake: { value: 0 }, uHead: { value: 1 } }), Math.max(n, 1));
+      const blob = new THREE.InstancedMesh(blobGeometry(car.spec), blobMaterial(), Math.max(n, 1));
+      for (const m of [paint, rest, blob]) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); }
+      paint.castShadow = rest.castShadow = true; paint.receiveShadow = true; blob.renderOrder = 2;
+      return { paint, rest, blob, count: 0 };
+    });
+    for (const list of [this.parked, this.cars]) for (const c of list) {
+      const set = this.sets[c.type]; c.idx = set.count++;
+      set.paint.setColorAt(c.idx, _c.setHex(c.color));
+    }
+    for (const p of this.parked) {
+      const set = this.sets[p.type];
+      terrainPose(_m, p.x, p.z, p.heading);
+      set.paint.setMatrixAt(p.idx, _m); set.rest.setMatrixAt(p.idx, _m); set.blob.setMatrixAt(p.idx, _m);
+    }
+    for (const s of this.sets) { s.paint.instanceColor.needsUpdate = true; }
+    // headlight / taillight sprites for moving traffic
+    const gl = [];
+    for (let i = 0; i < this.cars.length; i++) gl.push({ p: [0, 0, 0], c: [4.5, 4.2, 3.6], s: 1.0 }, { p: [0, 0, 0], c: [4.0, 0.25, 0.12], s: 0.9 });
+    this.glows = makeGlows(gl); scene.add(this.glows);
+    this.phase = -1; this.time = 0;
+    // parked-car spatial hash for collisions
+    this.grid = new Map();
+    for (const p of this.parked) { const k = Math.floor(p.x / 12) * 8192 + Math.floor(p.z / 12); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(p); }
+    this._near = [];
+  }
+
+  /** Vehicles (as circles) near a point, for player collision. */
+  near(x, z, r) {
+    const out = this._near; out.length = 0;
+    const cx = Math.floor(x / 12), cz = Math.floor(z / 12);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const a = this.grid.get((cx + i) * 8192 + cz + j); if (!a) continue;
+      for (const p of a) if (Math.abs(p.x - x) < r && Math.abs(p.z - z) < r) {
+        const ox = Math.sin(p.heading) * 1.15, oz = Math.cos(p.heading) * 1.15;
+        out.push({ x: p.x + ox, z: p.z + oz }, { x: p.x - ox, z: p.z - oz });
+      }
+    }
+    for (const c of this.cars) if (Math.abs(c.x - x) < r + 1 && Math.abs(c.z - z) < r + 1) {
+      const ax = c.lane.axis === 'z' ? 0 : 1.15, az = c.lane.axis === 'z' ? 1.15 : 0;
+      out.push({ x: c.x + ax, z: c.z + az, car: c }, { x: c.x - ax, z: c.z - az, car: c });
+    }
+    return out;
+  }
+
+  update(dt, player) {
+    this.time += dt;
+    const T = 28, ph = this.time % T;
+    const phase = ph < 12 ? 0 : ph < 14 ? 1 : ph < 26 ? 2 : 3;
+    if (phase !== this.phase) { this.phase = phase; setSignalPhase(phase); }
+    const gp = this.glows.geometry.attributes.position;
+    let gi = 0;
+    for (const lane of this.lanes) {
+      const cars = lane.cars, isZ = lane.axis === 'z', dir = lane.dir, pitch = isZ ? 120 : 100, base = isZ ? ST_Z0 : 0;
+      const green = isZ ? phase === 0 : phase === 2;
+      cars.sort((a, b) => (a.s - b.s) * dir);
+      for (let i = 0; i < cars.length; i++) {
+        const c = cars[i];
+        let target = c.vmax;
+        // signal: stop line of the next intersection ahead
+        const jn = dir > 0 ? Math.ceil((c.s + 13 - base) / pitch) : Math.floor((c.s - 13 - base) / pitch);
+        const stop = base + jn * pitch - dir * 13.5, dist = (stop - c.s) * dir;
+        if (!green && dist > -0.5 && dist < 34) target = Math.min(target, Math.sqrt(Math.max(0, 2 * 3.2 * (dist - 0.8))));
+        // the car ahead
+        if (i < cars.length - 1) { const gap = (cars[i + 1].s - c.s) * dir - 5.4; target = Math.min(target, Math.max(0, gap - 1.6) * 1.1); }
+        // the player
+        if (player) {
+          const pa = isZ ? player.pos.z : player.pos.x, pl = isZ ? player.pos.x : player.pos.z;
+          const gap = (pa - c.s) * dir - 5.0;
+          if (Math.abs(pl - lane.line) < 2.3 && gap > -3.5 && gap < 22) target = Math.min(target, Math.max(0, gap - 1.5) * 1.1);
+        }
+        if (c.bump > 0) { c.bump -= dt; target = 0; }
+        const dv = target - c.v;
+        c.braking = dv < -0.5 ? 1 : 0;
+        c.v += clamp(dv, -7.5 * dt, 2.6 * dt);
+        if (c.v < 0.02 && target === 0) c.v = 0;
+        c.s += c.v * dir * dt;
+        if (dir > 0 && c.s > lane.a1) c.s = lane.a0; else if (dir < 0 && c.s < lane.a0) c.s = lane.a1;
+        c.x = isZ ? lane.line : c.s; c.z = isZ ? c.s : lane.line;
+        const heading = isZ ? (dir > 0 ? 0 : Math.PI) : (dir > 0 ? Math.PI / 2 : -Math.PI / 2);
+        const y = terrainPose(_m, c.x, c.z, heading);
+        const set = this.sets[c.type];
+        set.paint.setMatrixAt(c.idx, _m); set.rest.setMatrixAt(c.idx, _m); set.blob.setMatrixAt(c.idx, _m);
+        const fx = Math.sin(heading), fz = Math.cos(heading);
+        gp.setXYZ(gi++, c.x + fx * 2.3, y + 0.72, c.z + fz * 2.3);
+        gp.setXYZ(gi++, c.x - fx * 2.35, y + 0.82, c.z - fz * 2.35);
+      }
+    }
+    gp.needsUpdate = true;
+    for (const s of this.sets) { s.paint.instanceMatrix.needsUpdate = true; s.rest.instanceMatrix.needsUpdate = true; s.blob.instanceMatrix.needsUpdate = true; }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "emerald-city",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A cinematic open-world driving slice of Seattle: Space Needle, downtown, Elliott Bay and Mount Rainier. Fully procedural, WebGL2.",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --serve"
+  },
+  "dependencies": {
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0"
+  }
+}

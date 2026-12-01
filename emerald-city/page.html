@@ -1,0 +1,128 @@
+<title>Emerald City</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@500;700;900&family=Barlow+Semi+Condensed:wght@400;500;600&display=swap">
+<style>
+/* Layout: full-bleed game canvas; HUD pinned to the four corners; a lower-left title card over the live city. */
+:root{
+  color-scheme:dark;
+  --ink:#f3efe6; --dim:rgba(243,239,230,.64); --faint:rgba(243,239,230,.2);
+  --amber:#ffb454; --night:#070a0e; --glass:rgba(9,13,17,.56);
+  --display:"Big Shoulders Display","Arial Narrow","Haettenschweiler",Impact,sans-serif;
+  --text:"Barlow Semi Condensed","Arial Narrow","Helvetica Neue",Arial,sans-serif;
+}
+html,body{height:100%;margin:0;background:var(--night);color:var(--ink);overflow:hidden;font-family:var(--text);
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:none}
+canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none}
+.pin{position:fixed;z-index:3;pointer-events:none}
+.sh{text-shadow:0 1px 2px rgba(0,0,0,.7),0 0 18px rgba(0,0,0,.45)}
+
+/* ---------- loading ---------- */
+#loading{position:fixed;inset:0;z-index:20;background:var(--night);display:flex;align-items:flex-end;
+  padding:max(28px,env(safe-area-inset-bottom,0px)) max(28px,env(safe-area-inset-right,0px)) max(40px,env(safe-area-inset-bottom,0px)) max(28px,env(safe-area-inset-left,0px));
+  transition:opacity .9s ease}
+#loading.gone{opacity:0;pointer-events:none}
+#loading b{font:900 clamp(40px,9vw,96px)/.9 var(--display);letter-spacing:.01em;text-transform:uppercase;display:block}
+#loading span{display:block;margin-top:14px;color:var(--dim);letter-spacing:.14em;text-transform:uppercase;font-size:13px}
+
+/* ---------- title ---------- */
+#title{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;justify-content:flex-end;gap:22px;
+  padding-block:28px max(30px,env(safe-area-inset-bottom,0px));
+  padding-left:max(clamp(16px,4vw,56px),env(safe-area-inset-left,0px));padding-right:max(clamp(16px,4vw,56px),env(safe-area-inset-right,0px));
+  background:linear-gradient(180deg,rgba(7,10,14,0) 38%,rgba(7,10,14,.5) 72%,rgba(7,10,14,.86) 100%);
+  transition:opacity .6s ease}
+#title.gone{opacity:0;pointer-events:none}
+#title h1{margin:0;font:900 clamp(56px,13vw,176px)/.82 var(--display);letter-spacing:-.005em;text-transform:uppercase;text-wrap:balance}
+#title h1 i{font-style:normal;color:var(--amber)}
+.coords{font-size:13px;letter-spacing:.2em;text-transform:uppercase;color:var(--dim)}
+.row{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;pointer-events:auto}
+button:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
+.go{font:700 clamp(20px,2.6vw,28px)/1 var(--display);letter-spacing:.08em;text-transform:uppercase;padding:15px 30px 14px;background:var(--ink);color:#0a0d10}
+.go:hover{background:var(--amber)}
+.go.alt{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--faint)}
+.go.alt:hover{box-shadow:inset 0 0 0 1.5px var(--amber);color:var(--amber)}
+.chips{gap:4px 4px}
+.chips .lab{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim);margin-right:8px;min-width:64px}
+.chip{font-size:15px;font-weight:500;letter-spacing:.04em;padding:7px 12px;color:var(--dim);border-bottom:2px solid transparent}
+.chip:hover{color:var(--ink)}
+.chip[aria-pressed="true"]{color:var(--ink);border-bottom-color:var(--amber)}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,max-content));gap:5px 26px;font-size:13.5px;color:var(--dim);max-width:900px}
+.keys kbd{font:600 12px var(--text);color:var(--ink);letter-spacing:.06em;margin-right:7px}
+@media (max-width:640px){.keys{display:none}}
+
+/* ---------- HUD ---------- */
+#hud{transition:opacity .4s ease}
+#hud.off{opacity:0}
+#district{left:max(22px,env(safe-area-inset-left,0px));top:calc(22px + env(safe-area-inset-top,0px));opacity:0;transform:translateY(-6px);transition:opacity .6s ease,transform .6s ease}
+#district.on{opacity:1;transform:none}
+#district small{display:block;font-size:12px;letter-spacing:.24em;text-transform:uppercase;color:var(--amber)}
+#district b{display:block;font:900 clamp(34px,5.4vw,64px)/.92 var(--display);text-transform:uppercase}
+#env{right:max(22px,env(safe-area-inset-right,0px));top:calc(22px + env(safe-area-inset-top,0px));text-align:right}
+#clock{font:700 26px/1 var(--display);letter-spacing:.04em;font-variant-numeric:tabular-nums}
+#sky{font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--dim);margin-top:5px}
+#radar{left:max(22px,env(safe-area-inset-left,0px));bottom:max(22px,env(safe-area-inset-bottom,0px))}
+#radar canvas{width:clamp(118px,17vw,176px);height:clamp(118px,17vw,176px);display:block;border-radius:50%;box-shadow:0 0 0 1.5px var(--faint),0 8px 30px rgba(0,0,0,.45)}
+#street{margin-top:9px;font-size:13px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;max-width:clamp(118px,17vw,176px);min-height:1.2em}
+#speedo{right:max(26px,env(safe-area-inset-right,0px));bottom:max(22px,env(safe-area-inset-bottom,0px));text-align:right;display:flex;align-items:flex-end;gap:10px}
+#spd{font:900 clamp(60px,9vw,104px)/.8 var(--display);font-variant-numeric:tabular-nums;min-width:1.6ch;display:inline-block}
+#speedo .u{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding-bottom:4px}
+#speedo small{font-size:12px;letter-spacing:.2em;color:var(--dim)}
+#gear{font:700 20px/1 var(--display);color:#0a0d10;background:var(--amber);padding:4px 7px 3px;min-width:1ch;text-align:center}
+#hint{left:50%;bottom:max(26px,env(safe-area-inset-bottom,0px));transform:translate(-50%,8px);font-size:14px;letter-spacing:.08em;color:var(--ink);background:var(--glass);padding:9px 16px;opacity:0;transition:opacity .4s ease,transform .4s ease;white-space:nowrap;max-width:calc(100vw - 32px);overflow:hidden;text-overflow:ellipsis}
+#hint.on{opacity:1;transform:translate(-50%,0)}
+#photo{left:50%;top:calc(20px + env(safe-area-inset-top,0px));transform:translateX(-50%);font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:var(--dim)}
+
+/* ---------- touch ---------- */
+#touch{position:fixed;inset:0;z-index:4;pointer-events:none}
+#touch button{position:absolute;pointer-events:auto;width:76px;height:76px;border-radius:50%;background:var(--glass);box-shadow:inset 0 0 0 1.5px var(--faint);font:700 15px var(--display);letter-spacing:.1em;color:var(--ink);touch-action:none}
+#touch button.dn{background:rgba(255,180,84,.4)}
+#t-gas{right:max(22px,env(safe-area-inset-right,0px));bottom:calc(max(22px,env(safe-area-inset-bottom,0px)) + 132px)}
+#t-brk{right:calc(max(22px,env(safe-area-inset-right,0px)) + 92px);bottom:calc(max(22px,env(safe-area-inset-bottom,0px)) + 96px)}
+#t-l{left:max(22px,env(safe-area-inset-left,0px));bottom:calc(max(22px,env(safe-area-inset-bottom,0px)) + 230px)}
+#t-r{left:calc(max(22px,env(safe-area-inset-left,0px)) + 92px);bottom:calc(max(22px,env(safe-area-inset-bottom,0px)) + 230px)}
+#t-menu{right:max(22px,env(safe-area-inset-right,0px));top:calc(70px + env(safe-area-inset-top,0px));width:52px!important;height:52px!important;font-size:12px!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<canvas id="view" tabindex="0" aria-label="Emerald City game view"></canvas>
+
+<div id="hud" hidden>
+  <div id="district" class="pin sh"><small>Seattle</small><b id="dname"></b></div>
+  <div id="env" class="pin sh"><div id="clock">6:33 PM</div><div id="sky">Golden hour</div></div>
+  <div id="radar" class="pin sh"><canvas id="radar-cv" width="352" height="352"></canvas><div id="street"></div></div>
+  <div id="speedo" class="pin sh"><span id="spd">0</span><span class="u"><span id="gear">N</span><small>MPH</small></span></div>
+  <div id="hint" class="pin"></div>
+</div>
+<div id="photo" class="pin sh" hidden>Photo mode · drag to look · WASD move · Q/E height · wheel zoom · P to exit</div>
+
+<div id="touch" hidden>
+  <button id="t-l" type="button" aria-label="Steer left">◀</button>
+  <button id="t-r" type="button" aria-label="Steer right">▶</button>
+  <button id="t-brk" type="button" aria-label="Brake">BRK</button>
+  <button id="t-gas" type="button" aria-label="Accelerate">GAS</button>
+  <button id="t-menu" type="button" aria-label="Menu">MENU</button>
+</div>
+
+<div id="title" class="gone">
+  <div>
+    <div class="coords sh">Seattle, Washington · 47.6205° N 122.3493° W</div>
+    <h1 class="sh">Emerald <i>City</i></h1>
+  </div>
+  <div class="row">
+    <button class="go" id="b-drive" type="button">Drive</button>
+    <button class="go alt" id="b-photo" type="button">Photo mode</button>
+  </div>
+  <div>
+    <div class="row chips" id="c-time"><span class="lab">Light</span></div>
+    <div class="row chips" id="c-weather"><span class="lab">Weather</span></div>
+    <div class="row chips" id="c-quality"><span class="lab">Detail</span></div>
+  </div>
+  <div class="keys">
+    <span><kbd>W A S D</kbd>drive</span><span><kbd>SPACE</kbd>handbrake</span><span><kbd>C</kbd>camera</span><span><kbd>T</kbd>time of day</span>
+    <span><kbd>N</kbd>rain</span><span><kbd>P</kbd>photo mode</span><span><kbd>1–5</kbd>fast travel</span><span><kbd>R</kbd>reset car</span>
+    <span><kbd>H</kbd>hide HUD</span><span><kbd>M</kbd>mute</span><span><kbd>ESC</kbd>menu</span>
+  </div>
+</div>
+
+<div id="loading"><div><b>Emerald City</b><span id="load-msg">Raising the skyline…</span></div></div>
+<!--SCRIPT-->

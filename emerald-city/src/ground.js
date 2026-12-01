@@ -1,0 +1,249 @@
+// Terrain mesh with a fully procedural street-grid shader: asphalt, lane paint,
+// crosswalks, sidewalks, puddles, lawns, and analytically reflected street lamps.
+import * as THREE from 'three';
+import { H, WORLD_GLSL } from './world.js';
+import { patch } from './atmosphere.js';
+
+function axis(lo, hi, step, far) {
+  const a = [];
+  for (let v = lo; v <= hi + 0.01; v += step) a.push(v);
+  let s = step, v = lo;
+  while (v > -far) { s *= 1.32; v -= s; a.unshift(v); }
+  s = step; v = hi;
+  while (v < far) { s *= 1.32; v += s; a.push(v); }
+  return a;
+}
+
+export function createGround() {
+  const xs = axis(-180, 1000, 7, 26000), zs = axis(-1200, 1900, 7, 26000);
+  const nx = xs.length, nz = zs.length;
+  const pos = new Float32Array(nx * nz * 3), nrm = new Float32Array(nx * nz * 3);
+  let k = 0;
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const x = xs[i], z = zs[j];
+    const h = H(x, z), e = 1.5;
+    const hx = H(x + e, z) - H(x - e, z), hz = H(x, z + e) - H(x, z - e);
+    const l = Math.hypot(hx, 2 * e, hz);
+    pos[k] = x; pos[k + 1] = h; pos[k + 2] = z;
+    nrm[k] = -hx / l; nrm[k + 1] = 2 * e / l; nrm[k + 2] = -hz / l;
+    k += 3;
+  }
+  const idx = new Uint32Array((nx - 1) * (nz - 1) * 6);
+  k = 0;
+  for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
+    idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.computeBoundingSphere();
+
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
+  patch(mat, {
+    fragPars: WORLD_GLSL + /* glsl */ `
+float aaStripe(float d, float w){ float fw = fwidth(d) * 0.75 + 1e-4; return 1.0 - smoothstep(w - fw, w + fw, abs(d)); }
+// nearest lamp in the regular lamp lattice to point q (xz); returns squared distance, 1e9 if none
+float lampDist2(vec2 q){
+  float best = 1e9;
+  if (!inGridW(q)) return best;
+  // along avenues
+  float kx = floor(q.x / 100.0 + 0.5);
+  float sx = q.x - kx * 100.0 < 0.0 ? -1.0 : 1.0;
+  vec2 la = vec2(kx * 100.0 + sx * LAMP.x, 20.0 + 40.0 * floor((q.y - 20.0) / 40.0 + 0.5));
+  if (!inParkW(la)) { vec2 d = q - la; best = dot(d, d); }
+  // along streets
+  float kz = floor((q.y - ST_Z0) / 120.0 + 0.5);
+  float zc = ST_Z0 + kz * 120.0;
+  float sz = q.y - zc < 0.0 ? -1.0 : 1.0;
+  vec2 lb = vec2(25.0 + 50.0 * floor((q.x - 25.0) / 50.0 + 0.5), zc + sz * LAMP.x);
+  if (!inParkW(lb)) { vec2 d = q - lb; best = min(best, dot(d, d)); }
+  return best;
+}
+`,
+    frag: /* glsl */ `
+{
+  vec2 p = vWPos.xz;
+  float camD = length(vWPos - cameraPosition);
+  float n1 = fbm(p * 0.045);
+  float n2 = vnoise(p * 1.7);
+  float n3 = vnoise(p * 9.0);
+  vec3 col; float rough = 0.9; float wetAmt = 0.0; float pud = 0.0; vec3 emis = vec3(0.0);
+  float bump = 0.0;
+
+  bool grid = inGridW(p);
+  float ax = abs(mod(p.x + 50.0, 100.0) - 50.0);
+  float szd = abs(mod(p.y - ST_Z0 + 60.0, 120.0) - 60.0);
+  bool park = inParkW(p);
+  if (park) { ax = 1e3; szd = 1e3; }
+  float dRoad = min(ax, szd);
+
+  if (grid && dRoad < 11.5) {
+    if (dRoad < 8.0) {
+      // ---------- asphalt ----------
+      float patchN = smoothstep(0.42, 0.6, fbm(p * 0.11 + 31.0));
+      float agg = vnoise(p * 26.0) * smoothstep(60.0, 8.0, camD);
+      float v = 0.040 + 0.020 * n1 + 0.016 * n2 * n3 - 0.012 * patchN + 0.022 * (agg - 0.5);
+      col = vec3(v * 1.02, v, v * 0.98);
+      // long repair strips
+      float strip = smoothstep(0.75, 0.8, vnoise(vec2(p.x * 0.31, p.y * 0.012) + 3.0)) + smoothstep(0.78, 0.82, vnoise(vec2(p.x * 0.012, p.y * 0.31) + 9.0));
+      col *= 1.0 - 0.22 * clamp(strip, 0.0, 1.0);
+      // tar seams and cracks
+      float crack = smoothstep(0.03, 0.0, abs(vnoise(p * 0.35 + 7.0) - 0.5)) * smoothstep(0.5, 0.7, vnoise(p * 0.07 + 3.0));
+      col *= 1.0 - 0.45 * crack * smoothstep(120.0, 20.0, camD);
+      // tyre-polished wheel tracks
+      bool onAve = ax < szd;
+      float lat = onAve ? p.x - floor(p.x / 100.0 + 0.5) * 100.0 : p.y - (ST_Z0 + floor((p.y - ST_Z0) / 120.0 + 0.5) * 120.0);
+      float lon = onAve ? p.y : p.x;
+      float other = onAve ? szd : ax;
+      float al = abs(lat);
+      float track = exp(-pow((mod(al, 3.5) - 1.75) / 0.55, 2.0)) ;
+      col *= 1.0 - 0.10 * track;
+      rough = 0.86 - 0.12 * track;
+      bump = (n3 - 0.5) * 0.5;
+      float wear = 0.55 + 0.45 * smoothstep(0.25, 0.7, vnoise(p * 0.9 + 5.0));
+      float paint = 0.0; vec3 pc = vec3(0.62);
+      if (other > 12.6) {
+        float yl = aaStripe(al - 0.17, 0.065);
+        float dash = aaStripe(al - 3.5, 0.075) * step(fract(lon / 9.0), 0.34);
+        float edge = aaStripe(al - 7.25, 0.06);
+        paint = max(dash, edge);
+        if (yl > paint) { paint = yl; pc = vec3(0.70, 0.46, 0.04); }
+      } else if (other > 8.4 && other < 11.4) {
+        // zebra crossing
+        paint = step(fract(lat / 1.3 + 0.25), 0.5) * step(al, 7.6) * aaStripe(other - 9.9, 1.45);
+      } else if (other >= 11.9 && other <= 12.6) {
+        // stop line on the approach side only
+        float along = onAve ? p.y - (ST_Z0 + floor((p.y - ST_Z0) / 120.0 + 0.5) * 120.0) : p.x - floor(p.x / 100.0 + 0.5) * 100.0;
+        float side = lat * along * (onAve ? 1.0 : -1.0);
+        paint = step(0.0, side) * step(0.35, al) * step(al, 7.3) * aaStripe(other - 12.25, 0.22);
+      }
+      paint *= wear * smoothstep(900.0, 250.0, camD);
+      col = mix(col, pc * (0.8 + 0.2 * n2), paint * 0.92);
+      rough = mix(rough, 0.6, paint);
+      // manhole covers
+      vec2 mc = floor(p / 37.0); vec2 mp = (hash22(mc) * 0.6 + 0.2) * 37.0 + mc * 37.0;
+      float mh = smoothstep(0.48, 0.42, length(p - mp));
+      col = mix(col, vec3(0.05, 0.045, 0.04), mh * 0.8); rough = mix(rough, 0.45, mh);
+      // puddles gather toward the gutters
+      pud = smoothstep(0.50, 0.60, fbm(p * 0.09 + 12.0) + 0.12 * smoothstep(4.0, 7.8, al)) * (1.0 - paint * 0.5);
+      wetAmt = 1.0;
+    } else {
+      // ---------- sidewalk ----------
+      float curb = smoothstep(8.0, 8.06, dRoad) * (1.0 - smoothstep(8.28, 8.34, dRoad));
+      vec2 sl = fract(p / 1.6);
+      float joint = 1.0 - min(aaStripe(sl.x - 0.5, 0.48), aaStripe(sl.y - 0.5, 0.48));
+      float slabTone = hash21(floor(p / 1.6)) * 0.05;
+      float v = 0.31 + 0.06 * n1 + slabTone + 0.04 * n3;
+      col = vec3(v, v * 0.985, v * 0.95);
+      col *= 1.0 - 0.45 * joint * smoothstep(160.0, 30.0, camD);
+      col = mix(col, vec3(0.36, 0.355, 0.34), curb);
+      col *= mix(0.45, 1.0, smoothstep(7.95, 8.12, dRoad));            // gutter grime
+      col *= mix(1.0, 0.72, smoothstep(10.6, 11.5, dRoad));            // contact shadow at facades
+      // gum and stains
+      col *= 1.0 - 0.25 * smoothstep(0.62, 0.75, vnoise(p * 2.3 + 40.0)) * smoothstep(0.5, 0.7, n1);
+      rough = 0.82; bump = (n3 - 0.5) * 0.25;
+      pud = smoothstep(0.66, 0.78, fbm(p * 0.13 + 3.0)) * 0.7;
+      wetAmt = 0.8;
+    }
+  } else if (grid && park) {
+    // ---------- Seattle Center ----------
+    vec2 np = p - vec2(350.0, -70.0);
+    float r = length(np);
+    float plaza = 1.0 - smoothstep(46.0, 47.5, r);
+    float ring = aaStripe(r - 96.0, 3.4);
+    float pathA = aaStripe(np.x, 4.5) + aaStripe(np.y, 4.5) + aaStripe(abs(np.x) - abs(np.y), 4.2) * step(r, 150.0);
+    float fountain = 1.0 - smoothstep(17.0, 18.0, length(p - vec2(285.0, 30.0)));
+    float paved = clamp(max(max(plaza, ring), max(clamp(pathA, 0.0, 1.0), fountain)), 0.0, 1.0);
+    // lawn with mowing stripes
+    float mow = 0.5 + 0.5 * sin(dot(p, vec2(0.7, 0.71)) * 1.1);
+    vec3 grass = mix(vec3(0.045, 0.105, 0.022), vec3(0.075, 0.15, 0.035), mow * 0.5 + n1 * 0.6) * (0.75 + 0.5 * n3);
+    float ang = atan(np.y, np.x);
+    float tile = step(0.5, fract(r / 3.0)) * 0.5 + step(0.5, fract(ang * 9.549)) * 0.5;
+    vec3 pav = mix(vec3(0.30, 0.285, 0.26), vec3(0.22, 0.21, 0.20), plaza * tile) * (0.9 + 0.2 * n2);
+    pav = mix(pav, vec3(0.16, 0.18, 0.2), fountain * 0.7);
+    col = mix(grass, pav, paved);
+    rough = mix(0.95, 0.72, paved); bump = mix((n3 - 0.5) * 1.2, (n3 - 0.5) * 0.2, paved);
+    wetAmt = paved * 0.8; pud = paved * smoothstep(0.6, 0.74, fbm(p * 0.1 + 9.0));
+  } else if (grid) {
+    // ---------- block interior ----------
+    float resid = smoothstep(-330.0, -400.0, p.y);       // Queen Anne yards
+    vec2 pv = fract(p / 2.4);
+    float joint = 1.0 - min(aaStripe(pv.x - 0.5, 0.47), aaStripe(pv.y - 0.5, 0.47));
+    vec3 pav = vec3(0.20, 0.195, 0.19) * (0.85 + 0.3 * n1) * (1.0 - 0.3 * joint * smoothstep(150.0, 30.0, camD));
+    vec3 grass = mix(vec3(0.04, 0.095, 0.02), vec3(0.07, 0.13, 0.03), n1) * (0.75 + 0.5 * n3);
+    col = mix(pav, grass, resid * smoothstep(0.25, 0.4, fbm(p * 0.05 + 2.0)));
+    col *= 0.8;
+    rough = 0.85; wetAmt = 0.6 * (1.0 - resid);
+  } else {
+    // ---------- open country, shore, seabed ----------
+    float hgt = vWPos.y;
+    float urban = smoothstep(0.42, 0.62, fbm(p * 0.0011 + 5.0)) * smoothstep(380.0, 60.0, hgt);
+    vec3 forest = mix(vec3(0.016, 0.042, 0.022), vec3(0.035, 0.075, 0.028), fbm(p * 0.012)) * (0.7 + 0.6 * vnoise(p * 0.11));
+    vec3 town = mix(vec3(0.10, 0.10, 0.095), vec3(0.16, 0.15, 0.13), vnoise(p * 0.05)) * (0.7 + 0.5 * step(0.5, vnoise(p * 0.02)));
+    col = mix(forest, town, urban * 0.75);
+    vec3 shore = mix(vec3(0.16, 0.15, 0.13), vec3(0.08, 0.085, 0.08), n1);
+    col = mix(shore, col, smoothstep(1.0, 5.0, hgt));
+    col = mix(vec3(0.02, 0.04, 0.045), col, smoothstep(-6.0, 0.5, hgt));
+    rough = 0.95;
+    // far-off neighbourhoods light up at night
+    float cs = 46.0;
+    float fw = fwidth(p.x) + fwidth(p.y);
+    float spark = step(0.80, hash21(floor(p / cs))) * smoothstep(0.55, 0.25, length(fract(p / cs) - 0.5));
+    float avg = 0.06;
+    float lights = mix(spark, avg, smoothstep(cs * 0.25, cs * 1.2, fw)) * (0.25 + urban) * smoothstep(1.0, 6.0, hgt);
+    emis += mix(vec3(1.0, 0.62, 0.28), vec3(0.8, 0.85, 1.0), hash21(floor(p / cs) + 3.0) * 0.5) * lights * uNight * 2.2;
+  }
+
+  // ---------- wetness ----------
+  float wet = uWet * wetAmt;
+  pud *= uWet * wetAmt;
+  pud = clamp(pud * (0.6 + 0.9 * uWet), 0.0, 1.0);
+  col *= 1.0 - 0.38 * wet - 0.22 * pud;
+  rough = mix(rough, 0.34, wet * 0.75);
+  rough = mix(rough, 0.035, pud);
+  bump *= 1.0 - pud;
+  // rain rings on standing water
+  float ripple = 0.0;
+  if (uRain > 0.01 && camD < 90.0) {
+    vec2 rc = floor(p * 1.4); vec2 rf = fract(p * 1.4) - 0.5;
+    float ph = fract(uTime * 1.3 + hash21(rc) * 7.0);
+    ripple = sin((length(rf) - ph * 0.5) * 60.0) * smoothstep(0.5, 0.0, abs(length(rf) - ph * 0.5) * 8.0) * (1.0 - ph) * uRain;
+  }
+  vec3 wn = normalize(vWNrm + vec3(bump * 0.12, 0.0, (n2 - 0.5) * bump * 0.2) + vec3(ripple * 0.10 * pud, 0.0, 0.0));
+  normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
+  diffuseColor.rgb = col;
+  roughnessFactor = rough;
+
+  // ---------- street lamps: light pools + mirror reflections on wet ground ----------
+  if (uNight > 0.01 && grid) {
+    vec3 lampCol = vec3(1.0, 0.70, 0.38);
+    float d2 = lampDist2(p);
+    float pool = 1.0 / (1.0 + d2 * 0.022); pool *= pool;
+    emis += col * lampCol * pool * 5.0 * uNight;
+    // storefront spill on the sidewalks
+    emis += col * vec3(1.0, 0.78, 0.5) * smoothstep(7.0, 11.5, dRoad) * step(dRoad, 11.6) * 0.55 * uNight * step(-360.0, p.y);
+    vec3 vdir = normalize(vWPos - cameraPosition);
+    float rnA = vnoise(p * 0.7 + 1.0) - 0.5, rnB = vnoise(p * 0.7 + 17.0) - 0.5;
+    vec3 rn = normalize(vWNrm + vec3(rnA, 0.0, rnB) * mix(0.03, 0.008, pud));
+    vec3 R = reflect(vdir, rn);
+    if (R.y > 0.02) {
+      float t = LAMP.y / R.y;
+      vec3 q = vWPos + R * t;
+      float rd2 = lampDist2(q.xz);
+      float sig = 0.45 + t * mix(0.075, 0.02, pud);
+      float spec = exp(-rd2 / (sig * sig * 2.0)) / (1.0 + t * t * 0.0004);
+      float fres = 0.04 + 0.96 * pow(1.0 - max(dot(-vdir, rn), 0.0), 5.0);
+      emis += lampCol * spec * fres * (wet * 0.55 + pud * 1.5) * 16.0 * uNight * (0.75 + 0.5 * n2);
+    }
+  }
+  totalEmissiveRadiance += emis;
+}
+`,
+  });
+  const mesh = new THREE.Mesh(g, mat);
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
+  return mesh;
+}

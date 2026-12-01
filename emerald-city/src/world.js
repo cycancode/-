@@ -12,7 +12,7 @@ export const NEEDLE = { x: 350, z: -70 };
 export const KERRY = { x: 150, z: -690 };
 export const WHEEL = { x: -118, z: 905 };
 export const RAINIER = { x: -900, z: 14500, r: 9000, h: 2800 };
-export const BOUNDS = { x0: -24, x1: 872, z0: -1012, z1: 1732 };
+export const BOUNDS = { x0: -29.5, x1: 872, z0: -1012, z1: 1732 };
 export const LAMP_OFF = 8.7, LAMP_H = 8.6;
 
 export const aveX = (k) => k * AVE_PITCH;
@@ -53,6 +53,32 @@ export function district(x, z) {
   if (z < 1440) return 'Downtown';
   return 'Pioneer Square';
 }
+
+// ---- stunt ramps: curved kickers laid on the terrain ----
+export const RAMPS = [
+  { x: -14, z: 720, heading: -Math.PI / 2, len: 13, wid: 7, hgt: 3.4, name: 'Bay launcher' },
+  { x: 100, z: -470, heading: 0, len: 14, wid: 5.2, hgt: 3.6, name: 'Counterbalance' },
+  { x: 400, z: 1010, heading: 0, len: 12, wid: 5.2, hgt: 2.8, name: '4th Avenue' },
+  { x: 350, z: -196, heading: 0, len: 12, wid: 6, hgt: 3.5, name: 'Needle threader' },
+  { x: 600, z: 250, heading: -Math.PI / 2, len: 12, wid: 5.2, hgt: 3.0, name: 'Denny drop' },
+];
+for (const r of RAMPS) { r.fx = Math.sin(r.heading); r.fz = Math.cos(r.heading); }
+export function rampH(x, z) {
+  let h = 0;
+  for (let i = 0; i < RAMPS.length; i++) {
+    const r = RAMPS[i], dx = x - r.x, dz = z - r.z;
+    if (dx * dx + dz * dz > 400) continue;
+    const along = dx * r.fx + dz * r.fz, side = dx * r.fz - dz * r.fx;
+    if (along >= 0 && along <= r.len && Math.abs(side) <= r.wid / 2) h = Math.max(h, r.hgt * Math.pow(along / r.len, 1.7));
+  }
+  return h;
+}
+/** What wheels roll on: terrain plus ramps. */
+export const surfaceH = (x, z) => H(x, z) + rampH(x, z);
+
+// things that move but can be landed on (ferry, saucer, duck): { x, z, hx, hz, top, name }
+export const dynamics = [];
+export function dynamicAt(x, z) { for (const d of dynamics) if (Math.abs(x - d.x) < d.hx && Math.abs(z - d.z) < d.hz) return d; return null; }
 
 // ---- static colliders (AABB in XZ) with a coarse spatial hash ----
 const CELL = 60;
@@ -97,6 +123,11 @@ export function rainierHeight(px, pz) {
   h += rad * 0.17 * flank;
   h += (ridged(px * 0.00055 + 9, pz * 0.00055 + 3, 5) - 0.5) * 0.15 * flank;
   h += 0.15 * Math.exp(-((px - 1900) ** 2 + (pz + 400) ** 2) / (520 * 520));
+  // crags and cliff bands, then the twin summit craters
+  h += (ridged(px * 0.0034 + 3, pz * 0.0034 + 8, 3) - 0.5) * 0.05 * flank;
+  h += (ridged(px * 0.011 + 1, pz * 0.011 + 5, 2) - 0.5) * 0.014 * flank;
+  const dc = Math.hypot(px, pz), dw = Math.hypot(px + 330, pz - 120);
+  h += -0.013 * Math.exp(-((dc / 150) ** 2)) + 0.007 * Math.exp(-(((dc - 215) / 75) ** 2)) - 0.008 * Math.exp(-((dw / 110) ** 2));
   const foot = smoothstep(0.22, 0.6, r);
   h += foot * 0.17 * ridged(px * 0.00042 + 50, pz * 0.00042 + 20, 5);
   h *= 1 - smoothstep(0.82, 1.0, r);

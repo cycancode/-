@@ -10,6 +10,9 @@ import { Player, CameraRig } from './vehicle.js';
 import { Aircraft, FlightCam, KEEL } from './aircraft.js';
 import { Skydiver, DiveCam } from './skydiver.js';
 import { Traffic } from './traffic.js';
+import { Pedestrians } from './pedestrians.js';
+import { Police } from './police.js';
+import { createFun } from './fun.js';
 import { Post } from './post.js';
 import { Hud } from './hud.js';
 import { Sound } from './audio.js';
@@ -59,7 +62,8 @@ function boot() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 60000);
   const atm = new Atmosphere(scene, renderer);
-  scene.add(createGround(), createMountains(), createWater());
+  const mtn = createMountains();
+  scene.add(createGround(), mtn.group, createWater());
   const city = createCity(); scene.add(city.group);
   const needle = createNeedle(); scene.add(needle.group);
   const props = createProps(city, needle); scene.add(props.group);
@@ -68,6 +72,9 @@ function boot() {
   const plane = new Aircraft(scene);
   const diver = new Skydiver(scene);
   const traffic = new Traffic(scene, 1);
+  const peds = new Pedestrians(scene, 300);
+  const police = new Police(scene);
+  const fun = createFun(scene, props.ferry);
   const rig = new CameraRig(camera), flyCam = new FlightCam(camera), diveCam = new DiveCam(camera);
   const post = new Post(renderer, scene, camera);
   const hud = new Hud();
@@ -75,7 +82,7 @@ function boot() {
 
   const state = {
     mode: 'title', prev: 'drive', preset: 0, hour: PRESETS[0].hour, hourTarget: PRESETS[0].hour, rain: 0, rainTarget: 0,
-    quality: 'High', hudOn: true, fade: 0, shotT: 0, shot: 0, time: 0, fpsAcc: 0, fpsN: 0, landedShown: false, flash: 0,
+    quality: 'High', hudOn: true, fade: 0, shotT: 0, shot: 0, time: 0, sim: 0, slow: false, heatT: 0, fpsAcc: 0, fpsN: 0, landedShown: false, flash: 0,
   };
   if (params.has('time')) state.hour = state.hourTarget = parseFloat(params.get('time'));
   if (params.has('rain')) state.rain = state.rainTarget = parseFloat(params.get('rain'));
@@ -127,7 +134,7 @@ function boot() {
     if (m === 'drive') rig.snap();
     if (m === 'photo') { fly.pos.copy(camera.position); const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ'); fly.yaw = e.y; fly.pitch = e.x; fly.fov = camera.fov; sound.start(); }
   }
-  function startDrive() { diver.root.visible = false; diver.state = 'idle'; setMode('drive'); }
+  function startDrive() { diver.root.visible = false; diver.state = 'idle'; setMode('drive'); if (!state.tipped) { state.tipped = true; hud.say('SHIFT nitro · B horn · Z slow-mo · look for the orange ramps', 7); } }
   function startFly(i = 0) {
     const s = FLY_SPOTS[i]; plane.spawn(s.kind, s.o); flyCam.snap(); diver.root.visible = false; diver.state = 'idle';
     setMode('fly');
@@ -178,6 +185,7 @@ function boot() {
     else if (k === 'KeyP') setMode(m === 'photo' ? state.prev : 'photo');
     else if (k === 'KeyH') { state.hudOn = !state.hudOn; $('hud').classList.toggle('off', !state.hudOn || !playing(state.mode)); }
     else if (k === 'KeyM') { sound.setMuted(!sound.muted); hud.say(sound.muted ? 'Sound off' : 'Sound on'); }
+    else if (k === 'KeyZ') { state.slow = !state.slow; hud.say(state.slow ? 'Slow motion' : 'Real time'); }
     else if (k === 'KeyF') { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {}); }
     else if (k === 'KeyG') { if (m === 'fly') startDrive(); else startFly(0); }
     else if (k === 'KeyJ') { if (m === 'fly') startDive(-1); else startDive(0); }
@@ -185,6 +193,7 @@ function boot() {
       if (k === 'KeyC') { rig.mode = (rig.mode + 1) % 3; rig.snap(); hud.say(['Chase camera', 'Hood camera', 'Wide camera'][rig.mode]); }
       else if (k === 'KeyR') { const x = Math.round(player.pos.x / 100) * 100 - 1.75; player.place(clamp(x, -1.75, 798.25), player.pos.z, 0); rig.snap(); }
       else if (/^Digit[1-5]$/.test(k)) teleport(+k.slice(5) - 1);
+      else if (k === 'KeyB') { sound.horn(); const n = peds.startle(player.pos.x, player.pos.z, 28); if (n > 5) hud.say(`${n} people just jumped`, 2.5); }
     } else if (m === 'fly') {
       if (k === 'KeyC') { flyCam.mode = (flyCam.mode + 1) % 3; flyCam.snap(); hud.say(['Chase camera', 'Nose camera', 'Wide camera'][flyCam.mode]); }
       else if (k === 'KeyR') startFly(1);
@@ -268,7 +277,10 @@ function boot() {
     const L = diver.landing, dT = Math.hypot(L.x - TARGET[0], L.z - TARGET[1]), dN = Math.hypot(L.x - NEEDLE.x, L.z - NEEDLE.z);
     let where;
     if (L.kind === 'water') where = 'Splashdown in Elliott Bay';
+    else if (L.kind === 'dyn') where = `You landed on ${L.name}`;
     else if (L.kind === 'roof' && dN < 24 && L.y > needle.base + 100) where = 'You landed on the Space Needle';
+    else if (Math.hypot(L.x - mtn.summit[0], L.z - mtn.summit[2]) < 45) where = 'Summit of Mount Rainier · Columbia Crest, 14,410 ft';
+    else if (Math.hypot(L.x - peds.squatch.x, L.z - peds.squatch.z) < 70) where = 'You found Sasquatch. He is not impressed';
     else if (L.kind === 'roof') where = `Rooftop landing, ${fmt(L.y - H(L.x, L.z))} m above the street`;
     else if (Math.hypot(L.x - RAINIER.x, L.z - RAINIER.z) < RAINIER.r * 0.6) where = `Down on Mount Rainier at ${fmt((L.y + 30) / RAINIER.h * 14410)} ft`;
     else if (dT < 8) where = 'Bullseye';
@@ -288,7 +300,9 @@ function boot() {
     requestAnimationFrame(frame);
     let dt = Math.min((now - last) / 1000, 0.05); last = now;
     if (SHOT) dt = 1 / 30;
-    state.time += dt; const t = state.time, mode = state.mode;
+    state.time += dt; const mode = state.mode;
+    const sdt = dt * (state.slow ? 0.22 : 1);
+    state.sim += sdt; const t = state.sim;
     U.uTime.value = t;
 
     // time of day + weather glide toward their targets
@@ -306,7 +320,9 @@ function boot() {
     if (mode === 'drive') {
       inp.steer = clamp(kb('KeyA', 'ArrowLeft') - kb('KeyD', 'ArrowRight') + touch.l - touch.r, -1, 1);
       inp.gas = Math.max(kb('KeyW', 'ArrowUp'), touch.gas); inp.brake = Math.max(kb('KeyS', 'ArrowDown'), touch.brk); inp.hand = keys.has('Space') ? 1 : 0;
-    } else { inp.steer = 0; inp.gas = 0; inp.brake = 1; inp.hand = 1; }
+      inp.boost = kb('ShiftLeft', 'ShiftRight');
+    } else { inp.steer = 0; inp.gas = 0; inp.brake = 1; inp.hand = 1; inp.boost = 0; }
+    player.active = mode === 'drive';
     const pi = plane.input;
     if (mode === 'fly' && !plane.auto) {
       const rud = kb('KeyD') - kb('KeyA');
@@ -321,15 +337,29 @@ function boot() {
     }
 
     // ---------- simulation ----------
-    for (let i = 0; i < 2; i++) player.update(dt / 2, traffic);
-    traffic.update(dt, player);
-    for (let i = 0; i < 2; i++) plane.update(dt / 2);
+    for (let i = 0; i < 2; i++) player.update(sdt / 2, traffic);
+    traffic.update(sdt, player);
+    peds.update(sdt, t, player, traffic, camera);
+    for (let i = 0; i < 2; i++) plane.update(sdt / 2);
+    // ---- saucer, stunts, splashes, the law ----
+    const fe = fun.update(sdt, t, { car: mode === 'drive' ? player : null, plane: mode === 'fly' ? plane.pos : null });
+    player.lift = fe.lift || null;
+    if (fe.abductStart) hud.say('Uh oh.', 4); if (fe.abductEnd) { hud.say('Returned. Warranty void.', 5); player.lift = null; }
+    if (fe.fled && mode === 'fly') hud.say('It saw you. It left.', 4);
+    if (player.stunt) { const s = player.stunt; player.stunt = null; if (s.t > 1.05 && mode === 'drive' && !s.wet) hud.say(`${s.t > 2.6 ? 'HUGE AIR' : 'AIR'} ${s.t.toFixed(1)} s · ${Math.round(s.dist)} m${s.flips ? ` · ${s.flips} flip${s.flips > 1 ? 's' : ''}` : ''}${s.spins ? ` · ${s.spins * 360}° spin` : ''}${s.clean ? '' : ' · landed on the roof, mostly'}`, 5); }
+    if (player.splash) { player.splash = false; if (mode === 'drive') { hud.say('Not a boat.', 3.5); sound.thud(0.8); } }
+    if (player.inWater > 3.4 && mode === 'drive') { player.place(-1.75, clamp(player.pos.z, -900, 1600), 0); rig.snap(); state.flash = 1; hud.say('Towed out of Elliott Bay · $127 fee', 5); }
+    if (player.pedHit) { police.addHeat(0.45 * player.pedHit); player.pedHit = 0; }
+    state.heatT -= dt; if (player.hitCar) { player.hitCar = false; if (state.heatT <= 0) { police.addHeat(0.3); state.heatT = 1.2; } }
+    const law = police.update(sdt, player, mode === 'drive');
+    sound.siren(police.sirenOn && mode === 'drive');
+    if (law === 'busted') { state.flash = 1; player.place(SPOTS[1].x, SPOTS[1].z, 0); rig.snap(); hud.say('BUSTED · cited for reckless latte spillage · $50', 7); }
     if (plane.crashed) {
       const why = plane.why; plane.crashed = 0;
       if (mode === 'fly') { state.flash = 1; hud.say(`${why} · back in the air over the bay`, 5); plane.spawn('air', FLY_SPOTS[1].o); flyCam.snap(); sound.thud(1); }
       else plane.root.visible = false;
     }
-    if (mode === 'dive' || diver.state === 'landed') diver.update(dt);
+    if (mode === 'dive' || diver.state === 'landed') diver.update(sdt);
     if (mode === 'dive' && diver.state === 'landed' && !state.landedShown) { state.landedShown = true; landingReport(); sound.thud(clamp(diver.landing.sink / 8, 0.3, 1)); }
     if (mode === 'dive' && diver.aad) { diver.aad = false; hud.say('Automatic activation device fired · steer with A D, flare with S', 6); }
     props.update(t); needle.update(t);
@@ -379,7 +409,9 @@ function boot() {
     // ---------- HUD ----------
     if (mode === 'drive') {
       hudO.x = player.pos.x; hudO.z = player.pos.z; hudO.heading = player.heading; hudO.big = Math.round(Math.abs(player.vf) * 2.237); hudO.unit = 'MPH';
-      hudO.chip = player.vf < -0.5 ? 'R' : Math.abs(player.vf) < 0.3 ? 'N' : 'D'; hudO.sub = ''; hudO.air = false; hudO.range = 420; hudO.target = null;
+      hudO.chip = player.vf < -0.5 ? 'R' : Math.abs(player.vf) < 0.3 ? 'N' : 'D'; hudO.air = false; hudO.range = 420; hudO.target = null;
+      const nb2 = Math.round(player.nitro * 6);
+      hudO.sub = `${police.stars ? '★'.repeat(police.stars) + '☆'.repeat(3 - police.stars) + '   ' : ''}${peds.hits ? `BOWLED ${peds.hits}   ` : ''}NITRO ${'▮'.repeat(nb2)}${'▯'.repeat(6 - nb2)}`;
       hud.update(dt, hudO, atm, skyName());
     } else if (mode === 'fly') {
       const agl = plane.pos.y - KEEL - Math.max(groundHeight(plane.pos.x, plane.pos.z), 0);
@@ -415,7 +447,7 @@ function boot() {
     if (s === 'fly') startFly(n); else if (s === 'dive') startDive(n); else if (s === 'photo') setMode('photo'); else startDrive();
     $('hud').classList.toggle('off', !playing(state.mode) || params.has('nohud')); $('title').classList.add('gone');
   } else setMode('title');
-  window.__g = { camera, atm, scene, player, plane, diver, diveCam, flyCam, hud, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
+  window.__g = { camera, atm, scene, player, plane, diver, diveCam, flyCam, hud, peds, police, fun, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
   requestAnimationFrame((n) => { last = n; frame(n); });
   setTimeout(() => $('loading').classList.add('gone'), SHOT ? 0 : 350);
 }

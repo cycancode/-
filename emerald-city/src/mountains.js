@@ -1,10 +1,12 @@
-// Mount Rainier (a real displaced mesh with glaciers) plus the Olympic and Cascade ranges on the horizon.
+// Mount Rainier (a dense displaced mesh with glaciers, cliff bands, crevasses and a lenticular cap)
+// plus the Olympic and Cascade ranges on the horizon.
 import * as THREE from 'three';
 import { RAINIER, rainierHeight } from './world.js';
-import { U, ATM_GLSL } from './atmosphere.js';
-import { fbm, ridged, smoothstep } from './util.js';
+import { U, ATM_GLSL, patch } from './atmosphere.js';
+import { fbm, ridged, smoothstep, rng, lerp, MB } from './util.js';
+import { firInstances } from './foliage.js';
 
-const mountainMat = (extra = '') => new THREE.ShaderMaterial({
+const mountainMat = () => new THREE.ShaderMaterial({
   uniforms: { ...U, uPeak: { value: RAINIER.h }, uHazeK: { value: 1 } },
   vertexShader: /* glsl */ `
     varying vec3 vW; varying vec3 vN; varying float vH;
@@ -20,38 +22,65 @@ const mountainMat = (extra = '') => new THREE.ShaderMaterial({
       vec2 p = vW.xz;
       float h = vH;                       // 0..1 of summit height
       float slope = 1.0 - n.y;
-      float dn = fbm(p * 0.0022) ;
+      vec3 toCam = cameraPosition - vW; float cd = length(toCam); vec3 vdir = toCam / cd;
+      float macro = smoothstep(9000.0, 1500.0, cd), nearK = smoothstep(3500.0, 250.0, cd), closeK = smoothstep(500.0, 40.0, cd);
+      float dn = fbm(p * 0.0022);
       float fine = vnoise(p * 0.02);
-      // perturb the normal with fine ridges so the flanks catch raking light
-      vec3 nn = normalize(n + vec3(vnoise(p * 0.006) - 0.5, 0.0, vnoise(p * 0.006 + 40.0) - 0.5) * 0.55);
-      float snowLine = 0.34 + (dn - 0.5) * 0.22 ${extra};
+      float d1 = vnoise(p * 0.035), d2 = vnoise(p * 0.21), d3 = vnoise(p * 1.3);
+      // layered detail gradient: only as fine as the camera is close
+      vec2 gr = vec2(vnoise(p * 0.035 + vec2(0.7, 0.0)) - d1, vnoise(p * 0.035 + vec2(0.0, 0.7)) - d1) * 2.2 * macro;
+      if (nearK > 0.01) gr += vec2(vnoise(p * 0.21 + vec2(0.7, 0.0)) - d2, vnoise(p * 0.21 + vec2(0.0, 0.7)) - d2) * 1.5 * nearK;
+      if (closeK > 0.01) gr += vec2(vnoise(p * 1.3 + vec2(0.7, 0.0)) - d3, vnoise(p * 1.3 + vec2(0.0, 0.7)) - d3) * 0.8 * closeK;
+      vec3 nn = normalize(n + vec3(vnoise(p * 0.006) - 0.5, 0.0, vnoise(p * 0.006 + 40.0) - 0.5) * 0.55 - vec3(gr.x, 0.0, gr.y));
+      float slopeD = 1.0 - nn.y;
+      float snowLine = 0.34 + (dn - 0.5) * 0.22;
       float snow = smoothstep(snowLine - 0.03, snowLine + 0.06, h - slope * 0.20 + (fine - 0.5) * 0.08);
       // dark cleavers and rock bands breaking through the ice
       float crag = smoothstep(0.52, 0.72, vnoise(p * 0.0042 + 2.0) * vnoise(p * 0.0125 + 7.0) * 2.4 + slope * 0.9) * (1.0 - smoothstep(0.62, 0.90, h));
       snow *= 1.0 - crag * 0.6;
+      // up close, snow only holds on the gentler micro-facets
+      snow *= mix(1.0, smoothstep(0.66, 0.34, slopeD + (d2 - 0.5) * 0.22), nearK * 0.85);
       float tree = smoothstep(0.20, 0.13, h + (dn - 0.5) * 0.1);
+      // rock: andesite strata, rusty bands, talus
       vec3 rock = mix(vec3(0.10, 0.095, 0.105), vec3(0.17, 0.15, 0.14), fine);
+      float strata = vnoise(vec2(vW.y * 0.05 + d1 * 3.0, 3.0));
+      vec3 rockN = mix(vec3(0.12, 0.11, 0.105), vec3(0.23, 0.195, 0.165), d2);
+      rockN = mix(rockN, vec3(0.30, 0.20, 0.14), smoothstep(0.58, 0.78, strata) * 0.55);
+      rockN = mix(rockN, vec3(0.07, 0.07, 0.075), smoothstep(0.30, 0.18, strata) * 0.5);
+      rockN *= 0.72 + 0.56 * d3;
+      rock = mix(rock, rockN, nearK);
       vec3 forest = mix(vec3(0.014, 0.034, 0.022), vec3(0.03, 0.06, 0.03), dn);
+      vec3 meadow = mix(vec3(0.06, 0.09, 0.035), vec3(0.11, 0.11, 0.05), d2);
+      forest = mix(forest, meadow, nearK * smoothstep(0.45, 0.65, vnoise(p * 0.004 + 3.0)));
       vec3 alb = mix(rock, forest, tree);
-      // glaciers: blue ice in the crevassed zones
+      // glaciers: blue ice, wind-carved sastrugi, crevasse fields where the slope breaks
       vec3 snowC = mix(vec3(0.86, 0.90, 0.96), vec3(0.62, 0.74, 0.90), smoothstep(0.55, 0.8, vnoise(p * 0.004 + 9.0)) * 0.5);
+      float sast = sin(dot(p, vec2(0.80, 0.60)) * 0.9 + d2 * 7.0) * 0.5 + 0.5;
+      snowC *= 0.93 + 0.07 * mix(1.0, sast, nearK);
+      vec2 fl = normalize(n.xz + vec2(1e-3));
+      float flow = vnoise(vec2(dot(p, fl) * 0.022, dot(p, vec2(-fl.y, fl.x)) * 0.0035) + 5.0);
+      float crev = smoothstep(0.045, 0.0, abs(flow - 0.5)) * smoothstep(0.10, 0.24, slope) * (1.0 - smoothstep(0.46, 0.62, slope)) * smoothstep(6000.0, 900.0, cd);
+      snowC = mix(snowC, vec3(0.08, 0.26, 0.42), crev * 0.85);
       alb = mix(alb, snowC, snow);
       float ndl = max(dot(nn, uLightDir), 0.0);
       float wrap = max(dot(nn, uLightDir) * 0.5 + 0.5, 0.0);
       vec3 col = alb * (uLightCol * (ndl * 0.85 + wrap * wrap * 0.10 * snow) / 3.14159 * 2.6 + uAmb * (0.55 + 0.45 * nn.y));
-      // city glow never reaches here; moonlit snow stays faintly visible
+      // sun glitter on fresh snow
+      float glint = step(0.986, hash21(floor(p * 5.0))) * pow(max(dot(reflect(-uLightDir, nn), vdir), 0.0), 6.0);
+      col += uLightCol * glint * snow * closeK * 0.9;
       col = applyFogK(col, vW, uHazeK);
       gl_FragColor = vec4(col, 1.0);
     }`,
 });
 
 function buildRainier() {
-  const N = 260, S = RAINIER.r * 2;
+  // warped grid: cells shrink toward the summit, so the part you fly around and land on is dense
+  const N = 400, R = RAINIER.r;
   const pos = new Float32Array(N * N * 3), aH = new Float32Array(N * N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const x = (i / (N - 1) - 0.5) * S, z = (j / (N - 1) - 0.5) * S;
-    const k = j * N + i, h = rainierHeight(x, z);
-    pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z; aH[k] = h / RAINIER.h;
+    const u = i / (N - 1) * 2 - 1, v = j / (N - 1) * 2 - 1, s = Math.max(Math.abs(u), Math.abs(v)), k = Math.pow(s, 0.62);
+    const x = u * k * R, z = v * k * R, kk = j * N + i, h = rainierHeight(x, z);
+    pos[kk * 3] = x; pos[kk * 3 + 1] = h; pos[kk * 3 + 2] = z; aH[kk] = h / RAINIER.h;
   }
   const idx = new Uint32Array((N - 1) * (N - 1) * 6);
   let k = 0;
@@ -70,6 +99,26 @@ function buildRainier() {
   return m;
 }
 
+// the cap cloud Rainier makes for itself
+function buildLenticular(summitY) {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: U, transparent: true, depthWrite: false,
+    vertexShader: `varying vec3 vN; varying vec3 vW; varying vec3 vP; void main(){ vP = position; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `varying vec3 vN; varying vec3 vW; varying vec3 vP;\n${ATM_GLSL}
+      void main(){ vec3 v = normalize(cameraPosition - vW); vec3 n = normalize(vN);
+        float edge = pow(abs(dot(n, v)), 1.5);
+        float wisps = 0.65 + 0.35 * fbm3(vP.xz * 3.0 + uTime * 0.01);
+        float a = edge * wisps * 0.9 * (1.0 - uRain);
+        float lit = max(dot(n, uLightDir), 0.0) * 0.6 + 0.4;
+        vec3 col = uLightCol * 0.26 * lit + uZenith * 0.5 + uHorizon * 0.55;
+        col = applyFogK(col, vW, 0.6);
+        gl_FragColor = vec4(col, a); }`,
+  });
+  const g = new THREE.Group(), sph = new THREE.SphereGeometry(1, 40, 20);
+  for (const [r, t, y, ox] of [[2500, 150, 430, 200], [1650, 100, 690, 420], [900, 60, 880, 560]]) { const m = new THREE.Mesh(sph, mat); m.scale.set(r, t, r * 0.82); m.position.set(RAINIER.x + ox, summitY + y, RAINIER.z); m.renderOrder = 3; g.add(m); }
+  return g;
+}
+
 // A jagged range drawn as a displaced band of terrain along an arc around the city.
 function buildRange({ cx, cz, radius, a0, a1, height, depth, seed, snow }) {
   const NA = 420, ND = 14;
@@ -79,7 +128,7 @@ function buildRange({ cx, cz, radius, a0, a1, height, depth, seed, snow }) {
     const ends = smoothstep(0, 0.07, t) * (1 - smoothstep(0.93, 1, t));
     const crest = (0.35 + 0.65 * ridged(t * 9 + seed, seed * 1.7, 5)) * (0.55 + 0.6 * fbm(t * 2.2 + seed * 3, 1.5, 3)) * ends;
     for (let j = 0; j <= ND; j++) {
-      const s = j / ND;                         // 0 near edge, 1 far edge
+      const s = j / ND;
       const r = radius + (s - 0.45) * depth;
       const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
       const prof = Math.pow(Math.sin(Math.PI * Math.min(1, s * 1.05)), 0.8);
@@ -107,13 +156,29 @@ function buildRange({ cx, cz, radius, a0, a1, height, depth, seed, snow }) {
 export function createMountains() {
   const grp = new THREE.Group();
   grp.add(buildRainier());
+  // summit: find the true high point, plant a cairn and a flag there
+  let best = [0, 0, 0];
+  for (let x = -400; x <= 400; x += 20) for (let z = -400; z <= 400; z += 20) { const h = rainierHeight(x, z); if (h > best[2]) best = [x, z, h]; }
+  const sx = RAINIER.x + best[0], sz = RAINIER.z + best[1], sy = best[2] - 30;
+  const mb = new MB({ color: 3 });
+  mb.set('color', 0.16, 0.15, 0.15); const R = rng(6);
+  for (let i = 0; i < 14; i++) mb.box(sx + (R() - 0.5) * 1.6, sy + 0.2 + i * 0.11, sz + (R() - 0.5) * 1.6, 0.9 - i * 0.05, 0.3, 0.8 - i * 0.04);
+  mb.set('color', 0.7, 0.7, 0.72); mb.tube([sx, sy + 1.4, sz], [sx, sy + 5.2, sz], 0.035, 6);
+  mb.set('color', 0.02, 0.30, 0.22); mb.quadN([sx, sy + 5.1, sz], [sx + 1.5, sy + 4.95, sz + 0.2], [sx + 1.5, sy + 4.2, sz + 0.2], [sx, sy + 4.3, sz], null);
+  const cairn = new THREE.Mesh(mb.build(), patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide })));
+  grp.add(cairn, buildLenticular(sy));
+  // subalpine firs up to the tree line
+  const list = [], Rt = rng(77);
+  for (let i = 0; i < 26000 && list.length < 3400; i++) {
+    const a = Rt() * 6.283, r = lerp(0.36, 0.82, Math.sqrt(Rt())) * RAINIER.r, x = Math.cos(a) * r, z = Math.sin(a) * r, h = rainierHeight(x, z) / RAINIER.h;
+    if (h < 0.03 || h > 0.19 || fbm(x * 0.0016, z * 0.0016, 3) < 0.46) continue;
+    list.push({ x: RAINIER.x + x, y: h * RAINIER.h - 30.5, z: RAINIER.z + z, s: lerp(1.6, 3.4, Rt()) * (1 - h * 2.2) });
+  }
+  grp.add(firInstances(list));
   const P = Math.PI;
-  // Olympics: across the Sound to the west (-X), snowy and serrated
   grp.add(buildRange({ cx: 400, cz: 400, radius: 17500, a0: P * 0.62, a1: P * 1.42, height: 1900, depth: 7000, seed: 3.1, snow: 0.78 }));
-  // Cascades: the long wall to the east (+X)
   grp.add(buildRange({ cx: 400, cz: 400, radius: 18500, a0: -P * 0.47, a1: P * 0.40, height: 1500, depth: 8000, seed: 8.4, snow: 0.62 }));
-  // nearer forested ridges for depth layering
   grp.add(buildRange({ cx: 400, cz: 400, radius: 11000, a0: -P * 0.40, a1: P * 0.30, height: 520, depth: 5000, seed: 14.2, snow: 0.2 }));
   grp.add(buildRange({ cx: 400, cz: 400, radius: 9500, a0: P * 0.70, a1: P * 1.30, height: 380, depth: 4000, seed: 21.7, snow: 0.15 }));
-  return grp;
+  return { group: grp, summit: [sx, sy, sz] };
 }

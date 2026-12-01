@@ -20,6 +20,23 @@ export class Sound {
     this.wind = mk('bandpass', 500, 0.6); this.rain = mk('highpass', 2600, 0.3); this.city = mk('lowpass', 160, 0.4); this.skid = mk('bandpass', 1500, 5);
     this.noiseBuf = buf;
   }
+  /** Two-tone horn; every so often it plays a tune instead. */
+  horn() {
+    const c = this.ctx; if (!c || this.muted) return;
+    this.honks = (this.honks || 0) + 1;
+    const t0 = c.currentTime, tune = this.honks % 5 === 0;
+    const notes = tune ? [[392, 0.12], [392, 0.12], [392, 0.12], [523, 0.3], [659, 0.3], [523, 0.12], [523, 0.12], [523, 0.12], [659, 0.3], [784, 0.4]] : [[415, 0.42]];
+    let t = t0;
+    for (const [f, d] of notes) {
+      for (const k of [1, 1.26]) { const o = c.createOscillator(), g = c.createGain(); o.type = 'square'; o.frequency.value = f * k; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.11, t + 0.015); g.gain.setValueAtTime(0.11, t + d * 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(this.master); o.start(t); o.stop(t + d + 0.02); }
+      t += d + 0.03;
+    }
+  }
+  siren(on) {
+    const c = this.ctx; if (!c) return;
+    if (!this.sir) { const o = c.createOscillator(), l = c.createOscillator(), lg = c.createGain(), g = c.createGain(); o.type = 'sawtooth'; o.frequency.value = 780; l.frequency.value = 0.45; lg.gain.value = 260; l.connect(lg); lg.connect(o.frequency); g.gain.value = 0; const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1100; f.Q.value = 1.2; o.connect(f); f.connect(g); g.connect(this.master); o.start(); l.start(); this.sir = g; }
+    this.sir.gain.setTargetAtTime(on && !this.muted ? 0.035 : 0, c.currentTime, 0.3);
+  }
   setMuted(m) { this.muted = m; if (this.master) this.master.gain.value = m ? 0 : 0.5; }
   thud(strength) {
     const c = this.ctx; if (!c || this.muted) return;

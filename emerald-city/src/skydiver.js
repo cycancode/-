@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { MB, clamp, lerp, smoothstep, damp } from './util.js';
 import { patch } from './atmosphere.js';
-import { H, groundHeight, colliderAt } from './world.js';
+import { H, groundHeight, colliderAt, dynamicAt } from './world.js';
 
 const ORANGE = [0.80, 0.21, 0.03], BLACK = [0.022, 0.022, 0.026], TEAL = [0.02, 0.19, 0.20], WHITE = [0.78, 0.78, 0.75], GOLD = [0.78, 0.50, 0.06];
 const LEN = { ua: 0.30, fa: 0.27, th: 0.44, sh: 0.44 };
@@ -285,7 +285,7 @@ export class Skydiver {
   }
   start(pos, vel, heading) {
     this.pos.copy(pos); this.vel.copy(vel); this.heading = heading; this.state = 'freefall'; this.t = 0; this.open = 0; this.track = this.arch = 0;
-    this.brakeL = this.brakeR = 0; this.landing = null; this.aad = false; this.freefallTime = 0; this.pitch = Math.PI / 2; this.bank = 0; this.flareT = 0;
+    this.brakeL = this.brakeR = 0; this.landing = null; this.ride = null; this.aad = false; this.freefallTime = 0; this.pitch = Math.PI / 2; this.bank = 0; this.flareT = 0;
     this.root.visible = true; this.canopyPivot.visible = false; this.sync(0);
   }
   surface() {
@@ -312,6 +312,10 @@ export class Skydiver {
         this.impact = Math.max(this.impact, 0.4);
       }
     }
+    // moving things you can stand on: the ferry, the duck, the saucer
+    const dyn = dynamicAt(this.pos.x, this.pos.z); let dynHit = null;
+    if (dyn && this.pos.y - 1.0 > dyn.top - 3.5) { if (dyn.top > floor) { floor = dyn.top; roof = true; dynHit = dyn; } }
+    if (this.ride) { this.pos.x += this.ride.d.x - this.ride.x; this.pos.z += this.ride.d.z - this.ride.z; this.ride.x = this.ride.d.x; this.ride.z = this.ride.d.z; if (this.state !== 'landed') this.ride = null; }
     this.agl = this.pos.y - floor;
 
     if (this.state === 'freefall') {
@@ -357,7 +361,8 @@ export class Skydiver {
       const feet = this.pos.y - (this.state === 'freefall' ? 0.25 : 0.98);
       if (feet <= floor) {
         const dx = this.pos.x, dz = this.pos.z;
-        this.landing = { kind: roof ? 'roof' : sf.kind, sink: -v.y, speed: this.speed, x: dx, z: dz, y: floor, freefall: this.state === 'freefall', top: sf.c ? sf.c.top : 0 };
+        if (dynHit) this.ride = { d: dynHit, x: dynHit.x, z: dynHit.z };
+        this.landing = { name: dynHit ? dynHit.name : '', kind: dynHit ? 'dyn' : roof ? 'roof' : sf.kind, sink: -v.y, speed: this.speed, x: dx, z: dz, y: floor, freefall: this.state === 'freefall', top: sf.c ? sf.c.top : 0 };
         this.impact = clamp(-v.y / 12, 0.15, 1); this.state = 'landed'; this.t = 0; this.pos.y = floor + 0.98;
       }
     }

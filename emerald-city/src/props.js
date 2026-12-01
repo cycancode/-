@@ -12,7 +12,7 @@ export function makeGlows(list) {
   const n = list.length;
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), size = new Float32Array(n), kind = new Float32Array(n);
   list.forEach((l, i) => {
-    pos.set(l.p, i * 3); col.set(l.c, i * 3); size[i] = l.s; kind[i] = l.blink ? 1 + (l.blink === 2 ? 1 : 0) : l.always ? 3 : 0;
+    pos.set(l.p, i * 3); col.set(l.c, i * 3); size[i] = l.s; kind[i] = l.blink ? (l.blink >= 4 ? l.blink : 1 + (l.blink === 2 ? 1 : 0)) : l.always ? 3 : 0;
   });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -28,7 +28,8 @@ export function makeGlows(list) {
         vec4 mv = viewMatrix * w; float d = -mv.z;
         float px = aSize * uPx / max(d, 1.0);
         float k = aKind < 2.5 ? uNight : 1.0;
-        if (aKind > 0.5 && aKind < 2.5) k *= 0.25 + 0.75 * smoothstep(0.55, 0.75, sin(uTime * 2.4 + position.x * 0.31 + aKind * 2.0) * 0.5 + 0.5);
+        float bk = aKind > 3.5 ? aKind - 3.0 : aKind;                 // kinds 4/5: blink day and night (emergency lights)
+        if (bk > 0.5 && bk < 2.5) k *= aKind > 3.5 ? step(0.0, sin(uTime * 11.0 + bk * 3.1416)) : 0.25 + 0.75 * smoothstep(0.55, 0.75, sin(uTime * 2.4 + position.x * 0.31 + bk * 2.0) * 0.5 + 0.5);
         // keep distant lights alive as at-least-2px sparkles, conserving energy
         float minPx = 2.2; float e = px < minPx ? (px * px) / (minPx * minPx) : 1.0;
         gl_PointSize = clamp(max(px, minPx), 0.0, 220.0);
@@ -398,6 +399,6 @@ export function createProps(city, needle) {
   group.add(mono.group, wf.group, ferry.mesh, makeGlows(glows));
   const update = (t) => { mono.update(t); wf.update(t); ferry.update(t); };
   const setTreeShadows = (v) => trees.children.forEach((m) => { m.castShadow = v; });
-  return { group, update, trees, setTreeShadows };
+  return { group, update, trees, setTreeShadows, ferry: ferry.mesh };
 }
 void ATM_GLSL; void BLOCK_INSET;

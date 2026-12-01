@@ -1,7 +1,7 @@
 // Player car: arcade-sim handling on the terrain heightfield, wall/vehicle collisions,
 // suspension pose, lights, and the chase / hood / orbit camera rig.
 import * as THREE from 'three';
-import { H, BOUNDS, collidersNear, insideCollider } from './world.js';
+import { H, surfaceH, BOUNDS, collidersNear, insideCollider } from './world.js';
 import { assembleCar, blobMaterial, blobGeometry, carU } from './car.js';
 import { makeGlows } from './props.js';
 import { clamp, damp, lerp, smoothstep } from './util.js';
@@ -12,8 +12,8 @@ const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _l = new THREE.Vector3
 /** Orient matrix m so a car at (x,z) with the given heading sits on the terrain. Returns ground height. */
 export function terrainPose(m, x, z, heading, halfLen = 1.35, halfWid = 0.8, yOverride = null) {
   const fx = Math.sin(heading), fz = Math.cos(heading), lx = fz, lz = -fx;
-  const hF = H(x + fx * halfLen, z + fz * halfLen), hB = H(x - fx * halfLen, z - fz * halfLen);
-  const hL = H(x + lx * halfWid, z + lz * halfWid), hR = H(x - lx * halfWid, z - lz * halfWid);
+  const hF = surfaceH(x + fx * halfLen, z + fz * halfLen), hB = surfaceH(x - fx * halfLen, z - fz * halfLen);
+  const hL = surfaceH(x + lx * halfWid, z + lz * halfWid), hR = surfaceH(x - lx * halfWid, z - lz * halfWid);
   _f.set(fx * 2 * halfLen, hF - hB, fz * 2 * halfLen).normalize();
   _l.set(lx * 2 * halfWid, hL - hR, lz * 2 * halfWid).normalize();
   _u.crossVectors(_f, _l).normalize();
@@ -39,18 +39,21 @@ export class Player {
     this.root.add(this.spot, this.spot.target);
     this.glow = makeGlows([{ p: [0.74, 0.66, 2.24], c: [5, 4.7, 4.0], s: 0.6 }, { p: [-0.74, 0.66, 2.24], c: [5, 4.7, 4.0], s: 0.6 }]);
     this.root.add(this.glow);
+    this.flame = makeGlows([{ p: [0.5, 0.25, -2.42], c: [3, 6, 14], s: 1.3, always: 1 }, { p: [-0.5, 0.25, -2.42], c: [3, 6, 14], s: 1.3, always: 1 }, { p: [0.5, 0.25, -2.9], c: [12, 5, 1], s: 0.9, always: 1 }, { p: [-0.5, 0.25, -2.9], c: [12, 5, 1], s: 0.9, always: 1 }]);
+    this.flame.visible = false; this.root.add(this.flame);
     scene.add(this.root);
 
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
     this.heading = 0; this.steer = 0; this.yawRate = 0; this.y = 0; this.vy = 0; this.air = false;
     this.pitch = 0; this.roll = 0; this.pitchV = 0; this.rollV = 0; this.spinAngle = 0;
     this.speed = 0; this.vf = 0; this.throttle = 0; this.brake = 0; this.impact = 0; this.slip = 0; this.accel = 0;
-    this.input = { steer: 0, gas: 0, brake: 0, hand: 0 };
+    this.input = { steer: 0, gas: 0, brake: 0, hand: 0, boost: 0 };
+    this.nitro = 1; this.boosting = false; this.airT = 0; this.airPitch = 0; this.airSpin = 0; this.stunt = null; this.inWater = 0; this.splash = false; this.lift = null; this.active = false; this.time = 0;
   }
 
   place(x, z, heading) {
     this.pos.set(x, 0, z); this.heading = heading; this.vel.set(0, 0, 0); this.vy = 0; this.y = H(x, z); this.steer = 0; this.yawRate = 0;
-    this._yg = undefined; this.air = false; this.pitch = this.roll = this.pitchV = this.rollV = 0;
+    this._yg = undefined; this.air = false; this.pitch = this.roll = this.pitchV = this.rollV = 0; this.airPitch = 0; this.inWater = 0; this.lift = null;
     this.update(0.001, null);
   }
 
@@ -66,12 +69,15 @@ export class Player {
     const top = 66;
     if (grounded) {
       if (inp.gas > 0) a += inp.gas * (vf >= -0.5 ? 10.5 * (1 - Math.pow(clamp(vf / top, 0, 1), 1.7)) : 16);
+      // nitrous: a short, silly shove
+      this.boosting = inp.boost > 0 && this.nitro > 0.02 && vf > -1;
+      if (this.boosting) { a += 12 * (1 - clamp(vf / 100, 0, 1)); this.nitro = Math.max(0, this.nitro - 0.24 * dt); }
       if (inp.brake > 0) a -= inp.brake * (vf > 0.6 ? 17 : vf > -13 ? 6.5 : 0);
       a -= Math.sign(vf) * (0.3 + 0.0011 * vf * vf) * (Math.abs(vf) > 0.05 ? 1 : 0);
       if (inp.hand > 0) a -= Math.sign(vf) * Math.min(Math.abs(vf) / dt, 7.5) * inp.hand;
       // gravity along the slope
       const e = 1.2;
-      const slope = (H(this.pos.x + fx * e, this.pos.z + fz * e) - H(this.pos.x - fx * e, this.pos.z - fz * e)) / (2 * e);
+      const slope = (surfaceH(this.pos.x + fx * e, this.pos.z + fz * e) - surfaceH(this.pos.x - fx * e, this.pos.z - fz * e)) / (2 * e);
       a -= G * slope / Math.hypot(1, slope);
     }
     this.accel = a;
@@ -86,7 +92,7 @@ export class Player {
     const lim = grip / Math.max(Math.abs(vf), 3.5);
     yaw = clamp(yaw, -lim, lim);
     if (inp.hand > 0 && Math.abs(vf) > 6) yaw *= 1.55;
-    this.yawRate = damp(this.yawRate, grounded ? yaw : this.yawRate * 0.98, 12, dt);
+    this.yawRate = grounded ? damp(this.yawRate, yaw, 12, dt) : damp(this.yawRate, inp.steer * 2.6, 2.5, dt);
     this.heading += this.yawRate * dt;
 
     // --- lateral grip: velocity lags the nose, which is what a drift is ---
@@ -107,16 +113,32 @@ export class Player {
     this.speed = Math.hypot(this.vel.x, this.vel.z);
 
     // --- vertical: stick to the road, leave it over crests ---
-    const yg = terrainPose(_m, this.pos.x, this.pos.z, this.heading);
+    let yg = terrainPose(_m, this.pos.x, this.pos.z, this.heading);
+    this.time += dt;
+    const sea = yg < -1.5;
+    if (sea) yg = -0.5 + Math.sin(this.time * 2.2) * 0.06;            // it floats. Briefly.
+    if (!this.boosting) { this.nitro = Math.min(1, this.nitro + 0.075 * dt); }
+    this.flame.visible = this.boosting;
     if (this._yg === undefined) this._yg = yg;
     const vyg = dt > 0 ? (yg - this._yg) / dt : 0;
     this._yg = yg;
     if (!this.air) {
-      if (vyg < this.vy - G * dt * 2.2 - 0.6 && this.speed > 9) { this.air = true; this.vy -= G * dt; this.y += this.vy * dt; }
+      if (vyg < this.vy - G * dt * 2.2 - 0.6 && this.speed > 9) { this.air = true; this.vy -= G * dt; this.y += this.vy * dt; this.airT = 0; this.airPitch = 0; this.airSpin = 0; this.air0 = [this.pos.x, this.pos.z, this.y]; this.airMax = 0; }
       else { this.y = yg; this.vy = vyg; }
+      if (sea) { this.inWater += dt; const k = Math.exp(-3.2 * dt); this.vel.x *= k; this.vel.z *= k; } else this.inWater = 0;
     } else {
       this.vy -= G * dt; this.y += this.vy * dt;
-      if (this.y <= yg) { this.impact = Math.max(this.impact, clamp((vyg - this.vy) * 0.08, 0, 1)); this.pitchV -= (vyg - this.vy) * 0.25; this.y = yg; this.vy = vyg; this.air = false; }
+      // air control: throttle and brake flip the car, steering spins it
+      this.airT += dt; this.airPitch += (inp.gas - inp.brake) * 3.4 * dt; this.airSpin += Math.abs(this.yawRate) * dt;
+      if (this.air0) this.airMax = Math.max(this.airMax, this.y - this.air0[2]);
+      if (this.y <= yg) {
+        if (this.air0 && this.airT > 0.55) {
+          const res = Math.abs(((this.airPitch % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
+          this.stunt = { t: this.airT, dist: Math.hypot(this.pos.x - this.air0[0], this.pos.z - this.air0[1]), height: this.airMax, flips: Math.round(Math.abs(this.airPitch) / (Math.PI * 2)), spins: Math.round(this.airSpin / (Math.PI * 2)), clean: res < 0.95, wet: sea };
+          if (!this.stunt.clean) { this.vel.multiplyScalar(0.45); this.impact = 1; }
+        }
+        if (sea) this.splash = true;
+        this.airPitch = 0; this.air0 = null; this.impact = Math.max(this.impact, clamp((vyg - this.vy) * 0.08, 0, 1)); this.pitchV -= (vyg - this.vy) * 0.25; this.y = yg; this.vy = vyg; this.air = false; }
     }
 
     // --- body motion (sprung mass) ---
@@ -124,7 +146,8 @@ export class Player {
     const tRoll = clamp(latAcc * 0.0065, -0.085, 0.085), tPitch = clamp(-a * 0.0042, -0.05, 0.05);
     this.rollV += ((tRoll - this.roll) * 90 - this.rollV * 11) * dt; this.roll += this.rollV * dt;
     this.pitchV += ((tPitch - this.pitch) * 80 - this.pitchV * 10) * dt; this.pitch += this.pitchV * dt;
-    this.body.rotation.set(this.pitch, 0, this.roll);
+    if (this.lift) { this.y = this.lift.y; this.vy = 0; this.air = true; this.air0 = null; this.heading += this.lift.spin; this.vel.set(0, 0, 0); this.roll = Math.sin(this.time * 2) * 0.25; }
+    this.body.rotation.set(this.pitch + this.airPitch, 0, this.roll);
     this.body.position.y = -Math.abs(this.roll) * 0.25 + (this.air ? 0.05 : 0);
 
     terrainPose(this.root.matrix, this.pos.x, this.pos.z, this.heading, 1.35, 0.8, this.y);
@@ -162,11 +185,11 @@ export class Player {
         const near = traffic.near(cx, cz, 3.2);
         for (const o of near) {
           const dx = cx + px - o.x, dz = cz + pz - o.z, d = Math.hypot(dx, dz), rr = r + 1.25;
-          if (d < rr && d > 1e-4) { px += dx / d * (rr - d); pz += dz / d * (rr - d); if (o.car) o.car.bump = 1.2; }
+          if (d < rr && d > 1e-4) { px += dx / d * (rr - d); pz += dz / d * (rr - d); if (o.car) { o.car.bump = 1.2; if (this.speed > 4) this.hitCar = true; } }
         }
       }
       // world edge
-      if (cx + px < BOUNDS.x0) px += BOUNDS.x0 - cx - px; if (cx + px > BOUNDS.x1) px += BOUNDS.x1 - cx - px;
+      if (cx + px < BOUNDS.x0 && !this.air && this.pos.x > -31.5) px += BOUNDS.x0 - cx - px; if (cx + px > BOUNDS.x1) px += BOUNDS.x1 - cx - px;
       if (cz + pz < BOUNDS.z0) pz += BOUNDS.z0 - cz - pz; if (cz + pz > BOUNDS.z1) pz += BOUNDS.z1 - cz - pz;
       if (px !== 0 || pz !== 0) {
         const pl = Math.hypot(px, pz), nx = px / pl, nz = pz / pl;

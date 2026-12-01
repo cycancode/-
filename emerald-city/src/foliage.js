@@ -153,9 +153,20 @@ export function treeMaterials() {
   return { leaf: mk(leafTexture(), 0.55), fir: mk(firTexture(), 0.30), bark };
 }
 
+let _assets = null;
+const assets = () => (_assets ||= { G: treeGeometries(), M: treeMaterials() });
+/** Firs at arbitrary positions: [{x, y, z, s}] (used on the mountain). */
+export function firInstances(list) {
+  const { G, M } = assets(), R = rng(31), g = new THREE.Group();
+  const a = new THREE.InstancedMesh(G.fbark, M.bark, list.length), b = new THREE.InstancedMesh(G.fir, M.fir, list.length), m = new THREE.Matrix4(), c = new THREE.Color();
+  list.forEach((p, i) => { m.makeRotationY(R() * 6.283).scale(new THREE.Vector3(p.s, p.s * (0.9 + R() * 0.3), p.s)).setPosition(p.x, p.y, p.z); a.setMatrixAt(i, m); b.setMatrixAt(i, m); const v = 0.8 + R() * 0.4; b.setColorAt(i, c.setRGB(v, v, v)); });
+  for (const x of [a, b]) { x.frustumCulled = false; x.castShadow = false; x.receiveShadow = true; g.add(x); }
+  return g;
+}
+
 export function createTrees(yards) {
   const R = rng(9);
-  const G = treeGeometries(), M = treeMaterials();
+  const { G, M } = assets();
   const dec = { m: [], c: [] }, con = { m: [], c: [] };
   const put = (set, x, z, s, tint) => {
     const sy = s * (0.85 + R() * 0.35), sx = s * (0.85 + R() * 0.3);
@@ -210,7 +221,7 @@ export function createTrees(yards) {
 
 /** Stand-alone trees for the model viewer. */
 export function viewerTree(kind) {
-  const G = treeGeometries(), M = treeMaterials(), g = new THREE.Group();
+  const { G, M } = assets(), g = new THREE.Group();
   const a = new THREE.Mesh(kind === 'fir' ? G.fbark : G.bark, M.bark), b = new THREE.Mesh(kind === 'fir' ? G.fir : G.leaf, kind === 'fir' ? M.fir : M.leaf);
   a.castShadow = b.castShadow = true; g.add(a, b);
   return g;

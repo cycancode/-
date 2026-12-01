@@ -27,8 +27,8 @@ const mountainMat = (extra = '') => new THREE.ShaderMaterial({
       float snowLine = 0.34 + (dn - 0.5) * 0.22 ${extra};
       float snow = smoothstep(snowLine - 0.03, snowLine + 0.06, h - slope * 0.20 + (fine - 0.5) * 0.08);
       // dark cleavers and rock bands breaking through the ice
-      float crag = smoothstep(0.42, 0.62, vnoise(p * 0.0042 + 2.0) * vnoise(p * 0.0125 + 7.0) * 2.4 + slope * 0.9) * (1.0 - smoothstep(0.80, 0.97, h));
-      snow *= 1.0 - crag * 0.85;
+      float crag = smoothstep(0.52, 0.72, vnoise(p * 0.0042 + 2.0) * vnoise(p * 0.0125 + 7.0) * 2.4 + slope * 0.9) * (1.0 - smoothstep(0.62, 0.90, h));
+      snow *= 1.0 - crag * 0.6;
       float tree = smoothstep(0.20, 0.13, h + (dn - 0.5) * 0.1);
       vec3 rock = mix(vec3(0.10, 0.095, 0.105), vec3(0.17, 0.15, 0.14), fine);
       vec3 forest = mix(vec3(0.014, 0.034, 0.022), vec3(0.03, 0.06, 0.03), dn);

@@ -22,7 +22,7 @@ const FACADE_FRAG = /* glsl */ `
     // ---------- roofs ----------
     float n = vnoise(vWPos.xz * 0.7), n2 = vnoise(vWPos.xz * 6.0);
     vec3 rc = style > 4.5 ? vGlass * (0.8 + 0.25 * step(0.5, fract(vWPos.y * 2.2 + n2 * 0.3)))
-                          : mix(vec3(0.11, 0.11, 0.115), vec3(0.19, 0.18, 0.17), hash11(seed * 7.3));
+                          : mix(vec3(0.10, 0.10, 0.105), vec3(0.36, 0.35, 0.33), pow(hash11(seed * 7.3), 2.2));
     diffuseColor.rgb = rc * (0.75 + 0.4 * n) * (0.9 + 0.2 * n2);
     roughnessFactor = 0.92; metalnessFactor = 0.0;
     gAmbOcc = 0.9;

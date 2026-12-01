@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { MB, curve, smoothstep, lerp } from './util.js';
 import { patch } from './atmosphere.js';
+import ASSETS from './assets.gen.js';
+import { parseGLB, mergeByMaterial } from './glb.js';
 
 const SPECS = {
   coupe: {
@@ -360,4 +362,76 @@ export function blobMaterial() {
 }
 export function blobGeometry(S) {
   const g = new THREE.PlaneGeometry(S.W * 1.32, S.L * 1.22); g.rotateX(-Math.PI / 2); g.translate(0, 0.035, 0); return g;
+}
+
+// ------------------------------------------------------------------------------------------
+// Blender-authored cars (assets/car_*.glb). Materials are matched by name and replaced with the
+// game's own shaders, so the models carry no textures.
+export const hasCarAsset = (name) => !!ASSETS[name];
+export const carSpec = (type) => SPECS[type];
+const _glb = new Map();
+const glb = (name) => { if (!_glb.has(name)) _glb.set(name, parseGLB(ASSETS[name])); return _glb.get(name); };
+
+export function carMaterials(color = 0x7d0f12, uniforms = carU, lod = false) {
+  const std = (o, opt) => patch(new THREE.MeshStandardMaterial(o), opt || { frag: `gAmbOcc = 0.85;`, key: 'carpart' });
+  const lamp = (frag, key) => patch(new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.15 }), { uniforms, fragPars: `uniform float uBrake, uHead;`, frag, key });
+  const M = {
+    paint: patch(new THREE.MeshPhysicalMaterial({ color, metalness: 0.55, roughness: 0.27, clearcoat: 1, clearcoatRoughness: 0.03 }), {
+      vertPars: `varying vec3 vLocal;`, vertBegin: `vLocal = position;`, fragPars: `varying vec3 vLocal;`,
+      frag: /* glsl */ `
+        float fl = hash21(floor(vLocal.zy * 1400.0) + floor(vLocal.x * 1400.0) * 7.0);
+        diffuseColor.rgb *= 0.94 + 0.12 * fl;
+        normal = normalize(normal + (vec3(fl, hash21(floor(vLocal.zy * 1400.0) + 3.0), 0.5) - 0.5) * 0.03);
+        float dirt = smoothstep(0.55, 0.18, vLocal.y) * (0.35 + 0.65 * vnoise(vLocal.zy * 9.0)) * 0.28;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.09, 0.075), dirt); roughnessFactor = mix(roughnessFactor, 0.55, dirt);
+        gEnvOcc = 0.95; gAmbOcc = mix(0.55, 1.0, smoothstep(0.15, 0.65, vLocal.y));`,
+      key: 'glbpaint',
+    }),
+    glass: lod ? std({ color: 0x06080a, roughness: 0.04, metalness: 0.9 })
+      : patch(new THREE.MeshPhysicalMaterial({ color: 0x0b1014, roughness: 0.03, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, transparent: true, opacity: 0.52, depthWrite: false, side: THREE.DoubleSide }), { frag: `gEnvOcc = 1.0;`, key: 'glbglass' }),
+    trim_black: std({ color: 0x08090a, roughness: 0.5 }),
+    chrome: std({ color: 0xd8dadd, roughness: 0.12, metalness: 1 }),
+    rubber: std({ color: 0x0a0a0b, roughness: 0.88 }),
+    rim: std({ color: 0xa9acb2, roughness: 0.24, metalness: 1 }),
+    brake_disc: std({ color: 0x77797d, roughness: 0.4, metalness: 1 }),
+    caliper: std({ color: 0x9c1410, roughness: 0.4 }),
+    interior: std({ color: 0x1b1612, roughness: 0.75 }, { frag: `gAmbOcc = 0.55; gEnvOcc = 0.3;`, key: 'carint' }),
+    plate: std({ color: 0xd2d3cd, roughness: 0.4 }),
+    headlight: lamp(`diffuseColor.rgb = vec3(0.55, 0.56, 0.58); totalEmissiveRadiance += vec3(1.0, 0.96, 0.90) * (1.5 + uNight * 6.0) * uHead;`, 'glbhead'),
+    taillight: lamp(`diffuseColor.rgb = vec3(0.22, 0.01, 0.01); totalEmissiveRadiance += vec3(1.0, 0.035, 0.02) * (0.55 + uNight * 2.0 + uBrake * 8.0);`, 'glbtail'),
+    indicator: lamp(`diffuseColor.rgb = vec3(0.6, 0.25, 0.02); totalEmissiveRadiance += vec3(1.0, 0.4, 0.03) * uNight * 1.2;`, 'glbind'),
+  };
+  M.paint.clearcoat = 1;
+  return (name) => M[name] || M.trim_black;
+}
+
+/** Hero car from the Blender model: sprung body + four wheel pivots. */
+export function assembleCarGLB(name = 'car_coupe', color = 0x7d0f12, uniforms = carU) {
+  const G = glb(name), mats = carMaterials(color, uniforms), group = new THREE.Group(), body = new THREE.Group();
+  const isWheel = (n) => /^wheel_/i.test(n.name);
+  // which top-level branch a node belongs to
+  const wheelNodes = G.nodes.filter(isWheel);
+  const inWheel = (n) => wheelNodes.some((w) => G.under(n, w));
+  for (const [mname, { geometry }] of mergeByMaterial(G, (n) => !inWheel(n))) { const m = new THREE.Mesh(geometry, mats(mname)); m.castShadow = mname !== 'glass'; m.receiveShadow = mname === 'paint'; if (mname === 'glass') m.renderOrder = 3; body.add(m); }
+  group.add(body);
+  const wheels = wheelNodes.map((w) => {
+    const pos = new THREE.Vector3().setFromMatrixPosition(w.world), pivot = new THREE.Group(), spin = new THREE.Group();
+    pivot.position.copy(pos);
+    const back = new THREE.Matrix4().makeTranslation(-pos.x, -pos.y, -pos.z);
+    for (const [mname, { geometry }] of mergeByMaterial(G, (n) => G.under(n, w), (n) => back.clone().multiply(n.world))) { const m = new THREE.Mesh(geometry, mats(mname)); m.castShadow = true; spin.add(m); }
+    pivot.add(spin); group.add(pivot);
+    return { pivot, spin, front: pos.z > 0, side: pos.x > 0 ? 1 : -1 };
+  });
+  return { group, body, wheels, spec: SPECS.coupe, skinMat: mats('paint'), restMat: mats('trim_black') };
+}
+
+/** Traffic: one InstancedMesh per material of a low-poly Blender car. `paint` takes instance colours. */
+export function instancedCarGLB(name, count, uniforms) {
+  const G = glb(name), mats = carMaterials(0xffffff, uniforms, true), parts = []; let paint = null;
+  for (const [mname, { geometry }] of mergeByMaterial(G)) {
+    const m = new THREE.InstancedMesh(geometry, mats(mname), count);
+    m.castShadow = mname === 'paint' || mname === 'rubber' || mname === 'trim_black'; m.receiveShadow = mname === 'paint';
+    if (mname === 'paint') paint = m; parts.push(m);
+  }
+  return { parts, paint: paint || parts[0] };
 }

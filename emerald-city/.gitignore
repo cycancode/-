@@ -1,3 +1,4 @@
 node_modules/
 dist/*
 !dist/emerald-city.html
+src/assets.gen.js

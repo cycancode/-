@@ -7,10 +7,11 @@ import { patch } from './atmosphere.js';
 function axis(lo, hi, step, far) {
   const a = [];
   for (let v = lo; v <= hi + 0.01; v += step) a.push(v);
+  // grow gently and cap the cell size: distant country must not turn into kilometre-wide facets
   let s = step, v = lo;
-  while (v > -far) { s *= 1.32; v -= s; a.unshift(v); }
+  while (v > -far) { s = Math.min(s * 1.22, 320); v -= s; a.unshift(v); }
   s = step; v = hi;
-  while (v < far) { s *= 1.32; v += s; a.push(v); }
+  while (v < far) { s = Math.min(s * 1.22, 320); v += s; a.push(v); }
   return a;
 }
 
@@ -208,6 +209,13 @@ float lampDist2(vec2 q){
     float dC = length(p - vec2(400.0, 500.0));
     float urban = smoothstep(5600.0, 2300.0, dC + 1500.0 * (fbm3(p * 0.0006 + 5.0) - 0.5)) * smoothstep(260.0, 110.0, hgt) * smoothstep(1.5, 4.5, hgt);
     vec3 forest = mix(vec3(0.016, 0.042, 0.022), vec3(0.035, 0.075, 0.028), fbm(p * 0.012)) * (0.7 + 0.6 * vnoise(p * 0.11));
+    // country seen from altitude: valleys of pasture, clear-cuts, darker stands, lakes
+    float macroN = fbm3(p * 0.00035 + 2.0), patchN = fbm3(p * 0.0013 + 11.0);
+    forest *= 0.72 + 0.6 * macroN;
+    forest = mix(forest, vec3(0.075, 0.10, 0.045), smoothstep(0.56, 0.66, patchN) * smoothstep(0.55, 0.35, macroN) * 0.85);
+    forest = mix(forest, vec3(0.10, 0.085, 0.06), smoothstep(0.70, 0.74, fbm3(p * 0.004 + 40.0)) * 0.6);
+    float lake = smoothstep(0.215, 0.20, fbm3(p * 0.0007 + 70.0)) * smoothstep(160.0, 60.0, hgt) * step(3000.0, length(p - vec2(400.0, 500.0)));
+    forest = mix(forest, vec3(0.03, 0.07, 0.10), lake);
     float mpp = fwidth(p.x) + fwidth(p.y);
     float ax2 = abs(mod(p.x + 50.0, 100.0) - 50.0), sz2 = abs(mod(p.y - ST_Z0 + 60.0, 120.0) - 60.0);
     float rd2 = min(ax2, sz2);

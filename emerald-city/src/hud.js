@@ -1,5 +1,5 @@
 // Heads-up display: speed, clock, district/street toast, rotating radar.
-import { district, AVE_NAMES, aveX, stZ, N_AVE, N_ST, PARK, NEEDLE, WHEEL, KERRY, SEA_X, ROAD_HALF, RAINIER } from './world.js';
+import { H, district, AVE_NAMES, aveX, stZ, N_AVE, N_ST, PARK, NEEDLE, WHEEL, KERRY, SEA_X, ROAD_HALF, RAINIER } from './world.js';
 
 export const ST_NAMES = ['W Lee St', 'W Comstock St', 'W Highland Dr', 'W Prospect St', 'Aloha St', 'Roy St', 'Mercer St', 'Harrison St', 'Thomas St', 'Denny Way', 'Vine St', 'Battery St', 'Bell St', 'Lenora St', 'Stewart St', 'Pine St', 'Pike St', 'Union St', 'Seneca St', 'Madison St', 'Columbia St', 'James St', 'Yesler Way'];
 const $ = (id) => document.getElementById(id);
@@ -23,7 +23,7 @@ export class Hud {
       this.sky.textContent = atm.rain > 0.5 ? 'Rain' : presetName;
       let d = district(o.x, o.z), st = '';
       const inCity = o.x > -40 && o.x < 860 && o.z > -1000 && o.z < 1720;
-      if (!inCity) { const dr = Math.hypot(o.x - RAINIER.x, o.z - RAINIER.z); d = dr < RAINIER.r * 0.7 ? 'Mount Rainier' : o.x < SEA_X ? 'Elliott Bay' : 'King County'; }
+      if (!inCity) { const dr = Math.hypot(o.x - RAINIER.x, o.z - RAINIER.z); d = dr < RAINIER.r * 0.78 ? 'Mount Rainier' : H(o.x, o.z) < -1 ? (o.x > -2500 && o.z < 2600 ? 'Elliott Bay' : 'Puget Sound') : o.z > 4500 ? 'Pierce County' : 'King County'; }
       else if (!o.air) {
         const k = Math.round(o.x / 100), j = Math.round((o.z - stZ(0)) / 120);
         const da = Math.abs(o.x - aveX(k)), ds = Math.abs(o.z - stZ(j));
@@ -51,7 +51,7 @@ export class Hud {
     c.fillStyle = 'rgba(16,20,24,0.78)'; c.fillRect(0, 0, S, S);
     const cy = R * 1.25;
     c.setTransform(sc * rx, -sc * fx, sc * rz, -sc * fz, R - sc * (p.pos.x * rx + p.pos.z * rz), cy + sc * (p.pos.x * fx + p.pos.z * fz));
-    c.fillStyle = 'rgba(52,96,120,0.85)'; c.fillRect(-40000, -40000, 40000 + SEA_X, 80000);
+    c.fillStyle = 'rgba(52,96,120,0.85)'; c.beginPath(); c.moveTo(-40000, -40000); c.lineTo(SEA_X, -40000); c.lineTo(SEA_X, 2500); c.lineTo(SEA_X - 11000, 5600); c.lineTo(-40000, 5600); c.closePath(); c.fill();
     c.fillStyle = 'rgba(60,104,62,0.75)'; c.fillRect(PARK.x0 + 11, PARK.z0 + 11, PARK.x1 - PARK.x0 - 22, PARK.z1 - PARK.z0 - 22);
     c.fillRect(111, -709, 78, 98);
     const lw = Math.max(15, range / 55);

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { rng, lerp, clamp } from './util.js';
 import { aveX, stZ, N_AVE, N_ST, ST_Z0, inPark, PARK } from './world.js';
-import { buildCar, skinMaterial, restMaterial, blobMaterial, blobGeometry } from './car.js';
+import { buildCar, skinMaterial, restMaterial, blobMaterial, blobGeometry, hasCarAsset, instancedCarGLB } from './car.js';
 import { terrainPose } from './vehicle.js';
 import { setSignalPhase, makeGlows } from './props.js';
 
@@ -42,15 +42,21 @@ export class Traffic {
       this.parked.push({ x, z, heading: side > 0 ? Math.PI / 2 : -Math.PI / 2, type: Math.floor(R() * TYPES.length), color: PAINTS[Math.floor(R() * PAINTS.length)] });
     }
     // ---- instanced meshes per body type ----
+    const multi = (parts) => ({ setMatrixAt: (i, m) => { for (const p of parts) p.setMatrixAt(i, m); }, instanceMatrix: { set needsUpdate(v) { for (const p of parts) p.instanceMatrix.needsUpdate = v; } } });
     this.sets = TYPES.map((t, ti) => {
       const car = buildCar(t, false);
-      const n = this.cars.filter((c) => c.type === ti).length + this.parked.filter((c) => c.type === ti).length;
+      const n = Math.max(1, this.cars.filter((c) => c.type === ti).length + this.parked.filter((c) => c.type === ti).length);
       const own = { uBrake: { value: 0 }, uHead: { value: 1 } };
-      const paint = new THREE.InstancedMesh(car.body, skinMaterial(car.skinU, 0xffffff, own), Math.max(n, 1));
-      const rest = new THREE.InstancedMesh(car.rest, restMaterial(own, 0x0b0b0c), Math.max(n, 1));
-      const blob = new THREE.InstancedMesh(blobGeometry(car.spec), blobMaterial(), Math.max(n, 1));
-      for (const m of [paint, rest, blob]) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); }
-      paint.castShadow = rest.castShadow = true; paint.receiveShadow = true; blob.renderOrder = 2;
+      let paint, rest, all;
+      if (hasCarAsset(`car_${t}_lod`)) {
+        const I = instancedCarGLB(`car_${t}_lod`, n, own); paint = I.paint; all = I.parts; rest = multi(I.parts.filter((p) => p !== paint));
+      } else {
+        paint = new THREE.InstancedMesh(car.body, skinMaterial(car.skinU, 0xffffff, own), n);
+        const r = new THREE.InstancedMesh(car.rest, restMaterial(own, 0x0b0b0c), n); r.castShadow = true;
+        paint.castShadow = true; paint.receiveShadow = true; all = [paint, r]; rest = multi([r]);
+      }
+      const blob = new THREE.InstancedMesh(blobGeometry(car.spec), blobMaterial(), n); blob.renderOrder = 2; all.push(blob);
+      for (const m of all) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); }
       return { paint, rest, blob, count: 0 };
     });
     for (const list of [this.parked, this.cars]) for (const c of list) {

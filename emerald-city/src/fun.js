@@ -140,6 +140,7 @@ export function createFun(scene, ferry) {
     if (night) _t.set(NEEDLE.x + Math.cos(a) * 95, H(NEEDLE.x, NEEDLE.z) + 245 + Math.sin(t * 0.5) * 6, NEEDLE.z + Math.sin(a) * 95);
     else _t.set(RAINIER.x + 700 + Math.cos(a) * 500, 3350 + Math.sin(t * 0.4) * 40, RAINIER.z - 200 + Math.sin(a) * 500);
     if (S.abduct) _t.set(S.abduct.x, S.pos.y, S.abduct.z);
+    else if (S.flee <= 0 && S.pos.distanceTo(_t) > 2500) S.pos.copy(_t).setY(_t.y + 500);        // it does not commute; it arrives
     // bolt when an aircraft gets nosy
     if (ctx.plane && S.flee <= 0 && ctx.plane.distanceTo(S.pos) < 260) { S.flee = 5; ev.fled = true; }
     if (S.flee > 0) { S.flee -= dt; _t.set(S.pos.x, S.pos.y + 900, S.pos.z); }

@@ -36,7 +36,8 @@ export function H(x, z) {
   const far = Math.min(1, smoothstep(1100, 2600, x) + 0.7 * smoothstep(2300, 4500, z) + 0.7 * smoothstep(-1700, -3400, z));
   if (far > 0) h += far * 160 * fbm(x * 0.0005 + 3, z * 0.0005 + 7, 4);
   // Elliott Bay
-  const sea = 1 - smoothstep(-40, -31, x);
+  // Elliott Bay; south of the port the shore swings away west, so the road to Rainier is dry land
+  const sea = 1 - smoothstep(-40, -31, x + smoothstep(2500, 5600, z) * 11000);
   if (sea > 0) {
     h = lerp(h, -22, sea);
     const west = smoothstep(-4600, -6800, x);

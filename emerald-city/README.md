@@ -21,16 +21,35 @@ Three ways to move through the city, switchable at any time:
 
 | Key | Action |
 | --- | --- |
+| `Shift` | Nitrous (driving) |
+| `B` | Horn. Every fifth honk is a tune. People jump |
+| `Z` | Slow motion, for the clip |
 | `C` | Cycle cameras (drag the mouse to orbit) |
 | `T` / `N` | Next time of day / toggle rain |
 | `P` | Photo mode: free camera (`WASD`, `Q`/`E`, drag to look, wheel to zoom, `Shift` to go fast) |
 | `H` / `M` / `F` | Hide HUD / mute / fullscreen |
 | `Esc` | Back to the title screen |
 
-You can put the floatplane back down on Elliott Bay, fly it to Mount Rainier, or leave it and land a parachute on a rooftop,
-on the Space Needle, on the bullseye at Seattle Center, or on the summit. Touch devices get on-screen controls.
+Things to try:
 
-Append `?view=car` (or `plane`, `diver`, `chute`, `tree`, `fir`, `sedan`, `suv`) to the URL for a model viewer.
+- Hit an orange ramp at speed. In the air, throttle and brake flip the car and steering spins it; the landing is scored.
+  The ramp at the foot of Stewart St throws you into Elliott Bay.
+- Pedestrians wait for the lights, hustle across, dive out of your way, and when they do get bowled over they fly,
+  flail, get up and say something. Nobody is hurt. Doing it earns stars, and the police keep to the street grid until
+  they can see you. Lose them, or stop and be cited.
+- After dark a flying saucer inspects the Space Needle. Park in its beam. By day it keeps to Mount Rainier and leaves
+  if an aircraft comes close. ("Flying saucer" was coined after a 1947 sighting beside Rainier.)
+- Land a parachute on the ferry, the giant rubber duck, the saucer, a rooftop, the Space Needle, the bullseye at
+  Seattle Center or the summit cairn. There is someone on the mountain to find.
+- Put the floatplane back down on the bay, or fly it up the glaciers.
+
+Append `?view=car` (or `plane`, `diver`, `chute`, `peds`, `tree`, `fir`, `sedan`, `suv`) to the URL for a model viewer.
+
+## Assets
+
+Most of the world is generated in code at start-up. The hero car and the Queen Anne houses are modelled in Blender by
+scripts in `blender/` (run with Blender's Python module, `bpy`), reviewed with Cycles renders, exported to `assets/*.glb`
+and embedded in the bundle by `build.mjs`. If an asset is missing the game falls back to its procedural version.
 
 ## How the picture is made
 

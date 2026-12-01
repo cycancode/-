@@ -401,7 +401,7 @@ function boot() {
     camera.getWorldDirection(_a);
     const facing = _a.dot(U.uSunDir.value);
     u.uSunScreen.value.set(_sun.x * 0.5 + 0.5, _sun.y * 0.5 + 0.5);
-    u.uShafts.value = facing > 0.2 ? smoothstep(0.2, 0.6, facing) * smoothstep(-3, 2, atm.sunEl) * smoothstep(40, 12, atm.sunEl) * 0.9 * (1 - state.rain) : 0;
+    u.uShafts.value = facing > 0.2 ? smoothstep(0.2, 0.6, facing) * smoothstep(-3, 2, atm.sunEl) * smoothstep(40, 12, atm.sunEl) * 0.42 * (1 - state.rain) : 0;
     u.uShaftCol.value.copy(U.uGlow.value).multiplyScalar(0.6).addScalar(0.25);
     post.bloom.strength = lerp(0.30, 0.52, U.uNight.value) + state.rain * 0.1;
     post.render(dt);

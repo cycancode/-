@@ -5,6 +5,7 @@ import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, addCollider,
 import { U, patch, ATM_GLSL } from './atmosphere.js';
 import { createTrees } from './foliage.js';
 import { createFurniture } from './furniture.js';
+import { createHouses } from './houses.js';
 
 // ---------- additive light sprites ----------
 export const glowU = { uPx: { value: 800 } };
@@ -396,6 +397,7 @@ export function createProps(city, needle) {
   const mono = createMonorail(glows), wf = createWaterfront(glows), ferry = createFerry();
   for (const g of city.glows || []) glows.push(g);
   group.add(createFurniture(city, glows));
+  if (city.housePlacements.length) group.add(createHouses(city.housePlacements, glows));
   group.add(mono.group, wf.group, ferry.mesh, makeGlows(glows));
   const update = (t) => { mono.update(t); wf.update(t); ferry.update(t); };
   const setTreeShadows = (v) => trees.children.forEach((m) => { m.castShadow = v; });

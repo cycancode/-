@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { MB, rng, rectPts, chamferPts, ellipsePts, roundRectPts, smoothstep, lerp } from './util.js';
 import { H, aveX, stZ, N_AVE, N_ST, BLOCK_INSET, addCollider } from './world.js';
 import { patch } from './atmosphere.js';
+import { hasHouseAssets } from './houses.js';
 
 const FACADE_PARS = /* glsl */ `
 varying vec2 vFuv; flat varying vec4 vInfo; flat varying vec3 vTint; flat varying vec3 vGlass; flat varying float vTop;
@@ -251,7 +252,7 @@ export function createCity() {
   };
   const R = rng(206);
   const pick = (a) => a[Math.floor(R() * a.length)];
-  const beacons = [], lots = [], yards = [];
+  const beacons = [], lots = [], yards = [], housePlacements = [];
 
   const setStyle = (style, tint, glass, floorH, bayW, top) => {
     mb.set('aInfo', Math.floor(R() * 997), style, floorH, bayW).set('aTint', ...tint).set('aGlass', ...glass).set('aTop', top);
@@ -556,6 +557,14 @@ export function createCity() {
         const hw = lerp(9, 12.5, R()), hd = lerp(9.5, Math.min(13, ld - 4), R());
         const hx = r === 0 ? lx0 + 5 : lx0 + lw - 5 - hw, hz = lz0 + (ld - hd) / 2 + (R() - 0.5) * 2;
         if (j === 3 && i === 1 && R() < 0.5) continue;      // keep the Kerry Park view corridor airy
+        if (hasHouseAssets()) {
+          // Blender house: centred on the lot, porch toward its avenue
+          const face = r === 0 ? -1 : 1, px = r === 0 ? lx0 + 11.5 : lx0 + lw - 11.5, pz = lz0 + ld / 2;
+          const gy = (H(px + face * -5, pz - 4) + H(px + face * -5, pz + 4)) / 2;
+          housePlacements.push({ x: px, y: Math.max(gy, H(px, pz) - 0.6), z: pz, rot: face * Math.PI / 2, type: Math.floor(R() * 3), paint: Math.floor(R() * 12) });
+          addCollider(px - 6.3, pz - 5.6, px + 6.3, pz + 5.6, gy + 7.5); lots.push({ x0: px - 6.3, z0: pz - 5.6, x1: px + 6.3, z1: pz + 5.6, h: 8, g: gy });
+          continue;
+        }
         house({ x0: hx, z0: hz, x1: hx + hw, z1: hz + hd }, r === 0 ? -1 : 1);
       }
       continue;
@@ -608,5 +617,5 @@ export function createCity() {
   const roofMesh = new THREE.Mesh(rf.build(), roofMat);
   roofMesh.castShadow = true; roofMesh.receiveShadow = true;
   const group = new THREE.Group(); group.add(mesh, roofMesh);
-  return { group, beacons, lots, yards, glows };
+  return { group, beacons, lots, yards, glows, housePlacements };
 }

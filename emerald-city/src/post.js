@@ -54,7 +54,7 @@ const FinalShader = {
           float l = max(max(s.r, s.g), s.b);
           acc += s * smoothstep(1.6, 5.0, l) * w; ws += w; w *= 0.965; p += stp;
         }
-        col += acc / ws * uShaftCol * uShafts * smoothstep(1.5, 0.15, dl);
+        col += min(acc / ws * uShaftCol * uShafts, vec3(0.9)) * smoothstep(1.0, 0.1, dl);
       }
       col *= uExposure;
       col = aces(col * 1.05);

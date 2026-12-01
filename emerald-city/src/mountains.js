@@ -17,6 +17,11 @@ const mountainMat = () => new THREE.ShaderMaterial({
     varying vec3 vW; varying vec3 vN; varying float vH;
     uniform float uPeak, uHazeK;
     ${ATM_GLSL}
+    // quintic value noise: smooth second derivative, so close-up shading has no lattice creases
+    float qn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+      return mix(mix(hash21(i), hash21(i + vec2(1, 0)), u.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), u.x), u.y); }
+    float qf(vec2 p){ return qn(p) * 0.6 + qn(p * 2.13 + 7.7) * 0.28 + qn(p * 4.31 + 3.1) * 0.12; }
+    vec2 qg(vec2 p, float e){ float c = qf(p); return vec2(qf(p + vec2(e, 0.0)) - c, qf(p + vec2(0.0, e)) - c) / e; }
     void main(){
       vec3 n = normalize(vN);
       vec2 p = vW.xz;
@@ -26,18 +31,18 @@ const mountainMat = () => new THREE.ShaderMaterial({
       float macro = smoothstep(9000.0, 1500.0, cd), nearK = smoothstep(3500.0, 250.0, cd), closeK = smoothstep(500.0, 40.0, cd);
       float dn = fbm(p * 0.0022);
       float fine = vnoise(p * 0.02);
-      float d1 = vnoise(p * 0.035), d2 = vnoise(p * 0.21), d3 = vnoise(p * 1.3);
+      float d1 = qf(p * 0.02), d2 = qf(p * 0.09), d3 = qf(p * 0.55);
       // layered detail gradient: only as fine as the camera is close
-      vec2 gr = vec2(vnoise(p * 0.035 + vec2(0.7, 0.0)) - d1, vnoise(p * 0.035 + vec2(0.0, 0.7)) - d1) * 2.2 * macro;
-      if (nearK > 0.01) gr += vec2(vnoise(p * 0.21 + vec2(0.7, 0.0)) - d2, vnoise(p * 0.21 + vec2(0.0, 0.7)) - d2) * 1.5 * nearK;
-      if (closeK > 0.01) gr += vec2(vnoise(p * 1.3 + vec2(0.7, 0.0)) - d3, vnoise(p * 1.3 + vec2(0.0, 0.7)) - d3) * 0.8 * closeK;
-      vec3 nn = normalize(n + vec3(vnoise(p * 0.006) - 0.5, 0.0, vnoise(p * 0.006 + 40.0) - 0.5) * 0.55 - vec3(gr.x, 0.0, gr.y));
+      vec2 gr = qg(p * 0.02, 0.35) * 0.55 * macro;
+      if (nearK > 0.01) gr += qg(p * 0.09, 0.35) * 0.32 * nearK;
+      if (closeK > 0.01) gr += qg(p * 0.55, 0.35) * 0.16 * closeK;
+      vec3 nn = normalize(n + vec3(qn(p * 0.006) - 0.5, 0.0, qn(p * 0.006 + 40.0) - 0.5) * 0.55 - vec3(gr.x, 0.0, gr.y));
       float slopeD = 1.0 - nn.y;
       float snowLine = 0.34 + (dn - 0.5) * 0.22;
       float snow = smoothstep(snowLine - 0.03, snowLine + 0.06, h - slope * 0.20 + (fine - 0.5) * 0.08);
       // dark cleavers and rock bands breaking through the ice
-      float crag = smoothstep(0.52, 0.72, vnoise(p * 0.0042 + 2.0) * vnoise(p * 0.0125 + 7.0) * 2.4 + slope * 0.9) * (1.0 - smoothstep(0.62, 0.90, h));
-      snow *= 1.0 - crag * 0.6;
+      float crag = smoothstep(0.46, 0.66, qn(p * 0.0042 + 2.0) * qn(p * 0.0125 + 7.0) * 2.4 + slope * 0.95) * (1.0 - smoothstep(0.52, 0.86, h));
+      snow *= 1.0 - crag * 0.66;
       // up close, snow only holds on the gentler micro-facets
       snow *= mix(1.0, smoothstep(0.66, 0.34, slopeD + (d2 - 0.5) * 0.22), nearK * 0.85);
       float tree = smoothstep(0.20, 0.13, h + (dn - 0.5) * 0.1);
@@ -55,7 +60,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
       vec3 alb = mix(rock, forest, tree);
       // glaciers: blue ice, wind-carved sastrugi, crevasse fields where the slope breaks
       vec3 snowC = mix(vec3(0.86, 0.90, 0.96), vec3(0.62, 0.74, 0.90), smoothstep(0.55, 0.8, vnoise(p * 0.004 + 9.0)) * 0.5);
-      float sast = sin(dot(p, vec2(0.80, 0.60)) * 0.9 + d2 * 7.0) * 0.5 + 0.5;
+      float sast = sin(dot(p, vec2(0.80, 0.60)) * 0.55 + d2 * 9.0) * 0.5 + 0.5;
       snowC *= 0.93 + 0.07 * mix(1.0, sast, nearK);
       vec2 fl = normalize(n.xz + vec2(1e-3));
       float flow = vnoise(vec2(dot(p, fl) * 0.022, dot(p, vec2(-fl.y, fl.x)) * 0.0035) + 5.0);
@@ -66,8 +71,8 @@ const mountainMat = () => new THREE.ShaderMaterial({
       float wrap = max(dot(nn, uLightDir) * 0.5 + 0.5, 0.0);
       vec3 col = alb * (uLightCol * (ndl * 0.85 + wrap * wrap * 0.10 * snow) / 3.14159 * 2.6 + uAmb * (0.55 + 0.45 * nn.y));
       // sun glitter on fresh snow
-      float glint = step(0.986, hash21(floor(p * 5.0))) * pow(max(dot(reflect(-uLightDir, nn), vdir), 0.0), 6.0);
-      col += uLightCol * glint * snow * closeK * 0.9;
+      float glint = step(0.992, hash21(floor(p * 7.0))) * pow(max(dot(reflect(-uLightDir, nn), vdir), 0.0), 10.0);
+      col += uLightCol * glint * snow * closeK * 0.5;
       col = applyFogK(col, vW, uHazeK);
       gl_FragColor = vec4(col, 1.0);
     }`,
@@ -106,9 +111,11 @@ function buildLenticular(summitY) {
     vertexShader: `varying vec3 vN; varying vec3 vW; varying vec3 vP; void main(){ vP = position; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `varying vec3 vN; varying vec3 vW; varying vec3 vP;\n${ATM_GLSL}
       void main(){ vec3 v = normalize(cameraPosition - vW); vec3 n = normalize(vN);
-        float edge = pow(abs(dot(n, v)), 1.5);
-        float wisps = 0.65 + 0.35 * fbm3(vP.xz * 3.0 + uTime * 0.01);
-        float a = edge * wisps * 0.9 * (1.0 - uRain);
+        // a soft lens: densest in the middle, feathered to nothing at the rim and when seen edge-on
+        float rr = length(vP.xz);
+        float body = 1.0 - smoothstep(0.15, 0.92, rr);
+        float wisps = 0.55 + 0.45 * fbm3(vP.xz * 2.4 + uTime * 0.01);
+        float a = body * body * pow(abs(dot(n, v)), 0.8) * wisps * 0.62 * (1.0 - uRain);
         float lit = max(dot(n, uLightDir), 0.0) * 0.6 + 0.4;
         vec3 col = uLightCol * 0.26 * lit + uZenith * 0.5 + uHorizon * 0.55;
         col = applyFogK(col, vW, 0.6);

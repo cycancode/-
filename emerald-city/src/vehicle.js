@@ -2,7 +2,7 @@
 // suspension pose, lights, and the chase / hood / orbit camera rig.
 import * as THREE from 'three';
 import { H, surfaceH, BOUNDS, collidersNear, insideCollider } from './world.js';
-import { assembleCar, blobMaterial, blobGeometry, carU } from './car.js';
+import { assembleCar, assembleCarGLB, hasCarAsset, blobMaterial, blobGeometry, carU } from './car.js';
 import { makeGlows } from './props.js';
 import { clamp, damp, lerp, smoothstep } from './util.js';
 
@@ -25,7 +25,7 @@ export function terrainPose(m, x, z, heading, halfLen = 1.35, halfWid = 0.8, yOv
 
 export class Player {
   constructor(scene) {
-    const car = assembleCar('coupe', 0x7d0f12, carU);
+    const car = hasCarAsset('car_coupe') ? assembleCarGLB('car_coupe', 0x7d0f12, carU) : assembleCar('coupe', 0x7d0f12, carU);
     this.spec = car.spec;
     this.root = car.group;                  // world pose (matrix set manually)
     this.root.matrixAutoUpdate = false;

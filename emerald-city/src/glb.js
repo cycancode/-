@@ -53,16 +53,18 @@ export function parseGLB(u8) {
     return { geometry: g, material: materials[pr.material] || { name: '' } };
   }));
   const nodes = [];
-  const walk = (i, parent) => {
+  const walk = (i, parent, pnode = null) => {
     const n = json.nodes[i], m = new THREE.Matrix4();
     if (n.matrix) m.fromArray(n.matrix); else m.compose(new THREE.Vector3(...(n.translation || [0, 0, 0])), new THREE.Quaternion(...(n.rotation || [0, 0, 0, 1])), new THREE.Vector3(...(n.scale || [1, 1, 1])));
     const world = parent.clone().multiply(m);
-    nodes.push({ name: n.name || '', local: m, world, primitives: n.mesh !== undefined ? meshes[n.mesh] : [], parent: null, index: i });
-    for (const c of n.children || []) walk(c, world);
+    const node = { name: n.name || '', local: m, world, primitives: n.mesh !== undefined ? meshes[n.mesh] : [], parent: pnode, index: i };
+    nodes.push(node);
+    for (const c of n.children || []) walk(c, world, node);
   };
   const scene = json.scenes[json.scene || 0];
   for (const r of scene.nodes) walk(r, new THREE.Matrix4());
-  return { nodes, materials, json };
+  const under = (n, root) => { for (let q = n; q; q = q.parent) if (q === root) return true; return false; };
+  return { nodes, materials, json, under };
 }
 
 /** Merge all primitives under the named nodes (or all nodes) into one geometry per material name, baked to `space`. */

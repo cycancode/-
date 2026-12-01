@@ -78,7 +78,14 @@ const FACADE_FRAG = /* glsl */ `
       wall *= 0.9 + 0.2 * streak;
     }
     glass = box2(vec2(fx, fy), lo, hi);
-    if (style > 4.5) glass *= step(0.30, h1);
+    if (style > 4.5) {
+      glass *= step(0.16, h1);
+      // painted casings and sills around house windows
+      float trim = box2(vec2(fx, fy), lo - vec2(0.045, 0.035), hi + vec2(0.045, 0.035)) * step(0.16, h1) * (1.0 - glass);
+      wall = mix(wall, vec3(0.66, 0.66, 0.63), trim);
+      float sash = glass * max(1.0 - smoothstep(0.0, 0.03, abs(fy - mix(lo.y, hi.y, 0.5))), 1.0 - smoothstep(0.0, 0.02, abs(fx - 0.5)));
+      wall = mix(wall, vec3(0.66, 0.66, 0.63), sash); glass *= 1.0 - sash;
+    }
     vec2 wuv = clamp((vec2(fx, fy) - lo) / (hi - lo), 0.0, 1.0);
     recess = (smoothstep(0.86, 1.0, wuv.y) * 0.6 + smoothstep(0.10, 0.0, wuv.x) * 0.35) * step(1.5, style) * (1.0 - float(store));
 
@@ -194,7 +201,54 @@ export function cityHeight(x, z) {
 
 export function createCity() {
   const mb = new MB({ aInfo: 4, aTint: 3, aGlass: 3, aTop: 1 });
-  const rf = new MB();
+  const rf = new MB({ color: 3, aEm: 1 });
+  const rc = (r, g, b, em = 0) => rf.set('color', r, g, b).set('aEm', em);
+  rc(0.40, 0.41, 0.43);
+  const glows = [];
+  const M4 = () => new THREE.Matrix4();
+  const lit = (c, k) => c.map((v) => Math.min(1, v * k));
+  const AWN = [[0.05, 0.16, 0.10], [0.30, 0.05, 0.06], [0.05, 0.08, 0.20], [0.04, 0.04, 0.045], [0.45, 0.30, 0.08], [0.50, 0.50, 0.46]];
+  // a band of boxes hugging a footprint: cornices, belt courses, crown rails
+  const ring = (x0, z0, x1, z1, y, hgt, out, col) => {
+    rc(...col); const w = x1 - x0, d = z1 - z0;
+    rf.box((x0 + x1) / 2, y, z0 - out / 2 + 0.03, w + out * 2, hgt, out); rf.box((x0 + x1) / 2, y, z1 + out / 2 - 0.03, w + out * 2, hgt, out);
+    rf.box(x0 - out / 2 + 0.03, y, (z0 + z1) / 2, out, hgt, d); rf.box(x1 + out / 2 - 0.03, y, (z0 + z1) / 2, out, hgt, d);
+    rc(0.40, 0.41, 0.43);
+  };
+  // entrances and awnings on the faces that meet a sidewalk
+  const dressStreet = (l, blk, grand) => {
+    if (!blk) return;
+    const faces = [];
+    if (l.x0 - blk.x0 < 0.7) faces.push([-1, 0]); if (blk.x1 - l.x1 < 0.7) faces.push([1, 0]);
+    if (l.z0 - blk.z0 < 0.7) faces.push([0, -1]); if (blk.z1 - l.z1 < 0.7) faces.push([0, 1]);
+    for (const [dx, dz] of faces) {
+      const along = dx ? l.z1 - l.z0 : l.x1 - l.x0, mid = dx ? (l.z0 + l.z1) / 2 : (l.x0 + l.x1) / 2;
+      const fx = dx < 0 ? l.x0 : l.x1, fz = dz < 0 ? l.z0 : l.z1;
+      if (along < 12) continue;
+      if (grand || R() < 0.22) {
+        const c = mid + (R() - 0.5) * along * 0.3, px = dx ? fx + dx * 1.55 : c, pz = dz ? fz + dz * 1.55 : c, gy = H(px, pz);
+        rc(0.085, 0.088, 0.095, 4);
+        if (dx) { rf.box(px, gy + 4.3, c, 3.1, 0.16, 6.6); rf.box(fx + dx * 0.14, gy + 2.15, c - 2.3, 0.28, 4.3, 0.3); rf.box(fx + dx * 0.14, gy + 2.15, c + 2.3, 0.28, 4.3, 0.3); rf.tube([fx, gy + 6.4, c - 2.6], [px + dx * 1.2, gy + 4.4, c - 2.6], 0.03, 4); rf.tube([fx, gy + 6.4, c + 2.6], [px + dx * 1.2, gy + 4.4, c + 2.6], 0.03, 4); }
+        else { rf.box(c, gy + 4.3, pz, 6.6, 0.16, 3.1); rf.box(c - 2.3, gy + 2.15, fz + dz * 0.14, 0.3, 4.3, 0.28); rf.box(c + 2.3, gy + 2.15, fz + dz * 0.14, 0.3, 4.3, 0.28); rf.tube([c - 2.6, gy + 6.4, fz], [c - 2.6, gy + 4.4, pz + dz * 1.2], 0.03, 4); rf.tube([c + 2.6, gy + 6.4, fz], [c + 2.6, gy + 4.4, pz + dz * 1.2], 0.03, 4); }
+        rc(0.85, 0.78, 0.62, 8);
+        if (dx) rf.box(px, gy + 4.2, c, 2.5, 0.04, 5.8); else rf.box(c, gy + 4.2, pz, 5.8, 0.04, 2.5);
+        glows.push({ p: [px, gy + 3.8, pz], c: [2.4, 2.0, 1.45], s: 1.7 });
+      } else {
+        const n = 1 + Math.floor(R() * 3), col = pick(AWN);
+        for (let i = 0; i < n; i++) {
+          const len = along * lerp(0.16, 0.28, R()), c = mid - along / 2 + along * (i + 0.5) / n + (R() - 0.5) * 2;
+          const px = dx ? fx + dx * 0.86 : c, pz = dz ? fz + dz * 0.86 : c, gy = H(px, pz);
+          rc(...col);
+          const m = M4().makeTranslation(px, gy + 3.3, pz).multiply(dx ? M4().makeRotationZ(-dx * 0.34) : M4().makeRotationX(dz * 0.34));
+          rf.matrix(m); if (dx) rf.box(0, 0, 0, 1.8, 0.07, len); else rf.box(0, 0, 0, len, 0.07, 1.8);
+          rf.matrix(null);
+          rc(col[0] * 0.8, col[1] * 0.8, col[2] * 0.8);
+          if (dx) rf.box(fx + dx * 1.7, gy + 2.93, c, 0.05, 0.3, len); else rf.box(c, gy + 2.93, fz + dz * 1.7, len, 0.3, 0.05);
+        }
+      }
+    }
+    rc(0.40, 0.41, 0.43);
+  };
   const R = rng(206);
   const pick = (a) => a[Math.floor(R() * a.length)];
   const beacons = [], lots = [], yards = [];
@@ -219,12 +273,35 @@ export function createCity() {
     const t = 0.35, ph = 0.9;
     rf.box((x0 + x1) / 2, y + ph / 2, z0 + t / 2, w, ph, t); rf.box((x0 + x1) / 2, y + ph / 2, z1 - t / 2, w, ph, t);
     rf.box(x0 + t / 2, y + ph / 2, (z0 + z1) / 2, t, ph, d); rf.box(x1 - t / 2, y + ph / 2, (z0 + z1) / 2, t, ph, d);
-    const n = Math.floor(amount * (1 + R() * 3));
+    if (w < 9 || d < 9) return;
+    const n = Math.floor(amount * (2 + R() * 4));
     for (let i = 0; i < n; i++) {
-      const bw = lerp(2.5, Math.max(3, w * 0.4), R()), bd = lerp(2.5, Math.max(3, d * 0.4), R()), bh = lerp(1.6, 5, R() * R());
-      const bx = lerp(x0 + bw / 2 + 1.5, x1 - bw / 2 - 1.5, R()), bz = lerp(z0 + bd / 2 + 1.5, z1 - bd / 2 - 1.5, R());
-      if (w > bw + 4 && d > bd + 4) rf.box(bx, y + bh / 2, bz, bw, bh, bd);
+      const bx = lerp(x0 + 3.5, x1 - 3.5, R()), bz = lerp(z0 + 3.5, z1 - 3.5, R()), kind = R();
+      if (kind < 0.34) {                 // packaged air handler on a kerb, fans on top
+        const bw = lerp(2.0, 4.2, R()), bd = lerp(1.8, 3.0, R()), bh = lerp(1.2, 2.0, R());
+        rc(0.50, 0.51, 0.53, 5); rf.box(bx, y + 0.35 + bh / 2, bz, bw, bh, bd);
+        rc(0.22, 0.22, 0.23); rf.box(bx, y + 0.18, bz, bw * 0.9, 0.36, bd * 0.9);
+      } else if (kind < 0.50) {          // cooling tower
+        const r = lerp(1.1, 1.9, R()), hh = lerp(2.4, 3.6, R());
+        rc(0.46, 0.47, 0.46); rf.lathe([[r, y + 0.4], [r, y + hh], [r * 0.82, y + hh + 0.25], [r * 0.82, y + hh + 0.5]], 14, { cx: bx, cz: bz });
+        rc(0.05, 0.05, 0.055); rf.lathe([[0, y + hh + 0.42], [r * 0.82, y + hh + 0.42]], 14, { cx: bx, cz: bz });
+        rc(0.3, 0.3, 0.31); for (const [ox, oz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) rf.box(bx + ox * r * 0.6, y + 0.2, bz + oz * r * 0.6, 0.18, 0.4, 0.18);
+      } else if (kind < 0.62) {          // stair bulkhead with a door
+        rc(0.36, 0.36, 0.37); rf.box(bx, y + 1.4, bz, 3.0, 2.8, 4.2);
+        rc(0.10, 0.11, 0.12); rf.box(bx + 1.51, y + 1.05, bz + 0.8, 0.04, 2.1, 0.95);
+      } else if (kind < 0.76) {          // duct run
+        const along = R() < 0.5, len = lerp(5, Math.min(w, d) * 0.6, R());
+        rc(0.56, 0.57, 0.58, 4); if (along) rf.box(bx, y + 0.75, bz, len, 0.5, 0.7); else rf.box(bx, y + 0.75, bz, 0.7, 0.5, len);
+        rc(0.28, 0.28, 0.29); for (const t of [-0.4, 0, 0.4]) { if (along) rf.box(bx + t * len, y + 0.25, bz, 0.12, 0.5, 0.9); else rf.box(bx, y + 0.25, bz + t * len, 0.9, 0.5, 0.12); }
+      } else if (kind < 0.88) {          // skylight bank
+        const m = 2 + Math.floor(R() * 4);
+        for (let k = 0; k < m; k++) { rc(0.30, 0.31, 0.32); rf.box(bx + k * 2.4 - m * 1.2, y + 0.25, bz, 2.0, 0.5, 3.2); rc(0.14, 0.19, 0.22, 3); rf.box(bx + k * 2.4 - m * 1.2, y + 0.52, bz, 1.8, 0.06, 3.0); }
+      } else if (kind < 0.95) {          // satellite dish
+        rc(0.62, 0.63, 0.64); rf.tube([bx, y, bz], [bx, y + 1.4, bz], 0.06, 5);
+        rf.matrix(M4().makeTranslation(bx, y + 1.5, bz).multiply(M4().makeRotationY(R() * 6)).multiply(M4().makeRotationX(0.9))); rf.lathe([[0.02, 0], [0.5, 0.12], [0.85, 0.36]], 12); rf.lathe([[0.85, 0.36], [0.5, 0.12], [0.02, 0]], 12); rf.matrix(null);
+      } else { rc(0.5, 0.5, 0.5, 4); rf.tube([bx, y, bz], [bx, y + lerp(4, 9, R()), bz], 0.05, 5, 0.02); }
     }
+    rc(0.40, 0.41, 0.43);
   };
 
   function tower(l, h, o = {}) {
@@ -244,32 +321,54 @@ export function createCity() {
     const floorH = style === 3 ? 3.4 : lerp(3.7, 4.3, R());
     const bayW = style === 0 ? lerp(1.5, 2.6, R()) : style === 4 ? lerp(1.3, 2.0, R()) : style === 1 ? lerp(3, 6, R()) : style === 3 ? lerp(2.6, 3.4, R()) : lerp(2.8, 4.2, R());
     setStyle(style, tint, glass, floorH, bayW, h);
-    addCollider(l.x0, l.z0, l.x1, l.z1);
     lots.push({ ...l, h, g });
     if (!tall) {
       const ins = R() * 1.2;
       const x0 = l.x0 + ins, x1 = l.x1 - ins, z0 = l.z0 + ins, z1 = l.z1 - ins;
       const sb = h > 22 && R() < 0.4 ? h * lerp(0.6, 0.85, R()) : h;
+      addCollider(l.x0, l.z0, l.x1, l.z1, g + sb);
       mb.prism(rectPts(x0, z0, x1, z1), base, g + sb, { vBase: g });
       roofKit(x0, z0, x1, z1, g + sb, 0.8);
       if (sb < h) {
         const i2 = lerp(2.5, 6, R());
         mb.prism(rectPts(x0 + i2, z0 + i2, x1 - i2, z1 - i2), g + sb, top, { vBase: g });
+        addCollider(x0 + i2, z0 + i2, x1 - i2, z1 - i2, top);
         roofKit(x0 + i2, z0 + i2, x1 - i2, z1 - i2, top, 1);
       }
       if (style === 3 && R() < 0.3) {
         // rooftop water tank
         const tx = lerp(x0 + 4, x1 - 4, R()), tz = lerp(z0 + 4, z1 - 4, R());
-        rf.lathe([[1.5, g + sb + 2.2], [1.6, g + sb + 5.4], [0.1, g + sb + 6.6]], 10, { cx: tx, cz: tz });
-        for (const [ox, oz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) rf.box(tx + ox, g + sb + 1.1, tz + oz, 0.2, 2.2, 0.2);
+        rc(0.30, 0.22, 0.15); rf.lathe([[1.5, g + sb + 2.2], [1.6, g + sb + 5.4], [0.1, g + sb + 6.6]], 10, { cx: tx, cz: tz });
+        rc(0.12, 0.12, 0.13, 4); for (const [ox, oz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) rf.box(tx + ox, g + sb + 1.1, tz + oz, 0.2, 2.2, 0.2);
       }
+      const stone = style === 2 || style === 3;
+      ring(x0, z0, x1, z1, g + sb + 0.5, 1.0, stone ? 0.42 : 0.14, stone ? lit(tint, 1.15) : [0.085, 0.088, 0.095]);
+      if (stone) {
+        ring(x0, z0, x1, z1, g + sb - 0.55, 0.3, 0.22, lit(tint, 0.85));
+        ring(x0, z0, x1, z1, g + floorH * 1.4 + 0.1, 0.36, 0.24, lit(tint, 1.12));
+        rc(...lit(tint, 0.94));
+        for (const [cx2, cz2] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) rf.box(cx2 + (cx2 === x0 ? 0.3 : -0.3), (base + g + sb) / 2, cz2 + (cz2 === z0 ? 0.3 : -0.3), 1.0, g + sb - base, 1.0);
+        // fire escape on older walk-ups
+        if (style === 3 && sb > 12 && sb < 34 && R() < 0.5) {
+          const fzc = lerp(z0 + 4, z1 - 4, R()), nfl = Math.floor((sb - floorH * 1.4) / floorH);
+          rc(0.05, 0.05, 0.055, 4);
+          for (let f = 1; f <= nfl; f++) { const yy = g + floorH * 1.4 + (f - 1) * floorH + 0.2; rf.box(x1 + 0.55, yy, fzc, 1.1, 0.06, 3.6); rf.box(x1 + 1.08, yy + 0.5, fzc, 0.04, 1.0, 3.6); rf.box(x1 + 0.55, yy + 0.5, fzc - 1.8, 1.1, 1.0, 0.04); rf.box(x1 + 0.55, yy + 0.5, fzc + 1.8, 1.1, 1.0, 0.04);
+            if (f < nfl) { rf.matrix(M4().makeTranslation(x1 + 0.75, yy + floorH / 2, fzc).multiply(M4().makeRotationX(Math.atan2(floorH, 2.6)))); rf.box(0, 0, 0, 0.5, 0.05, Math.hypot(floorH, 2.6)); rf.matrix(null); } }
+        }
+      }
+      rc(0.40, 0.41, 0.43);
+      dressStreet({ x0, z0, x1, z1 }, o.blk, false);
       return;
     }
     // podium + tower (+ setback, crown)
     const w = l.x1 - l.x0, d = l.z1 - l.z0;
     const ph = floorH * 1.4 + floorH * Math.floor(1 + R() * 4);
     mb.prism(rectPts(l.x0, l.z0, l.x1, l.z1), base, g + ph, { vBase: g });
+    addCollider(l.x0, l.z0, l.x1, l.z1, g + ph);
     roofKit(l.x0, l.z0, l.x1, l.z1, g + ph, 0.3);
+    ring(l.x0, l.z0, l.x1, l.z1, g + ph + 0.35, 0.7, 0.2, style === 2 || style === 3 ? lit(tint, 1.12) : [0.085, 0.088, 0.095]);
+    ring(l.x0, l.z0, l.x1, l.z1, g + floorH * 1.4 + 0.05, 0.3, 0.16, style === 2 || style === 3 ? lit(tint, 1.1) : [0.10, 0.10, 0.11]);
+    dressStreet(l, o.blk, true);
     const ix = w * lerp(0.07, 0.2, R()), iz = d * lerp(0.07, 0.2, R());
     const ox = (R() - 0.5) * ix, oz = (R() - 0.5) * iz;
     let x0 = l.x0 + ix + ox, x1 = l.x1 - ix + ox, z0 = l.z0 + iz + oz, z1 = l.z1 - iz + oz;
@@ -281,6 +380,7 @@ export function createCity() {
     const kind = o.kind !== undefined ? o.kind : kr < 0.56 ? 0 : kr < 0.80 ? 1 : kr < 0.94 ? 2 : 3;
     const crown = R();
     const hs = R() < 0.5 ? h * lerp(0.70, 0.9, R()) : h;
+    addCollider(x0, z0, x1, z1, g + hs);
     let yTop = g + hs;
     const slant = crown < 0.28 && hs === h;
     if (slant) {
@@ -289,16 +389,43 @@ export function createCity() {
       mb.prism(footprint(x0, z0, x1, z1, kind), g + ph - 0.5, (x, z) => top + sgn * rise * ((ax ? x : z) - c0) / half * 0.5 - rise * 0.5, { vBase: g });
     } else {
       mb.prism(footprint(x0, z0, x1, z1, kind), g + ph - 0.5, yTop, { vBase: g });
+      if ((style === 1 || style === 2) && kind === 0 && R() < 0.55) {
+        // residential stacks: slab balconies with glass rails, floor by floor
+        const axB = R() < 0.5, nf = Math.floor((hs - ph) / floorH), cB = axB ? (z0 + z1) / 2 : (x0 + x1) / 2, lenB = (axB ? z1 - z0 : x1 - x0) * lerp(0.5, 0.86, R());
+        for (let f = 1; f < nf; f++) for (const s of [-1, 1]) {
+          const yy = g + ph + f * floorH, e = axB ? (s < 0 ? x0 : x1) : (s < 0 ? z0 : z1);
+          rc(0.46, 0.46, 0.45); if (axB) rf.box(e + s * 0.62, yy, cB, 1.24, 0.14, lenB); else rf.box(cB, yy, e + s * 0.62, lenB, 0.14, 1.24);
+          rc(0.10, 0.15, 0.17, 3); if (axB) rf.box(e + s * 1.22, yy + 0.58, cB, 0.03, 1.02, lenB); else rf.box(cB, yy + 0.58, e + s * 1.22, lenB, 1.02, 0.03);
+        }
+        rc(0.40, 0.41, 0.43);
+      }
       if (hs < h) {
         const i2 = lerp(3, 7, R());
         x0 += i2; x1 -= i2; z0 += i2; z1 -= i2;
         mb.prism(footprint(x0, z0, x1, z1, kind), yTop, top, { vBase: g });
+        addCollider(x0, z0, x1, z1, top);
         yTop = top;
       }
       if (kind === 0 || kind === 1) roofKit(x0, z0, x1, z1, yTop, 1.2);
-      // mechanical penthouse
+      // mechanical penthouse behind a louvred screen
       const mx = (x1 - x0) * 0.5, mz = (z1 - z0) * 0.5, mh = lerp(4, 9, R());
-      rf.box((x0 + x1) / 2, yTop + mh / 2, (z0 + z1) / 2, mx, mh, mz);
+      const pcx = (x0 + x1) / 2, pcz = (z0 + z1) / 2;
+      rc(0.30, 0.31, 0.33, 6); rf.box(pcx, yTop + mh / 2, pcz, mx, mh, mz);
+      if (kind === 0 || kind === 1) ring(x0, z0, x1, z1, yTop + 0.7, 1.4, 0.16, [0.085, 0.088, 0.095]);
+      if (h > 120 && crown <= 0.72 && R() < 0.55) {
+        // helipad on a steel deck
+        const hy = yTop + mh + 0.9, hr = Math.min(mx, mz) * 0.5 + 2.2;
+        rc(0.16, 0.17, 0.18); rf.lathe([[0, hy - 0.5], [hr, hy - 0.5], [hr, hy], [0, hy]], 20, { cx: pcx, cz: pcz });
+        rc(0.75, 0.60, 0.06); rf.lathe([[hr * 0.62, hy + 0.02], [hr * 0.70, hy + 0.02]], 24, { cx: pcx, cz: pcz });
+        rc(0.8, 0.8, 0.78); rf.box(pcx - hr * 0.22, hy + 0.02, pcz, 0.3, 0.02, hr * 0.7); rf.box(pcx + hr * 0.22, hy + 0.02, pcz, 0.3, 0.02, hr * 0.7); rf.box(pcx, hy + 0.02, pcz, hr * 0.44, 0.02, 0.3);
+        for (let k = 0; k < 8; k++) { const a = k / 8 * 6.283; glows.push({ p: [pcx + Math.cos(a) * hr, hy + 0.2, pcz + Math.sin(a) * hr], c: [0.3, 2.6, 0.9], s: 0.9 }); }
+      } else if (h > 100) {
+        // window-washing rig parked on the roof
+        rc(0.70, 0.46, 0.06); rf.box(x0 + 2.2, yTop + 1.0, pcz, 1.8, 1.4, 2.6);
+        rc(0.2, 0.2, 0.21, 4); rf.tube([x0 + 2.2, yTop + 1.7, pcz], [x0 - 1.4, yTop + 3.4, pcz], 0.12, 6); rf.tube([x0 - 1.4, yTop + 3.4, pcz], [x0 - 1.4, yTop - 2.5, pcz], 0.015, 3);
+        rc(0.55, 0.56, 0.58, 4); rf.box(x0 - 1.4, yTop - 3.0, pcz, 0.8, 1.0, 3.0);
+      }
+      rc(0.40, 0.41, 0.43);
       if (crown > 0.72) {
         const sh = lerp(14, 40, R()) * (h > 150 ? 1.4 : 1);
         rf.tube([(x0 + x1) / 2, yTop + mh, (z0 + z1) / 2], [(x0 + x1) / 2, yTop + mh + sh, (z0 + z1) / 2], 0.5, 6, 0.08);
@@ -308,13 +435,13 @@ export function createCity() {
     if (h > 120) { beacons.push([x0 + 1, top + 1.2, z0 + 1], [x1 - 1, top + 1.2, z1 - 1]); }
   }
 
-  function house(l) {
+  function house(l, face = 1) {
     const [g] = lotGround(l);
     const w = l.x1 - l.x0, d = l.z1 - l.z0;
     const eave = lerp(5.5, 8.5, R()), ridge = lerp(2.2, 4, R());
     const tint = pick(SIDING), roofC = pick(ROOFS);
-    setStyle(5, tint, roofC, 3.0, lerp(2.2, 3.2, R()), eave);
-    addCollider(l.x0, l.z0, l.x1, l.z1);
+    setStyle(5, tint, roofC, eave / 2, lerp(2.3, 3.1, R()), eave);
+    addCollider(l.x0, l.z0, l.x1, l.z1, g + eave + ridge * 0.6);
     lots.push({ ...l, h: eave + ridge, g });
     const base = g - 2.5, ye = g + eave, yr = ye + ridge;
     const alongX = R() < 0.5;
@@ -332,6 +459,18 @@ export function createCity() {
       mb.quadN([l.x0 - ov, ye - 0.25, l.z0 - ov], [cx, yr, l.z0 - ov], [cx, yr, l.z1 + ov], [l.x0 - ov, ye - 0.25, l.z1 + ov], null);
       mb.quadN([l.x1 + ov, ye - 0.25, l.z0 - ov], [l.x1 + ov, ye - 0.25, l.z1 + ov], [cx, yr, l.z1 + ov], [cx, yr, l.z0 - ov], null);
     }
+    // porch, steps, door, chimney, front hedge
+    const fxp = face < 0 ? l.x0 : l.x1, pw = Math.min(d * 0.6, 5.5), pz0 = cz - pw / 2 + (R() - 0.5) * 2, gyp = H(fxp + face * 1.2, cz);
+    rc(0.62, 0.62, 0.60); rf.box(fxp + face * 1.1, gyp + 0.3, pz0 + pw / 2, 2.2, 0.6, pw);
+    rc(0.74, 0.74, 0.72); for (const zz of [pz0 + 0.15, pz0 + pw - 0.15]) rf.box(fxp + face * 2.05, gyp + 1.75, zz, 0.14, 2.4, 0.14);
+    rf.box(fxp + face * 2.05, gyp + 1.05, pz0 + pw / 2, 0.06, 0.08, pw); for (let zz = pz0 + 0.4; zz < pz0 + pw - 0.2; zz += 0.28) rf.box(fxp + face * 2.05, gyp + 0.82, zz, 0.04, 0.46, 0.04);
+    rc(...roofC.map((v) => v * 1.1));
+    rf.matrix(M4().makeTranslation(fxp + face * 1.2, gyp + 3.05, pz0 + pw / 2).multiply(M4().makeRotationZ(-face * 0.22))); rf.box(0, 0, 0, 2.7, 0.1, pw + 0.5); rf.matrix(null);
+    rc(0.5, 0.5, 0.48); for (let k = 0; k < 3; k++) rf.box(fxp + face * (2.35 + k * 0.3), gyp + 0.5 - k * 0.2, pz0 + pw / 2, 0.3, 0.2, 1.4);
+    rc(...pick([[0.30, 0.08, 0.06], [0.06, 0.12, 0.2], [0.07, 0.07, 0.07], [0.5, 0.42, 0.1]])); rf.box(fxp + face * 0.04, gyp + 1.65, pz0 + pw / 2, 0.08, 2.1, 0.95);
+    rc(0.30, 0.13, 0.10); rf.box(cx + (alongX ? (R() - 0.5) * w * 0.5 : 0), yr - 0.6, cz + (alongX ? 0 : (R() - 0.5) * d * 0.5), 0.75, 2.6, 0.75);
+    if (R() < 0.6) { rc(0.04, 0.09, 0.035, 9); rf.box(fxp + face * 4.3, H(fxp + face * 4.3, cz) + 0.5, cz, 0.7, 1.05, d + 4); }
+    rc(0.40, 0.41, 0.43);
     void w; void d;
   }
 
@@ -347,7 +486,7 @@ export function createCity() {
   };
   SPECIAL.set('4,18', (l) => {          // the black three-tiered giant
     const [g] = lotGround(l); const cx = (l.x0 + l.x1) / 2, cz = (l.z0 + l.z1) / 2;
-    addCollider(l.x0, l.z0, l.x1, l.z1); lots.push({ ...l, h: 284, g });
+    addCollider(l.x0, l.z0, l.x1, l.z1, g + 12); addCollider(cx - 23, cz - 37, cx + 23, cz - 3, g + 198); addCollider(cx - 19, cz + 1, cx + 25, cz + 35, g + 240); addCollider(cx - 22, cz - 19, cx + 18, cz + 19, g + 284); lots.push({ ...l, h: 284, g });
     setStyle(2, [0.30, 0.29, 0.30], [0.10, 0.12, 0.15], 4.2, 3.5, 12);
     mb.prism(rectPts(l.x0, l.z0, l.x1, l.z1), g - 3, g + 12, { vBase: g });
     setStyle(4, [0.035, 0.038, 0.045], [0.085, 0.10, 0.125], 3.9, 1.5, 284);
@@ -361,7 +500,7 @@ export function createCity() {
   });
   SPECIAL.set('2,16', (l) => {          // rose-granite tower with a stepped pyramid crown
     const [g] = lotGround(l); const cx = (l.x0 + l.x1) / 2, cz = (l.z0 + l.z1) / 2;
-    addCollider(l.x0, l.z0, l.x1, l.z1); lots.push({ ...l, h: 235, g });
+    addCollider(l.x0, l.z0, l.x1, l.z1, g + 22); addCollider(cx - 23, cz - 23, cx + 23, cz + 23, g + 190); addCollider(cx - 9, cz - 9, cx + 9, cz + 9, g + 230); lots.push({ ...l, h: 235, g });
     setStyle(2, [0.50, 0.40, 0.37], [0.16, 0.30, 0.36], 4.0, 3.2, 235);
     mb.prism(rectPts(l.x0 + 2, l.z0 + 2, l.x1 - 2, l.z1 - 2), g - 3, g + 22, { vBase: g });
     let s = 23;
@@ -373,7 +512,7 @@ export function createCity() {
   });
   SPECIAL.set('5,11', (l) => {          // twin cylindrical hotel towers
     const [g] = lotGround(l); const cx = (l.x0 + l.x1) / 2, cz = (l.z0 + l.z1) / 2;
-    addCollider(l.x0, l.z0, l.x1, l.z1); lots.push({ ...l, h: 140, g });
+    addCollider(l.x0, l.z0, l.x1, l.z1, g + 20); addCollider(cx - 15, cz - 40, cx + 15, cz - 10, g + 126); addCollider(cx - 15, cz + 10, cx + 15, cz + 40, g + 142); lots.push({ ...l, h: 140, g });
     setStyle(1, [0.60, 0.58, 0.54], [0.20, 0.26, 0.30], 4.0, 4.5, 20);
     mb.prism(rectPts(l.x0, l.z0, l.x1, l.z1), g - 3, g + 20, { vBase: g });
     roofKit(l.x0, l.z0, l.x1, l.z1, g + 20, 0.4);
@@ -386,7 +525,7 @@ export function createCity() {
   });
   SPECIAL.set('1,20', (l) => {          // the old white terracotta tower
     const [g] = lotGround(l); const cx = (l.x0 + l.x1) / 2, cz = (l.z0 + l.z1) / 2;
-    addCollider(l.x0, l.z0, l.x1, l.z1); lots.push({ ...l, h: 140, g });
+    addCollider(cx - 20, l.z0 + 6, cx + 20, l.z1 - 6, g + 46); addCollider(cx - 8.5, cz - 8.5, cx + 8.5, cz + 8.5, g + 112); lots.push({ ...l, h: 140, g });
     setStyle(2, [0.74, 0.72, 0.67], [0.14, 0.17, 0.19], 3.5, 2.6, 46);
     mb.prism(rectPts(cx - 20, l.z0 + 6, cx + 20, l.z1 - 6), g - 3, g + 46, { vBase: g });
     roofKit(cx - 20, l.z0 + 6, cx + 20, l.z1 - 6, g + 46, 0.3);
@@ -417,7 +556,7 @@ export function createCity() {
         const hw = lerp(9, 12.5, R()), hd = lerp(9.5, Math.min(13, ld - 4), R());
         const hx = r === 0 ? lx0 + 5 : lx0 + lw - 5 - hw, hz = lz0 + (ld - hd) / 2 + (R() - 0.5) * 2;
         if (j === 3 && i === 1 && R() < 0.5) continue;      // keep the Kerry Park view corridor airy
-        house({ x0: hx, z0: hz, x1: hx + hw, z1: hz + hd });
+        house({ x0: hx, z0: hz, x1: hx + hw, z1: hz + hd }, r === 0 ? -1 : 1);
       }
       continue;
     }
@@ -440,18 +579,34 @@ export function createCity() {
         if (j >= 20) h = Math.min(h, lerp(14, 30, R()));
         h = Math.max(h, 9);
         const brickBias = (j === 5 || j >= 20 || aveX(i) < 150) && h < 34 && R() < 0.75;
-        tower(l, h, brickBias ? { style: 3 } : {});
+        tower(l, h, brickBias ? { style: 3, blk: { x0, z0, x1, z1 } } : { blk: { x0, z0, x1, z1 } });
       }
     }
   }
 
   const mesh = new THREE.Mesh(mb.build(), facadeMaterial());
   mesh.castShadow = true; mesh.receiveShadow = true;
-  const roofMat = patch(new THREE.MeshStandardMaterial({ color: 0x6a6c70, roughness: 0.75, metalness: 0.2 }), {
-    frag: `diffuseColor.rgb *= 0.8 + 0.4 * vnoise(vWPos.xz * 0.8 + vWPos.y);`,
+  const roofMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.0 }), {
+    vertPars: `attribute float aEm; flat varying float vEm;`, vert: `vEm = aEm;`, fragPars: `flat varying float vEm;`,
+    frag: /* glsl */ `
+      float em = floor(vEm + 0.5); vec3 Nw = normalize(vWNrm);
+      diffuseColor.rgb *= 0.8 + 0.4 * vnoise(vWPos.xz * 0.8 + vWPos.y);
+      if (em == 3.0) { roughnessFactor = 0.08; metalnessFactor = 0.9; totalEmissiveRadiance += vec3(1.0, 0.8, 0.55) * uNight * 0.35 * step(0.4, vnoise(floor(vWPos.xz * 0.4))); }
+      else if (em == 4.0) { roughnessFactor = 0.35; metalnessFactor = 0.9; }
+      else if (em == 5.0) {              // air handlers: fan rings on top, louvres on the sides
+        if (Nw.y > 0.8) { vec2 q = fract(vWPos.xz / 1.25) - 0.5; float fr = length(q); float fan = smoothstep(0.42, 0.40, fr); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03), fan * (0.6 + 0.4 * step(0.5, fract(atan(q.y, q.x) * 1.9)))); }
+        else diffuseColor.rgb *= 0.7 + 0.3 * step(0.5, fract(vWPos.y * 9.0));
+        roughnessFactor = 0.5; metalnessFactor = 0.6;
+      }
+      else if (em == 6.0) { diffuseColor.rgb *= 0.65 + 0.35 * step(0.45, fract(vWPos.y * 3.5)); roughnessFactor = 0.55; metalnessFactor = 0.5; }     // louvred screens
+      else if (em == 8.0) { totalEmissiveRadiance += diffuseColor.rgb * (0.15 + uNight * 2.6); }
+      else if (em == 9.0) { diffuseColor.rgb *= 0.5 + 1.0 * vnoise(vWPos.xz * 6.0 + vWPos.y * 8.0); roughnessFactor = 0.92; }
+      // awnings and street-level pieces sit in the canyon's shade
+      gAmbOcc = mix(0.55, 1.0, smoothstep(0.0, 30.0, vWPos.y - 20.0));`,
+    key: 'roofkit',
   });
   const roofMesh = new THREE.Mesh(rf.build(), roofMat);
   roofMesh.castShadow = true; roofMesh.receiveShadow = true;
   const group = new THREE.Group(); group.add(mesh, roofMesh);
-  return { group, beacons, lots, yards };
+  return { group, beacons, lots, yards, glows };
 }

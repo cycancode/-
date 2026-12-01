@@ -150,7 +150,7 @@ export function createNeedle() {
     group.add(e); elevators.push(e);
   }
   group.position.set(NEEDLE.x, base, NEEDLE.z);
-  addCollider(NEEDLE.x - 15, NEEDLE.z - 15, NEEDLE.x + 15, NEEDLE.z + 15);
+  addCollider(NEEDLE.x - 15, NEEDLE.z - 15, NEEDLE.x + 15, NEEDLE.z + 15, base + 166.5);
 
   const lights = [];
   for (let i = 0; i < 36; i++) { const a = i / 36 * Math.PI * 2; lights.push({ p: [NEEDLE.x + Math.cos(a) * 21.3, base + 153.9, NEEDLE.z + Math.sin(a) * 21.3], c: [1.0, 0.82, 0.55], s: 2.2 }); }

@@ -119,8 +119,22 @@ float lampDist2(vec2 q){
         float side = lat * along * (onAve ? 1.0 : -1.0);
         paint = step(0.0, side) * step(0.35, al) * step(al, 7.3) * aaStripe(other - 12.25, 0.22);
       }
+      // transit and bike lanes: red bus lanes on 3rd Ave, a green bike lane on 2nd Ave
+      float kAve = floor(p.x / 100.0 + 0.5);
+      if (onAve && other > 12.6) {
+        float bus = step(2.5, kAve) * step(kAve, 3.5) * step(120.0, p.y) * smoothstep(3.7, 3.8, al) * (1.0 - smoothstep(7.05, 7.15, al));
+        col = mix(col, vec3(0.30, 0.055, 0.04) * (0.7 + 0.5 * n2), bus * (0.55 + 0.35 * wear));
+        float bikeL = step(1.5, kAve) * step(kAve, 2.5) * smoothstep(5.55, 5.65, al) * (1.0 - smoothstep(7.05, 7.15, al)) * step(lat, 0.0);
+        col = mix(col, vec3(0.04, 0.26, 0.11) * (0.7 + 0.5 * n2), bikeL * (0.5 + 0.4 * wear));
+        paint = max(paint, aaStripe(al - 5.5, 0.06) * step(1.5, kAve) * step(kAve, 2.5) * step(lat, 0.0));
+      }
+      // parking bay ticks along the cross streets
+      if (!onAve && other > 16.0) paint = max(paint, aaStripe(mod(lon, 6.9) - 3.45, 0.05) * smoothstep(4.5, 4.6, al) * (1.0 - smoothstep(7.2, 7.3, al)));
       paint *= wear * smoothstep(900.0, 250.0, camD);
       col = mix(col, pc * (0.8 + 0.2 * n2), paint * 0.92);
+      // storm drains at the kerb
+      float drain = (1.0 - smoothstep(0.0, 0.03, max(abs(al - 7.72) - 0.2, abs(mod(lon, 40.0) - 31.0) - 0.45))) * step(12.6, other);
+      col = mix(col, vec3(0.012), drain * (0.6 + 0.4 * step(0.5, fract(lon * 9.0))));
       rough = mix(rough, 0.6, paint);
       // manhole covers
       vec2 mc = floor(p / 37.0); vec2 mp = (hash22(mc) * 0.6 + 0.2) * 37.0 + mc * 37.0;
@@ -143,8 +157,16 @@ float lampDist2(vec2 q){
       col *= mix(1.0, 0.72, smoothstep(10.6, 11.5, dRoad));            // contact shadow at facades
       // gum and stains
       col *= 1.0 - 0.25 * smoothstep(0.62, 0.75, vnoise(p * 2.3 + 40.0)) * smoothstep(0.5, 0.7, n1);
-      rough = 0.82; bump = (n3 - 0.5) * 0.25;
-      pud = smoothstep(0.66, 0.78, fbm(p * 0.13 + 3.0)) * 0.7;
+      // kerb-ramp tactile paving at every crossing
+      float pad = min(aaStripe(ax - 8.75, 0.5), aaStripe(szd - 9.9, 1.0)) + min(aaStripe(szd - 8.75, 0.5), aaStripe(ax - 9.9, 1.0));
+      vec2 dq = fract(p / 0.16) - 0.5;
+      col = mix(col, vec3(0.62, 0.44, 0.04) * (0.75 + 0.5 * smoothstep(0.38, 0.2, length(dq))), clamp(pad, 0.0, 1.0) * smoothstep(300.0, 120.0, camD));
+      // cast-iron tree grates
+      float gz = max(abs(ax - 9.9), abs(mod(p.y + 20.0, 40.0) - 20.0)), gx = max(abs(szd - 9.9), abs(mod(p.x + 25.0, 50.0) - 25.0));
+      float grate = (1.0 - smoothstep(0.72, 0.76, min(gz, gx))) * step(16.0, max(ax, szd));
+      col = mix(col, vec3(0.035, 0.03, 0.028) * (0.6 + 0.8 * step(0.5, fract(length(fract(p / 1.0) - 0.5) * 9.0))), grate);
+      rough = mix(0.82, 0.55, grate); bump = (n3 - 0.5) * 0.25;
+      pud = smoothstep(0.66, 0.78, fbm(p * 0.13 + 3.0)) * 0.7 * (1.0 - grate);
       wetAmt = 0.8;
     }
   } else if (grid && park) {
@@ -163,6 +185,9 @@ float lampDist2(vec2 q){
     float tile = step(0.5, fract(r / 3.0)) * 0.5 + step(0.5, fract(ang * 9.549)) * 0.5;
     vec3 pav = mix(vec3(0.30, 0.285, 0.26), vec3(0.22, 0.21, 0.20), plaza * tile) * (0.9 + 0.2 * n2);
     pav = mix(pav, vec3(0.16, 0.18, 0.2), fountain * 0.7);
+    float tr = length(p - vec2(285.0, 30.0));
+    float rings = aaStripe(tr - 15.0, 0.9) + aaStripe(tr - 9.5, 0.8) + (1.0 - smoothstep(3.6, 3.8, tr));
+    pav = mix(pav, mix(vec3(0.75, 0.16, 0.03), vec3(0.8, 0.78, 0.72), aaStripe(tr - 9.5, 0.8)), clamp(rings, 0.0, 1.0) * 0.9);
     col = mix(grass, pav, paved);
     rough = mix(0.95, 0.72, paved); bump = mix((n3 - 0.5) * 1.2, (n3 - 0.5) * 0.2, paved);
     wetAmt = paved * 0.8; pud = paved * smoothstep(0.6, 0.74, fbm(p * 0.1 + 9.0));
@@ -179,10 +204,42 @@ float lampDist2(vec2 q){
   } else {
     // ---------- open country, shore, seabed ----------
     float hgt = vWPos.y;
-    float urban = smoothstep(0.42, 0.62, fbm(p * 0.0011 + 5.0)) * smoothstep(380.0, 60.0, hgt);
+    // ---- the rest of the city, seen from the air: streets, lots, roofs, yards, street trees ----
+    float dC = length(p - vec2(400.0, 500.0));
+    float urban = smoothstep(5600.0, 2300.0, dC + 1500.0 * (fbm3(p * 0.0006 + 5.0) - 0.5)) * smoothstep(260.0, 110.0, hgt) * smoothstep(1.5, 4.5, hgt);
     vec3 forest = mix(vec3(0.016, 0.042, 0.022), vec3(0.035, 0.075, 0.028), fbm(p * 0.012)) * (0.7 + 0.6 * vnoise(p * 0.11));
-    vec3 town = mix(vec3(0.10, 0.10, 0.095), vec3(0.16, 0.15, 0.13), vnoise(p * 0.05)) * (0.7 + 0.5 * step(0.5, vnoise(p * 0.02)));
-    col = mix(forest, town, urban * 0.75);
+    float mpp = fwidth(p.x) + fwidth(p.y);
+    float ax2 = abs(mod(p.x + 50.0, 100.0) - 50.0), sz2 = abs(mod(p.y - ST_Z0 + 60.0, 120.0) - 60.0);
+    float rd2 = min(ax2, sz2);
+    float roadM = 1.0 - smoothstep(5.0, 5.0 + mpp, rd2);
+    float walkM = (1.0 - smoothstep(7.5, 7.5 + mpp, rd2)) * (1.0 - roadM);
+    float indus = smoothstep(1740.0, 1900.0, p.y) * step(p.x, 950.0) * step(-20.0, p.x);          // warehouse flats south of downtown
+    vec2 lotS = mix(vec2(20.0, 24.0), vec2(40.0, 48.0), step(0.5, indus));
+    vec2 lc = floor(p / lotS), lf = fract(p / lotS) - 0.5;
+    float lh = hash21(lc);
+    vec2 hs = mix(vec2(0.24, 0.22) + 0.12 * hash22(lc + 5.0), vec2(0.42, 0.40), indus);
+    float inRoof = 1.0 - smoothstep(0.0, mpp / lotS.x + 0.004, max(abs(lf.x) - hs.x, abs(lf.y) - hs.y));
+    float roofM = inRoof * step(0.20 - indus * 0.1, lh) * step(9.0, rd2);
+    vec3 roofC = mix(vec3(0.085, 0.085, 0.095), vec3(0.27, 0.24, 0.21), hash21(lc + 7.0));
+    roofC = mix(roofC, mix(vec3(0.34, 0.35, 0.36), vec3(0.16, 0.20, 0.24), hash21(lc + 3.0)), indus);
+    roofC *= 0.78 + 0.44 * step(0.0, (hash21(lc + 1.0) > 0.5 ? lf.x : lf.y));                      // two pitches, two tones
+    vec3 yard = mix(vec3(0.04, 0.085, 0.028), vec3(0.085, 0.125, 0.04), vnoise(p * 0.07));
+    yard = mix(yard, vec3(0.15, 0.145, 0.14), indus * 0.85);
+    vec2 tq = p / 9.0; float canopy = smoothstep(0.36, 0.24, length(fract(tq) - 0.5 - (hash22(floor(tq)) - 0.5) * 0.35)) * step(0.42, hash21(floor(tq) + 2.0)) * (1.0 - indus);
+    vec3 sub = mix(yard, vec3(0.020, 0.048, 0.024) * (0.7 + 0.6 * hash21(floor(tq))), canopy * (1.0 - roofM));
+    sub = mix(sub, roofC, roofM);
+    sub = mix(sub, vec3(0.20, 0.195, 0.185), walkM);
+    sub = mix(sub, vec3(0.055, 0.055, 0.06), roadM);
+    sub = mix(sub, vec3(0.5), roadM * (1.0 - smoothstep(0.12, 0.12 + mpp * 0.5, rd2)) * smoothstep(8.0, 2.0, mpp) * 0.5);
+    // from far away: neighbourhood-scale mottling and the arterial grid still read
+    float hood = fbm3(p * 0.0021 + 9.0);
+    vec3 subAvg = mix(vec3(0.085, 0.10, 0.075), vec3(0.165, 0.16, 0.15), smoothstep(0.35, 0.65, hood));
+    subAvg = mix(subAvg, vec3(0.035, 0.07, 0.035), smoothstep(0.62, 0.72, fbm3(p * 0.0012 + 31.0)));          // parks and greenbelts
+    subAvg = mix(subAvg, vec3(0.20, 0.20, 0.20), indus * 0.7);
+    float art = 1.0 - smoothstep(0.0, mpp * 0.8 + 6.0, min(abs(mod(p.x + 200.0, 400.0) - 200.0), abs(mod(p.y - ST_Z0 + 240.0, 480.0) - 240.0)));
+    subAvg = mix(subAvg, vec3(0.10, 0.10, 0.105), art * 0.7 * smoothstep(120.0, 30.0, mpp));
+    sub = mix(sub, subAvg, smoothstep(5.0, 26.0, mpp));
+    col = mix(forest, sub, urban);
     vec3 shore = mix(vec3(0.16, 0.15, 0.13), vec3(0.08, 0.085, 0.08), n1);
     col = mix(shore, col, smoothstep(1.0, 5.0, hgt));
     col = mix(vec3(0.02, 0.04, 0.045), col, smoothstep(-6.0, 0.5, hgt));
@@ -192,7 +249,7 @@ float lampDist2(vec2 q){
     float fw = fwidth(p.x) + fwidth(p.y);
     float spark = step(0.80, hash21(floor(p / cs))) * smoothstep(0.55, 0.25, length(fract(p / cs) - 0.5));
     float avg = 0.06;
-    float lights = mix(spark, avg, smoothstep(cs * 0.25, cs * 1.2, fw)) * (0.25 + urban) * smoothstep(1.0, 6.0, hgt);
+    float lights = mix(spark, avg, smoothstep(cs * 0.25, cs * 1.2, fw)) * (0.12 + urban * 1.4) * smoothstep(1.0, 6.0, hgt);
     emis += mix(vec3(1.0, 0.62, 0.28), vec3(0.8, 0.85, 1.0), hash21(floor(p / cs) + 3.0) * 0.5) * lights * uNight * 2.2;
   }
 

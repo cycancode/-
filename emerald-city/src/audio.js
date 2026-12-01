@@ -27,7 +27,7 @@ export class Sound {
     const g = c.createGain(); g.gain.setValueAtTime(Math.min(1, strength) * 1.6, c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.35);
     s.connect(f); f.connect(g); g.connect(this.master); s.start(0, Math.random()); s.stop(c.currentTime + 0.4);
   }
-  update(p, rain, active) {
+  update(p, rain, active, wind = null) {
     const c = this.ctx; if (!c) return;
     const t = c.currentTime, v = Math.abs(p.vf);
     const gears = [0, 15, 27, 39, 52, 70];
@@ -37,8 +37,9 @@ export class Sound {
     for (const { o, ratio } of this.osc) o.frequency.setTargetAtTime(f * ratio, t, 0.05);
     this.engLP.frequency.setTargetAtTime(260 + rpm * 900 + p.throttle * 900, t, 0.08);
     this.engGain.gain.setTargetAtTime(active ? 0.05 + p.throttle * 0.11 + rpm * 0.03 : 0, t, 0.1);
-    this.wind.g.gain.setTargetAtTime(active ? Math.min(0.5, v / 60 * 0.42) : 0.03, t, 0.2);
-    this.wind.fl.frequency.setTargetAtTime(350 + v * 14, t, 0.2);
+    const wv = wind === null ? (active ? v : 2) : wind;
+    this.wind.g.gain.setTargetAtTime(Math.min(0.6, 0.02 + wv / 60 * 0.42), t, 0.2);
+    this.wind.fl.frequency.setTargetAtTime(350 + wv * 14, t, 0.2);
     this.rain.g.gain.setTargetAtTime(rain * 0.16, t, 0.5);
     this.city.g.gain.setTargetAtTime(0.5, t, 1);
     this.skid.g.gain.setTargetAtTime(active ? Math.min(0.25, Math.max(0, p.slip - 2.5) * 0.05) : 0, t, 0.06);

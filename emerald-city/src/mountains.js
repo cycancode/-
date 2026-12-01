@@ -1,6 +1,6 @@
 // Mount Rainier (a real displaced mesh with glaciers) plus the Olympic and Cascade ranges on the horizon.
 import * as THREE from 'three';
-import { RAINIER } from './world.js';
+import { RAINIER, rainierHeight } from './world.js';
 import { U, ATM_GLSL } from './atmosphere.js';
 import { fbm, ridged, smoothstep } from './util.js';
 
@@ -44,29 +44,6 @@ const mountainMat = (extra = '') => new THREE.ShaderMaterial({
       gl_FragColor = vec4(col, 1.0);
     }`,
 });
-
-function rainierHeight(px, pz) {
-  const R = RAINIER.r, r = Math.hypot(px, pz) / R;
-  if (r >= 1) return 0;
-  const th = Math.atan2(pz, px);
-  let h = 0.60 * Math.exp(-Math.pow(r / 0.19, 1.65)) + 0.40 * Math.exp(-Math.pow(r / 0.5, 2.0));
-  // flattened triple summit
-  h = h > 0.93 ? 0.93 + (h - 0.93) * 0.35 : h;
-  h += 0.035 * Math.exp(-((px - 500) ** 2 + (pz + 300) ** 2) / (420 * 420));
-  h += 0.028 * Math.exp(-((px + 620) ** 2 + (pz - 250) ** 2) / (380 * 380));
-  const flank = smoothstep(0.03, 0.14, r) * (1 - smoothstep(0.45, 0.95, r));
-  // radial cleavers and glacial valleys
-  const rad = ridged(th * 2.6 + 5, r * 2.2 + 1, 4) - 0.45;
-  h += rad * 0.17 * flank;
-  h += (ridged(px * 0.00055 + 9, pz * 0.00055 + 3, 5) - 0.5) * 0.15 * flank;
-  // Little Tahoma on the eastern shoulder
-  h += 0.15 * Math.exp(-((px - 1900) ** 2 + (pz + 400) ** 2) / (520 * 520));
-  // forested foothills
-  const foot = smoothstep(0.22, 0.6, r);
-  h += foot * 0.17 * ridged(px * 0.00042 + 50, pz * 0.00042 + 20, 5);
-  h *= 1 - smoothstep(0.82, 1.0, r);
-  return Math.max(h, 0) * RAINIER.h;
-}
 
 function buildRainier() {
   const N = 260, S = RAINIER.r * 2;

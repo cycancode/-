@@ -1,7 +1,7 @@
 // World layout. The street grid is aligned with downtown Seattle's own grid:
 // avenues run along Z ("down the avenues" = south-east, toward Rainier),
 // the waterfront is the -X edge, the hills climb toward +X, Queen Anne is at -Z.
-import { smoothstep, lerp, fbm } from './util.js';
+import { smoothstep, lerp, fbm, ridged } from './util.js';
 
 export const AVE_PITCH = 100, ST_PITCH = 120, ST_Z0 = -960;
 export const N_AVE = 9, N_ST = 23;            // avenues x = 0..800, streets z = -960..1680
@@ -58,8 +58,8 @@ export function district(x, z) {
 const CELL = 60;
 const cells = new Map();
 export const colliders = [];
-export function addCollider(x0, z0, x1, z1) {
-  const c = { x0, z0, x1, z1 };
+export function addCollider(x0, z0, x1, z1, top = 1e9) {
+  const c = { x0, z0, x1, z1, top };
   colliders.push(c);
   for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++)
     for (let cz = Math.floor(z0 / CELL); cz <= Math.floor(z1 / CELL); cz++) {
@@ -74,6 +74,40 @@ export function insideCollider(x, z, pad = 0) {
   const a = collidersNear(x, z);
   for (let i = 0; i < a.length; i++) { const c = a[i]; if (x > c.x0 - pad && x < c.x1 + pad && z > c.z0 - pad && z < c.z1 + pad) return true; }
   return false;
+}
+
+/** Tallest collider containing the point (or null). */
+export function colliderAt(x, z) {
+  const a = collidersNear(x, z); let best = null;
+  for (let i = 0; i < a.length; i++) { const c = a[i]; if (x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1 && (!best || c.top > best.top)) best = c; }
+  return best;
+}
+
+/** Mount Rainier's surface, relative to its own centre (metres). */
+export function rainierHeight(px, pz) {
+  const R = RAINIER.r, r = Math.hypot(px, pz) / R;
+  if (r >= 1) return 0;
+  const th = Math.atan2(pz, px);
+  let h = 0.60 * Math.exp(-Math.pow(r / 0.19, 1.65)) + 0.40 * Math.exp(-Math.pow(r / 0.5, 2.0));
+  h = h > 0.93 ? 0.93 + (h - 0.93) * 0.35 : h;
+  h += 0.035 * Math.exp(-((px - 500) ** 2 + (pz + 300) ** 2) / (420 * 420));
+  h += 0.028 * Math.exp(-((px + 620) ** 2 + (pz - 250) ** 2) / (380 * 380));
+  const flank = smoothstep(0.03, 0.14, r) * (1 - smoothstep(0.45, 0.95, r));
+  const rad = ridged(th * 2.6 + 5, r * 2.2 + 1, 4) - 0.45;
+  h += rad * 0.17 * flank;
+  h += (ridged(px * 0.00055 + 9, pz * 0.00055 + 3, 5) - 0.5) * 0.15 * flank;
+  h += 0.15 * Math.exp(-((px - 1900) ** 2 + (pz + 400) ** 2) / (520 * 520));
+  const foot = smoothstep(0.22, 0.6, r);
+  h += foot * 0.17 * ridged(px * 0.00042 + 50, pz * 0.00042 + 20, 5);
+  h *= 1 - smoothstep(0.82, 1.0, r);
+  return Math.max(h, 0) * RAINIER.h;
+}
+/** Everything solid under a flyer: city terrain or the mountain. Sea level is 0. */
+export function groundHeight(x, z) {
+  const h = H(x, z);
+  const dx = x - RAINIER.x, dz = z - RAINIER.z;
+  if (dx * dx + dz * dz < RAINIER.r * RAINIER.r) return Math.max(h, rainierHeight(dx, dz) - 30);
+  return h;
 }
 
 // Shared GLSL for layout constants

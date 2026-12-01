@@ -63,11 +63,13 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
 #radar{left:max(22px,env(safe-area-inset-left,0px));bottom:max(22px,env(safe-area-inset-bottom,0px))}
 #radar canvas{width:clamp(118px,17vw,176px);height:clamp(118px,17vw,176px);display:block;border-radius:50%;box-shadow:0 0 0 1.5px var(--faint),0 8px 30px rgba(0,0,0,.45)}
 #street{margin-top:9px;font-size:13px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;max-width:clamp(118px,17vw,176px);min-height:1.2em}
-#speedo{right:max(26px,env(safe-area-inset-right,0px));bottom:max(22px,env(safe-area-inset-bottom,0px));text-align:right;display:flex;align-items:flex-end;gap:10px}
+#speedo{right:max(26px,env(safe-area-inset-right,0px));bottom:max(22px,env(safe-area-inset-bottom,0px));text-align:right}
+#speedo .rd{display:flex;align-items:flex-end;justify-content:flex-end;gap:10px}
+#sub{font-size:13px;font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:var(--ink);margin-bottom:10px;font-variant-numeric:tabular-nums;min-height:1.2em;white-space:pre}
 #spd{font:900 clamp(60px,9vw,104px)/.8 var(--display);font-variant-numeric:tabular-nums;min-width:1.6ch;display:inline-block}
 #speedo .u{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding-bottom:4px}
 #speedo small{font-size:12px;letter-spacing:.2em;color:var(--dim)}
-#gear{font:700 20px/1 var(--display);color:#0a0d10;background:var(--amber);padding:4px 7px 3px;min-width:1ch;text-align:center}
+#gear{font:700 20px/1 var(--display);color:#0a0d10;background:var(--amber);padding:4px 7px 3px;min-width:1ch;text-align:center;white-space:nowrap;letter-spacing:.04em}
 #hint{left:50%;bottom:max(26px,env(safe-area-inset-bottom,0px));transform:translate(-50%,8px);font-size:14px;letter-spacing:.08em;color:var(--ink);background:var(--glass);padding:9px 16px;opacity:0;transition:opacity .4s ease,transform .4s ease;white-space:nowrap;max-width:calc(100vw - 32px);overflow:hidden;text-overflow:ellipsis}
 #hint.on{opacity:1;transform:translate(-50%,0)}
 #photo{left:50%;top:calc(20px + env(safe-area-inset-top,0px));transform:translateX(-50%);font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:var(--dim)}
@@ -81,6 +83,7 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
 #t-l{left:max(22px,env(safe-area-inset-left,0px));bottom:calc(max(22px,env(safe-area-inset-bottom,0px)) + 230px)}
 #t-r{left:calc(max(22px,env(safe-area-inset-left,0px)) + 92px);bottom:calc(max(22px,env(safe-area-inset-bottom,0px)) + 230px)}
 #t-menu{right:max(22px,env(safe-area-inset-right,0px));top:calc(70px + env(safe-area-inset-top,0px));width:52px!important;height:52px!important;font-size:12px!important}
+#t-act{right:calc(max(22px,env(safe-area-inset-right,0px)) + 92px);bottom:calc(max(22px,env(safe-area-inset-bottom,0px)) + 190px);width:64px!important;height:64px!important;font-size:13px!important}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 
@@ -90,7 +93,7 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
   <div id="district" class="pin sh"><small>Seattle</small><b id="dname"></b></div>
   <div id="env" class="pin sh"><div id="clock">6:33 PM</div><div id="sky">Golden hour</div></div>
   <div id="radar" class="pin sh"><canvas id="radar-cv" width="352" height="352"></canvas><div id="street"></div></div>
-  <div id="speedo" class="pin sh"><span id="spd">0</span><span class="u"><span id="gear">N</span><small>MPH</small></span></div>
+  <div id="speedo" class="pin sh"><div id="sub"></div><div class="rd"><span id="spd">0</span><span class="u"><span id="gear">N</span><small id="unit">MPH</small></span></div></div>
   <div id="hint" class="pin"></div>
 </div>
 <div id="photo" class="pin sh" hidden>Photo mode · drag to look · WASD move · Q/E height · wheel zoom · P to exit</div>
@@ -100,6 +103,7 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
   <button id="t-r" type="button" aria-label="Steer right">▶</button>
   <button id="t-brk" type="button" aria-label="Brake">BRK</button>
   <button id="t-gas" type="button" aria-label="Accelerate">GAS</button>
+  <button id="t-act" type="button" aria-label="Action">JUMP</button>
   <button id="t-menu" type="button" aria-label="Menu">MENU</button>
 </div>
 
@@ -110,6 +114,8 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
   </div>
   <div class="row">
     <button class="go" id="b-drive" type="button">Drive</button>
+    <button class="go alt" id="b-fly" type="button">Fly</button>
+    <button class="go alt" id="b-dive" type="button">Skydive</button>
     <button class="go alt" id="b-photo" type="button">Photo mode</button>
   </div>
   <div>
@@ -118,9 +124,9 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
     <div class="row chips" id="c-quality"><span class="lab">Detail</span></div>
   </div>
   <div class="keys">
-    <span><kbd>W A S D</kbd>drive</span><span><kbd>SPACE</kbd>handbrake</span><span><kbd>C</kbd>camera</span><span><kbd>T</kbd>time of day</span>
-    <span><kbd>N</kbd>rain</span><span><kbd>P</kbd>photo mode</span><span><kbd>1–5</kbd>fast travel</span><span><kbd>R</kbd>reset car</span>
-    <span><kbd>H</kbd>hide HUD</span><span><kbd>M</kbd>mute</span><span><kbd>ESC</kbd>menu</span>
+    <span><kbd>W A S D</kbd>drive · steer</span><span><kbd>SPACE</kbd>handbrake · open parachute</span><span><kbd>G</kbd>seaplane</span><span><kbd>J</kbd>jump</span>
+    <span><kbd>↑ ↓ ← →</kbd>pitch · roll</span><span><kbd>W S</kbd>throttle · track / flare</span><span><kbd>C</kbd>camera</span><span><kbd>T</kbd>time of day</span>
+    <span><kbd>N</kbd>rain</span><span><kbd>P</kbd>photo mode</span><span><kbd>1–5</kbd>fast travel</span><span><kbd>ESC</kbd>menu</span>
   </div>
 </div>
 

@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { MB, rng, lerp, smoothstep } from './util.js';
 import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, addCollider, PARK, NEEDLE, KERRY, WHEEL, LAMP_OFF, LAMP_H, SEA_X, BLOCK_INSET } from './world.js';
 import { U, patch, ATM_GLSL } from './atmosphere.js';
+import { createTrees } from './foliage.js';
+import { createFurniture } from './furniture.js';
 
 // ---------- additive light sprites ----------
 export const glowU = { uPx: { value: 800 } };
@@ -129,134 +131,6 @@ export function setSignalPhase(ph) {
   set('Bg', ph === 2); set('By', ph === 3); set('Br', ph < 2);
 }
 
-// ---------- trees ----------
-function treeGeometries() {
-  const R = rng(77);
-  const dec = new MB({ color: 3 });
-  dec.set('color', 0.055, 0.042, 0.034);
-  dec.tube([0, 0, 0], [0.1, 3.4, 0], 0.24, 6, 0.15);
-  dec.tube([0.1, 3.2, 0], [0.9, 5.0, 0.4], 0.12, 5, 0.06);
-  dec.tube([0.1, 3.0, 0], [-0.8, 4.8, -0.5], 0.12, 5, 0.06);
-  const ico = new THREE.IcosahedronGeometry(1, 1);
-  const blobs = [[0, 5.7, 0, 2.3], [1.5, 4.9, 0.6, 1.7], [-1.4, 4.8, -0.7, 1.7], [0.3, 4.6, -1.6, 1.5], [-0.4, 4.7, 1.6, 1.6], [0.2, 7.1, 0.1, 1.6],
-    [1.2, 6.3, -0.9, 1.4], [-1.2, 6.2, 0.9, 1.4], [0.9, 6.0, 1.3, 1.3], [-1.0, 5.9, -1.2, 1.3], [2.1, 5.5, -0.3, 1.1], [-2.0, 5.4, 0.2, 1.1]];
-  for (const [x, y, z, r] of blobs) {
-    const base = dec.count;
-    dec.geo(ico, new THREE.Matrix4().makeRotationY(R() * 6.28).scale(new THREE.Vector3(r, r * 0.82, r)).setPosition(x, y, z), 0.5, R);
-    const start = dec.ex.color.length - (dec.count - base) * 3;
-    for (let i = base; i < dec.count; i++) {
-      const py = dec.p[i * 3 + 1], sh = 0.45 + 0.55 * smoothstep(3.2, 7.8, py), v = 0.85 + R() * 0.3, k = start + (i - base) * 3;
-      dec.ex.color[k] = 0.085 * sh * v; dec.ex.color[k + 1] = 0.165 * sh * v; dec.ex.color[k + 2] = 0.04 * sh * v;
-    }
-  }
-  const con = new MB({ color: 3 });
-  con.set('color', 0.07, 0.05, 0.04);
-  con.tube([0, 0, 0], [0, 6, 0], 0.32, 6, 0.2);
-  const tiers = 8;
-  for (let t = 0; t < tiers; t++) {
-    const f = t / (tiers - 1), y0 = 3.2 + f * 15.5, r0 = lerp(4.1, 0.9, Math.pow(f, 0.85)), hgt = lerp(4.6, 3.0, f);
-    const seg = 9, base = con.count;
-    for (let s = 0; s < seg; s++) {
-      const a0 = s / seg * Math.PI * 2, a1 = (s + 1) / seg * Math.PI * 2, am = (a0 + a1) / 2;
-      const j0 = 0.8 + R() * 0.4, j1 = 0.8 + R() * 0.4;
-      const p0 = [Math.cos(a0) * r0 * j0, y0 - R() * 0.7, Math.sin(a0) * r0 * j0], p1 = [Math.cos(a1) * r0 * j1, y0 - R() * 0.7, Math.sin(a1) * r0 * j1], top = [0, y0 + hgt, 0];
-      const ny = r0 / Math.hypot(r0, hgt), nr = hgt / Math.hypot(r0, hgt);
-      const sh = 0.5 + 0.5 * f;
-      con.set('color', 0.035 * sh, 0.085 * sh, 0.045 * sh);
-      const ia = con.v(...p0, Math.cos(a0) * nr, ny, Math.sin(a0) * nr), ib = con.v(...p1, Math.cos(a1) * nr, ny, Math.sin(a1) * nr);
-      con.set('color', 0.06 * sh, 0.13 * sh, 0.065 * sh);
-      const ic = con.v(...top, Math.cos(am) * nr, ny, Math.sin(am) * nr);
-      con.tri(ia, ic, ib);
-    }
-    void base;
-  }
-  return { dec: dec.build(), con: con.build() };
-}
-function createTrees(yards) {
-  const R = rng(9);
-  const { dec, con } = treeGeometries();
-  const decM = [], conM = [], decC = [], conC = [];
-  const put = (arr, cols, x, z, s, tint) => {
-    arr.push(M4().makeRotationY(R() * 6.28).scale(new THREE.Vector3(s * (0.85 + R() * 0.3), s * (0.85 + R() * 0.35), s * (0.85 + R() * 0.3))).setPosition(x, H(x, z) - 0.15, z));
-    const v = 0.78 + R() * 0.44; cols.push(new THREE.Color(v * tint[0], v * tint[1], v * tint[2]));
-  };
-  const G = [1, 1, 1], AUT = [2.2, 1.15, 0.5], AUT2 = [2.6, 0.7, 0.45];
-  const leaf = () => (R() < 0.12 ? AUT : R() < 0.06 ? AUT2 : G);
-  // street trees
-  for (let k = 0; k < N_AVE; k++) for (const s of [-1, 1]) for (let m = -24; m <= 42; m++) {
-    const x = aveX(k) + s * 9.9, z = 40 * m;
-    const dz = Math.abs(((z - stZ(0)) % 120 + 120) % 120); if (dz < 16 || dz > 104) continue;
-    if (!inGrid(x, z) || inPark(x, z) || z < -955 || z > 1675 || R() < 0.3) continue;
-    put(decM, decC, x, z, lerp(0.75, 1.15, R()), leaf());
-  }
-  for (let j = 0; j < N_ST; j++) for (const s of [-1, 1]) for (let m = 0; m < 16; m++) {
-    const x = 50 * m + 50, z = stZ(j) + s * 9.9;
-    const dx = Math.abs(x % 100); if (dx < 16 || dx > 84) continue;
-    if (!inGrid(x, z) || inPark(x, z) || R() < 0.45) continue;
-    put(decM, decC, x, z, lerp(0.7, 1.05, R()), leaf());
-  }
-  // Seattle Center lawns
-  for (let i = 0; i < 420; i++) {
-    const x = lerp(PARK.x0 + 16, PARK.x1 - 16, R()), z = lerp(PARK.z0 + 16, PARK.z1 - 16, R());
-    const nx = x - NEEDLE.x, nz = z - NEEDLE.z, r = Math.hypot(nx, nz);
-    if (r < 52 || Math.abs(r - 96) < 6 || Math.abs(nx) < 7 || Math.abs(nz) < 7 || (Math.abs(Math.abs(nx) - Math.abs(nz)) < 7 && r < 150) || Math.hypot(x - 285, z - 30) < 24) continue;
-    if (R() < 0.35) put(conM, conC, x, z, lerp(0.7, 1.2, R()), G); else put(decM, decC, x, z, lerp(0.9, 1.6, R()), leaf());
-  }
-  // Queen Anne yards
-  for (const y of yards) for (let t = 0; t < 2; t++) {
-    const x = lerp(y.x0 + 1.5, y.x1 - 1.5, R()), z = lerp(y.z0 + 1.5, y.z1 - 1.5, R());
-    if (insideCollider(x, z, 2.2)) continue;
-    if (z > -640 && x < 320 && R() < 0.6) continue;     // keep the viewpoint's sightline clear
-    if (R() < 0.38) put(conM, conC, x, z, lerp(0.55, 1.1, R()), G); else put(decM, decC, x, z, lerp(0.8, 1.3, R()), leaf());
-  }
-  // Kerry Park edges
-  for (let i = 0; i < 16; i++) {
-    const x = lerp(112, 188, R()), z = lerp(-712, -700, R());
-    put(R() < 0.5 ? conM : decM, R() < 0.5 ? conC : decC, x, z, lerp(0.8, 1.3, R()), G);
-  }
-  // evergreen country beyond the grid
-  for (let i = 0; i < 5200; i++) {
-    let x, z;
-    const side = R();
-    if (side < 0.5) { x = lerp(835, 1750, Math.pow(R(), 1.5)); z = lerp(-1700, 2400, R()); }
-    else if (side < 0.78) { x = lerp(-20, 1500, R()); z = lerp(-1010, -1900, Math.pow(R(), 1.4)); }
-    else { x = lerp(-20, 1500, R()); z = lerp(1730, 2700, Math.pow(R(), 1.4)); }
-    if (H(x, z) < 2) continue;
-    if (R() < 0.82) put(conM, conC, x, z, lerp(0.8, 1.7, R()), G); else put(decM, decC, x, z, lerp(1.0, 1.8, R()), leaf());
-  }
-  const mat = () => patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, side: THREE.DoubleSide }), {
-    vertBegin: /* glsl */ `
-      #ifdef USE_INSTANCING
-        float ph = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;
-        float sway = smoothstep(2.0, 9.0, transformed.y);
-        transformed.x += sin(uTime * 1.3 + ph) * 0.10 * sway + sin(uTime * 3.1 + ph * 1.7 + transformed.y) * 0.03 * sway;
-        transformed.z += cos(uTime * 1.1 + ph * 1.3) * 0.08 * sway;
-      #endif`,
-    frag: /* glsl */ `
-      vec3 vd = normalize(vWPos - cameraPosition);
-      float leafy = step(diffuseColor.r * 1.25, diffuseColor.g);
-      // erode the silhouette with leaf-scale noise so crowns read as foliage, not blobs
-      vec3 Nw = normalize(vWNrm);
-      float facing = abs(dot(Nw, vd));
-      float camD = length(vWPos - cameraPosition);
-      float ln = vnoise(vWPos.xz * 3.1 + vWPos.y * 2.3) * 0.6 + vnoise(vWPos.xy * 7.0 + vWPos.z * 5.0) * 0.4;
-      if (leafy > 0.5 && camD < 420.0 && ln > 0.30 + facing * 1.5) discard;
-      float cl = vnoise(vWPos.xz * 5.0 + vWPos.y * 6.0);
-      diffuseColor.rgb *= mix(1.0, 0.45 + 1.0 * cl * cl, leafy) * (0.85 + 0.3 * vnoise(vWPos.xz * 0.35));
-      normal = normalize(normal + (vec3(vnoise(vWPos.yz * 6.0), vnoise(vWPos.xz * 6.0), vnoise(vWPos.xy * 6.0)) - 0.5) * 0.9 * leafy);
-      float back = pow(max(dot(vd, uLightDir), 0.0), 3.0);
-      totalEmissiveRadiance += diffuseColor.rgb * uLightCol * back * 0.45 * leafy;
-      gAmbOcc = 0.7; gEnvOcc = 0.35;`,
-    key: 'tree',
-  });
-  const g = new THREE.Group();
-  const a = instanced(dec, mat(), decM), b = instanced(con, mat(), conM);
-  decC.forEach((c, i) => a.setColorAt(i, c)); conC.forEach((c, i) => b.setColorAt(i, c));
-  a.instanceColor.needsUpdate = true; b.instanceColor.needsUpdate = true;
-  g.add(a, b);
-  return g;
-}
-
 // ---------- monorail ----------
 function createMonorail(glows) {
   const X = 500, Z0 = -60, Z1 = 880, RISE = 7.2;
@@ -269,7 +143,7 @@ function createMonorail(glows) {
     const y = H(X, z);
     mb.box(X, y + (RISE - 0.7) / 2 - 0.5, z, 1.2, RISE + 0.3, 1.8);
     mb.box(X, y + RISE - 1.0, z, 3.4, 0.9, 2.0);
-    addCollider(X - 0.75, z - 1.0, X + 0.75, z + 1.0);
+    addCollider(X - 0.75, z - 1.0, X + 0.75, z + 1.0, y + RISE + 0.8);
   }
   // station platforms
   for (const z of [Z0 + 12, Z1 - 12]) { mb.box(X + 3.6, H(X, z) + RISE - 0.1, z, 4.5, 0.5, 30); mb.box(X + 3.6, H(X, z) + RISE + 3.4, z, 5.2, 0.3, 32); for (const dz of [-13, 0, 13]) mb.box(X + 5.4, H(X, z) + RISE / 2 + 1.6, z + dz, 0.5, RISE + 3.4, 0.5); }
@@ -329,7 +203,7 @@ function createWaterfront(glows) {
     mb.box((x0 + x1) / 2, 2.3, z, len, 1.0, w);
     mb.set('color', 0.10, 0.085, 0.07);
     for (let x = x0 + 3; x < x1; x += 9) for (const dz of [-w / 2 + 1.2, 0, w / 2 - 1.2]) mb.tube([x, -6, z + dz], [x, 2, z + dz], 0.35, 6);
-    addCollider(x0, z - w / 2, x1, z + w / 2);
+    addCollider(x0, z - w / 2, x1, z + w / 2, kind === 3 ? 2.8 : 13.5);
     if (kind === 3) continue;
     // pier shed with clerestory roof
     const sw = w - 9, sx0 = x0 + 6, sx1 = x1 - 14, wallH = 7.5;
@@ -472,7 +346,7 @@ function createKerryPark() {
   mb.set('color', 0.12, 0.10, 0.09);
   mb.box(172, y0 + 2.4, z - 5, 3.2, 4.2, 0.5); mb.box(172, y0 + 5.0, z - 5, 0.5, 2.4, 3.0);
   for (const bx of [128, 140, 160]) { mb.set('color', 0.22, 0.15, 0.10); mb.box(bx, y0 + 0.75, z - 3, 2.0, 0.1, 0.6); mb.box(bx, y0 + 1.1, z - 3.3, 2.0, 0.6, 0.08); mb.set('color', 0.1, 0.1, 0.1); mb.box(bx - 0.8, y0 + 0.5, z - 3, 0.1, 0.5, 0.5); mb.box(bx + 0.8, y0 + 0.5, z - 3, 0.1, 0.5, 0.5); }
-  addCollider(113, z + 1.5, 187, z + 2.4);
+  addCollider(113, z + 1.5, 187, z + 2.4, y0 + 1.4);
   const mesh = new THREE.Mesh(mb.build(), patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.2 })));
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
@@ -519,8 +393,11 @@ export function createProps(city, needle) {
   const trees = createTrees(city.yards);
   group.add(createLamps(glows), createSignals(), trees, createKerryPark());
   const mono = createMonorail(glows), wf = createWaterfront(glows), ferry = createFerry();
+  for (const g of city.glows || []) glows.push(g);
+  group.add(createFurniture(city, glows));
   group.add(mono.group, wf.group, ferry.mesh, makeGlows(glows));
   const update = (t) => { mono.update(t); wf.update(t); ferry.update(t); };
-  return { group, update, trees };
+  const setTreeShadows = (v) => trees.children.forEach((m) => { m.castShadow = v; });
+  return { group, update, trees, setTreeShadows };
 }
 void ATM_GLSL; void BLOCK_INSET;

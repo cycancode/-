@@ -241,6 +241,46 @@ export class MB {
       }
     }
   }
+  /**
+   * Skin a stack of rings (each an array of [x,y,z]) with smooth normals.
+   * uv = (ring index / (n-1), point index / m). Faces are oriented away from each ring's centroid,
+   * or along `out` for open sheets.
+   */
+  loft(rings, { closed = true, out = null, capStart = false, capEnd = false } = {}) {
+    const n = rings.length, m = rings[0].length, mm = closed ? m : m - 1;
+    const N = new Float32Array(n * m * 3);
+    const cen = rings.map((r) => { let x = 0, y = 0, z = 0; for (const p of r) { x += p[0]; y += p[1]; z += p[2]; } return [x / m, y / m, z / m]; });
+    let vote = 0; const quads = [];
+    for (let s = 0; s < n - 1; s++) for (let e = 0; e < mm; e++) {
+      const e1 = (e + 1) % m, A = rings[s][e], B = rings[s][e1], C = rings[s + 1][e1], D = rings[s + 1][e];
+      const ux = C[0] - A[0], uy = C[1] - A[1], uz = C[2] - A[2], vx = D[0] - B[0], vy = D[1] - B[1], vz = D[2] - B[2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      for (const k of [s * m + e, s * m + e1, (s + 1) * m + e1, (s + 1) * m + e]) { N[k * 3] += nx; N[k * 3 + 1] += ny; N[k * 3 + 2] += nz; }
+      vote += out ? nx * out[0] + ny * out[1] + nz * out[2] : nx * (A[0] - cen[s][0]) + ny * (A[1] - cen[s][1]) + nz * (A[2] - cen[s][2]);
+      quads.push(s * m + e, s * m + e1, (s + 1) * m + e1, (s + 1) * m + e);
+    }
+    const sg = vote < 0 ? -1 : 1, base = this.count;
+    for (let s = 0; s < n; s++) for (let e = 0; e < m; e++) {
+      const k = (s * m + e) * 3, l = (Math.hypot(N[k], N[k + 1], N[k + 2]) || 1) * sg, p = rings[s][e];
+      this.v(p[0], p[1], p[2], N[k] / l, N[k + 1] / l, N[k + 2] / l, s / (n - 1), e / m);
+    }
+    for (let q = 0; q < quads.length; q += 4) {
+      const a = base + quads[q], b = base + quads[q + 1], c = base + quads[q + 2], d = base + quads[q + 3];
+      if (sg > 0) this.i.push(a, b, c, a, c, d); else this.i.push(a, c, b, a, d, c);
+    }
+    for (const [on, s, dir] of [[capStart, 0, -1], [capEnd, n - 1, 1]]) {
+      if (!on) continue;
+      const r = rings[s], c = cen[s], o = rings[s === 0 ? 1 : n - 2], co = cen[s === 0 ? 1 : n - 2];
+      let nx = c[0] - co[0], ny = c[1] - co[1], nz = c[2] - co[2]; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+      const ci = this.v(c[0], c[1], c[2], nx, ny, nz, 0.5, 0.5), ids = r.map((p) => this.v(p[0], p[1], p[2], nx, ny, nz, 0, 0));
+      for (let e = 0; e < m; e++) {
+        const a = r[e], b = r[(e + 1) % m];
+        const tx = (a[1] - c[1]) * (b[2] - c[2]) - (a[2] - c[2]) * (b[1] - c[1]), ty = (a[2] - c[2]) * (b[0] - c[0]) - (a[0] - c[0]) * (b[2] - c[2]), tz = (a[0] - c[0]) * (b[1] - c[1]) - (a[1] - c[1]) * (b[0] - c[0]);
+        if (tx * nx + ty * ny + tz * nz > 0) this.i.push(ci, ids[e], ids[(e + 1) % m]); else this.i.push(ci, ids[(e + 1) % m], ids[e]);
+      }
+      void o; void dir;
+    }
+  }
   /** Cylinder between two points. */
   tube(a, b, r, seg = 8, r2 = r) {
     const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);

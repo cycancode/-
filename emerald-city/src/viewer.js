@@ -1,0 +1,53 @@
+// Model viewer: one asset on a studio floor under the game's own sky and post chain.
+//   ?view=car&va=35&ve=12&vd=7&vy=0.7&time=17
+import * as THREE from 'three';
+import { Atmosphere, U, patch } from './atmosphere.js';
+import { Post } from './post.js';
+import { assembleCar } from './car.js';
+import { viewerTree } from './foliage.js';
+import { createAircraftModel, KEEL, Aircraft } from './aircraft.js';
+import { createSkydiver, createCanopy, CAN, Skydiver } from './skydiver.js';
+
+export const VIEW_MODELS = {
+  car: () => assembleCar('coupe').group,
+  sedan: () => assembleCar('sedan', 0x2a3f5c).group,
+  suv: () => assembleCar('suv', 0xc9c9c4).group,
+  diver: (p) => { const m = createSkydiver(), pose = p.get('pose') || 'stand'; m.setPose({ [pose]: 1 }); m.uni.uFlut.value = 0; m.root.position.y = 1.0; if (/box|track|arch/.test(pose)) { m.root.rotation.x = Math.PI / 2; m.root.position.y = 1.3; } return m.root; },
+  chute: (p) => { const g = new THREE.Group(), m = createSkydiver(), c = createCanopy(); const b = +(p.get('brake') || 0); m.setPose({ canopy: 1 - b, brake: b + 0.001 }); m.root.position.y = 1.2; c.uni.uBrakeL.value = c.uni.uBrakeR.value = b; c.group.position.y = 1.2 + 0.52 + CAN.drop + 0.52; g.add(m.root, c.group); return g; },
+  tree: () => viewerTree('leaf'),
+  fir: () => viewerTree('fir'),
+  plane: (p) => { const m = createAircraftModel(); m.group.position.y = KEEL; m.discMat.opacity = +(p.get('spin') || 0); return m.group; },
+};
+
+export function bootViewer(params) {
+  const canvas = document.getElementById('view');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(+(params.get('fov') || 32), 1, 0.1, 60000);
+  const atm = new Atmosphere(scene, renderer);
+  atm.setTime(parseFloat(params.get('time') || '16.6'));
+  atm.setShadowQuality(4096, +(params.get('sr') || 14));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000).rotateX(-Math.PI / 2), patch(new THREE.MeshStandardMaterial({ color: 0x3a3b3d, roughness: 0.55 }), {
+    frag: `vec2 gq = abs(fract(vWPos.xz) - 0.5); float gl = smoothstep(0.49, 0.5, max(gq.x, gq.y)); diffuseColor.rgb *= 1.0 - 0.25 * gl * smoothstep(60.0, 5.0, length(vWPos - cameraPosition));`,
+  }));
+  floor.receiveShadow = true; scene.add(floor);
+  const names = (params.get('view') || 'car').split(',');
+  names.forEach((n, i) => { const o = VIEW_MODELS[n] ? VIEW_MODELS[n](params) : null; if (o) { o.position.x += (i - (names.length - 1) / 2) * +(params.get('gap') || 3); scene.add(o); } });
+  const post = new Post(renderer, scene, camera);
+  const w = innerWidth, h = innerHeight;
+  renderer.setPixelRatio(1); renderer.setSize(w, h, false); post.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+  const va = +(params.get('va') || 35) * Math.PI / 180, ve = +(params.get('ve') || 12) * Math.PI / 180, vd = +(params.get('vd') || 7.5), vy = +(params.get('vy') || 0.6);
+  camera.position.set(Math.sin(va) * Math.cos(ve) * vd, vy + Math.sin(ve) * vd, Math.cos(va) * Math.cos(ve) * vd);
+  camera.lookAt(0, vy, 0);
+  document.getElementById('loading')?.classList.add('gone'); document.getElementById('title')?.classList.add('gone');
+  window.__sim = { THREE, scene, Aircraft, Skydiver };
+  let frames = 0; const focus = new THREE.Vector3(0, 0, 0);
+  const tick = (t) => {
+    U.uTime.value = t / 1000; scene.traverse((o) => o.userData.tick && o.userData.tick(t / 1000));
+    atm.updateEnv(); atm.update(camera, focus);
+    post.u.uExposure.value = atm.exposure; post.u.uTime.value = t / 1000; post.u.uFade.value = 1;
+    post.render(0.016); window.__frames = ++frames; requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}

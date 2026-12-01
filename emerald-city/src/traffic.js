@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { rng, lerp, clamp } from './util.js';
 import { aveX, stZ, N_AVE, N_ST, ST_Z0, inPark, PARK } from './world.js';
-import { buildCar, paintMaterial, restMaterial, blobMaterial, blobGeometry } from './car.js';
+import { buildCar, skinMaterial, restMaterial, blobMaterial, blobGeometry } from './car.js';
 import { terrainPose } from './vehicle.js';
 import { setSignalPhase, makeGlows } from './props.js';
 
@@ -45,8 +45,9 @@ export class Traffic {
     this.sets = TYPES.map((t, ti) => {
       const car = buildCar(t, false);
       const n = this.cars.filter((c) => c.type === ti).length + this.parked.filter((c) => c.type === ti).length;
-      const paint = new THREE.InstancedMesh(car.paint, paintMaterial(0xffffff), Math.max(n, 1));
-      const rest = new THREE.InstancedMesh(car.rest, restMaterial({ uBrake: { value: 0 }, uHead: { value: 1 } }), Math.max(n, 1));
+      const own = { uBrake: { value: 0 }, uHead: { value: 1 } };
+      const paint = new THREE.InstancedMesh(car.body, skinMaterial(car.skinU, 0xffffff, own), Math.max(n, 1));
+      const rest = new THREE.InstancedMesh(car.rest, restMaterial(own, 0x0b0b0c), Math.max(n, 1));
       const blob = new THREE.InstancedMesh(blobGeometry(car.spec), blobMaterial(), Math.max(n, 1));
       for (const m of [paint, rest, blob]) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); }
       paint.castShadow = rest.castShadow = true; paint.receiveShadow = true; blob.renderOrder = 2;

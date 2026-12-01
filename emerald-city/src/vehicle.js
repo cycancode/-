@@ -2,7 +2,7 @@
 // suspension pose, lights, and the chase / hood / orbit camera rig.
 import * as THREE from 'three';
 import { H, BOUNDS, collidersNear, insideCollider } from './world.js';
-import { buildCar, paintMaterial, restMaterial, blobMaterial, blobGeometry, carU } from './car.js';
+import { assembleCar, blobMaterial, blobGeometry, carU } from './car.js';
 import { makeGlows } from './props.js';
 import { clamp, damp, lerp, smoothstep } from './util.js';
 
@@ -25,25 +25,12 @@ export function terrainPose(m, x, z, heading, halfLen = 1.35, halfWid = 0.8, yOv
 
 export class Player {
   constructor(scene) {
-    const car = buildCar('coupe', true);
+    const car = assembleCar('coupe', 0x7d0f12, carU);
     this.spec = car.spec;
-    this.root = new THREE.Group();          // world pose (matrix set manually)
+    this.root = car.group;                  // world pose (matrix set manually)
     this.root.matrixAutoUpdate = false;
-    this.body = new THREE.Group();          // sprung mass: pitch / roll / heave
-    this.paintMat = paintMaterial(0x7d0f12);
-    this.restMat = restMaterial(carU);
-    const paint = new THREE.Mesh(car.paint, this.paintMat), rest = new THREE.Mesh(car.rest, this.restMat);
-    paint.castShadow = rest.castShadow = true; paint.receiveShadow = true;
-    this.body.add(paint, rest);
-    this.root.add(this.body);
-    this.wheels = car.wheelPos.map(([x, z, side]) => {
-      const pivot = new THREE.Group(); pivot.position.set(x, this.spec.wheelR, z);
-      const w = new THREE.Mesh(car.wheelGeo, this.restMat); w.castShadow = true;
-      if (side < 0) w.rotation.y = Math.PI;
-      const spin = new THREE.Group(); spin.add(w); pivot.add(spin);
-      this.root.add(pivot);
-      return { pivot, spin, front: z > 0, side };
-    });
+    this.body = car.body;                   // sprung mass: pitch / roll / heave
+    this.wheels = car.wheels;
     const blob = new THREE.Mesh(blobGeometry(this.spec), blobMaterial()); blob.renderOrder = 2;
     this.root.add(blob);
     // headlights

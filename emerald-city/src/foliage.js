@@ -1,0 +1,217 @@
+// Trees built the way games build them: real trunks and limbs, crowns made of alpha-tested
+// cards carrying procedurally painted leaf clusters and fir fronds.
+import * as THREE from 'three';
+import { MB, rng, lerp, smoothstep } from './util.js';
+import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, PARK, NEEDLE } from './world.js';
+import { patch } from './atmosphere.js';
+
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); draw(g, w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true;
+  return t;
+}
+function leafTexture() {
+  return canvasTex(256, 256, (g, S) => {
+    const R = rng(11);
+    for (let pass = 0; pass < 3; pass++) for (let i = 0; i < 95; i++) {
+      const a = R() * 6.283, r = Math.pow(R(), 0.62) * S * 0.455, x = S / 2 + Math.cos(a) * r, y = S / 2 + Math.sin(a) * r * 0.94;
+      const size = 9 + R() * 8, lum = [8, 14, 21][pass] + R() * 7;
+      g.save(); g.translate(x, y); g.rotate(R() * 6.283);
+      g.fillStyle = `hsl(${84 + R() * 30},${30 + R() * 16}%,${lum}%)`;
+      g.beginPath(); g.moveTo(-size, 0); g.quadraticCurveTo(0, -size * 0.62, size, 0); g.quadraticCurveTo(0, size * 0.62, -size, 0); g.fill();
+      g.strokeStyle = `hsla(95,35%,${lum + 9}%,0.5)`; g.lineWidth = 0.9; g.beginPath(); g.moveTo(-size * 0.9, 0); g.lineTo(size * 0.9, 0); g.stroke();
+      g.restore();
+    }
+  });
+}
+function firTexture() {
+  // left half: whole-tree silhouette; right half: a single frond, stem running bottom to top
+  return canvasTex(256, 256, (g) => {
+    const R = rng(23);
+    const needle = (x, y, ang, len, lum) => { g.strokeStyle = `hsl(${138 + R() * 26},${30 + R() * 16}%,${lum}%)`; g.lineWidth = 1.5 + R() * 1.3; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len); g.stroke(); };
+    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < 2300; i++) {
+      const t = Math.pow(R(), 0.8), y = 6 + t * 246, layer = (t * 15) % 1;
+      const w = (4 + t * 58) * (0.55 + 0.45 * layer), side = R() < 0.5 ? -1 : 1, u = Math.pow(R(), 0.7);
+      const x = 64 + side * u * w, droop = 0.25 + u * 0.5;
+      needle(x, y + u * 7, side > 0 ? droop : Math.PI - droop, 5 + R() * 6, (pass ? 13 : 7) + R() * 7 - u * 3);
+    }
+    g.fillStyle = '#1c130c'; g.fillRect(62, 226, 4, 30);
+    // frond
+    g.strokeStyle = '#2a2114'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(192, 256); g.lineTo(192, 14); g.stroke();
+    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < 46; i++) {
+      const t = i / 46, y = 250 - t * 236, len = (1 - t * 0.82) * 54;
+      for (const side of [-1, 1]) {
+        const a0 = -Math.PI / 2 + side * (0.95 - t * 0.25), n = 9;
+        for (let k = 0; k < n; k++) { const s = (k + R()) / n, px = 192 + Math.cos(a0) * len * s, py = y + Math.sin(a0) * len * s;
+          for (const q of [-1, 1]) needle(px, py, a0 + q * (0.85 + R() * 0.3), 5 + R() * 5 * (1 - s * 0.5), (pass ? 15 : 8) + R() * 7); }
+      }
+    }
+  });
+}
+
+function cardInto(mb, c, right, up, uv, nrm) {
+  const p = (sx, sy) => [c[0] + right[0] * sx + up[0] * sy, c[1] + right[1] * sx + up[1] * sy, c[2] + right[2] * sx + up[2] * sy];
+  const P = [p(-1, -1), p(1, -1), p(1, 1), p(-1, 1)], U = [[uv[0], uv[1]], [uv[2], uv[1]], [uv[2], uv[3]], [uv[0], uv[3]]];
+  const ids = P.map((q, i) => { const n = nrm(q); return mb.v(q[0], q[1], q[2], n[0], n[1], n[2], U[i][0], U[i][1]); });
+  mb.i.push(ids[0], ids[1], ids[2], ids[0], ids[2], ids[3]);
+}
+const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+export function treeGeometries() {
+  const R = rng(77);
+  // ---------- broadleaf ----------
+  const bark = new MB({ color: 3 }); bark.set('color', 0.085, 0.066, 0.052);
+  const limb = (a, b, r0, r1) => bark.tube(a, b, r0, 7, r1);
+  limb([0, -0.3, 0], [0.06, 1.6, 0.02], 0.27, 0.2); limb([0.06, 1.6, 0.02], [0.14, 3.5, -0.04], 0.2, 0.15);
+  const forks = [];
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * 6.283 + R() * 0.6, len = 2.0 + R() * 1.2, lift = 0.75 + R() * 0.5;
+    const b0 = [0.14, 3.0 + R() * 0.7, -0.04], b1 = [b0[0] + Math.cos(a) * len * 0.55, b0[1] + lift * len * 0.6, b0[2] + Math.sin(a) * len * 0.55], b2 = [b0[0] + Math.cos(a) * len, b0[1] + lift * len * 1.05, b0[2] + Math.sin(a) * len];
+    limb(b0, b1, 0.11, 0.075); limb(b1, b2, 0.075, 0.03); forks.push(b1, b2);
+    const a2 = a + (R() - 0.5) * 1.6, b3 = [b1[0] + Math.cos(a2) * 1.2, b1[1] + 0.9, b1[2] + Math.sin(a2) * 1.2]; limb(b1, b3, 0.05, 0.02); forks.push(b3);
+  }
+  limb([0.14, 3.5, -0.04], [0.2, 6.4, 0.05], 0.13, 0.04); forks.push([0.2, 6.4, 0.05]);
+  const leaf = new MB({ color: 3 });
+  const cc = [0.15, 6.3, 0], rad = [3.1, 2.7, 3.1];
+  const sphN = (q) => norm([(q[0] - cc[0]) / rad[0], (q[1] - cc[1] + 1.2) / rad[1], (q[2] - cc[2]) / rad[2]]);
+  const putLeaf = (c, size) => {
+    const d = norm([c[0] - cc[0] + (R() - 0.5) * 2.2, c[1] - cc[1] + (R() - 0.2) * 2.2, c[2] - cc[2] + (R() - 0.5) * 2.2]);
+    let rt = norm(cross(d, [R() - 0.5, 1, R() - 0.5])), up = cross(rt, d);
+    const rel = Math.hypot((c[0] - cc[0]) / rad[0], (c[1] - cc[1]) / rad[1], (c[2] - cc[2]) / rad[2]);
+    const sh = (0.42 + 0.58 * smoothstep(0.25, 1.0, rel)) * (0.62 + 0.38 * smoothstep(4.0, 8.4, c[1])) * (0.88 + R() * 0.24);
+    leaf.set('color', sh, sh, sh);
+    cardInto(leaf, c, rt.map((v) => v * size), up.map((v) => v * size), [0, 0, 1, 1], sphN);
+  };
+  for (let i = 0; i < 70; i++) {
+    const th = R() * 6.283, ph = Math.acos(lerp(-0.55, 1, R()));
+    const lobe = 0.80 + 0.22 * Math.sin(th * 3.0 + 1.0) * Math.sin(ph * 2.0) + 0.16 * Math.sin(th * 5.0 + ph * 3.0);
+    const r = lerp(0.5, 1.0, Math.pow(R(), 0.45)) * lobe;
+    putLeaf([cc[0] + Math.sin(ph) * Math.cos(th) * rad[0] * r, cc[1] + Math.cos(ph) * rad[1] * r, cc[2] + Math.sin(ph) * Math.sin(th) * rad[2] * r], 1.15 + R() * 0.6);
+  }
+  for (const f of forks) putLeaf([f[0], f[1] + 0.3, f[2]], 1.2 + R() * 0.4);
+  // ---------- fir ----------
+  const fbark = new MB({ color: 3 }); fbark.set('color', 0.075, 0.055, 0.045);
+  fbark.tube([0, -0.4, 0], [0, 9, 0], 0.36, 7, 0.22); fbark.tube([0, 9, 0], [0, 21.5, 0], 0.22, 6, 0.03);
+  const fir = new MB({ color: 3 });
+  const TOP = 22.2;
+  const firN = (q) => norm([q[0] * 1.0, 1.4 + (q[1] - 12) * 0.03, q[2] * 1.0]);
+  for (let k = 0; k < 3; k++) {                                   // whole-tree silhouette cards
+    const a = k / 3 * Math.PI + 0.3, rt = [Math.cos(a) * 4.9, 0, Math.sin(a) * 4.9];
+    fir.set('color', 0.8, 0.8, 0.8);
+    cardInto(fir, [0, 2.6 + (TOP - 2.6) / 2, 0], rt, [0, (TOP - 2.6) / 2, 0], [0, 0, 0.5, 1], firN);
+  }
+  const tiers = 17;
+  for (let t = 0; t < tiers; t++) {
+    const f = t / (tiers - 1), y = lerp(3.6, 20.6, f), len = lerp(5.0, 0.8, Math.pow(f, 0.85)), n = f > 0.8 ? 4 : 6;
+    for (let b = 0; b < n; b++) {
+      const a = b / n * 6.283 + t * 1.3 + (R() - 0.5) * 0.4, droop = lerp(0.42, 0.12, f) + R() * 0.12, L = len * (0.8 + R() * 0.35);
+      const dir = norm([Math.cos(a), -droop, Math.sin(a)]);
+      const tilt = (b % 2 ? 1 : -1) * (0.45 + R() * 0.35);
+      let side = norm(cross(dir, [0, 1, 0])); const upv = cross(side, dir);
+      side = [side[0] * Math.cos(tilt) + upv[0] * Math.sin(tilt), side[1] * Math.cos(tilt) + upv[1] * Math.sin(tilt), side[2] * Math.cos(tilt) + upv[2] * Math.sin(tilt)];
+      const c = [dir[0] * L * 0.5, y + dir[1] * L * 0.5, dir[2] * L * 0.5], sh = (0.55 + 0.45 * f) * (0.85 + R() * 0.3);
+      fir.set('color', sh, sh, sh);
+      cardInto(fir, c, side.map((v) => v * L * 0.42), dir.map((v) => v * L * 0.5), [0.5, 0, 1, 1], firN);
+    }
+  }
+  return { bark: bark.build(), leaf: leaf.build(), fbark: fbark.build(), fir: fir.build() };
+}
+
+const WIND = /* glsl */ `
+  #ifdef USE_INSTANCING
+    float ph = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;
+  #else
+    float ph = 0.0;
+  #endif
+  float sway = smoothstep(1.5, 9.0, transformed.y);
+  transformed.x += (sin(uTime * 1.25 + ph) * 0.11 + sin(uTime * 3.3 + ph * 1.7 + transformed.y * 0.8) * 0.035) * sway;
+  transformed.z += cos(uTime * 1.05 + ph * 1.3) * 0.09 * sway;`;
+
+export function treeMaterials() {
+  const mk = (map, tone) => {
+    const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.36, side: THREE.DoubleSide, vertexColors: true, roughness: 0.82, metalness: 0 });
+    m.alphaToCoverage = true;
+    return patch(m, {
+      vertBegin: WIND + `\n transformed += normal * sin(uTime * 2.3 + position.x * 3.0 + position.y * 2.0 + ph) * 0.05;`,
+      frag: /* glsl */ `
+        normal = normalize(vNormal);                       // crown-shaped normals on both faces: soft, volumetric shading
+        vec3 vd = normalize(vWPos - cameraPosition);
+        float back = pow(max(dot(vd, uLightDir), 0.0), 2.5);
+        totalEmissiveRadiance += diffuseColor.rgb * uLightCol * back * ${tone.toFixed(2)};
+        diffuseColor.rgb *= 0.86 + 0.28 * vnoise(vWPos.xz * 0.6 + vWPos.y * 0.4);
+        gAmbOcc = 0.8; gEnvOcc = 0.25;`,
+      key: 'leafcards' + tone,
+    });
+  };
+  const bark = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), {
+    vertBegin: WIND,
+    frag: `float bk = vnoise(vec2(atan(vWNrm.z, vWNrm.x) * 5.0, vWPos.y * 1.6)); diffuseColor.rgb *= 0.6 + 0.8 * bk; normal = normalize(normal + vec3(bk - 0.5, 0.0, vnoise(vWPos.yx * 7.0) - 0.5) * 0.5); gAmbOcc = 0.7;`,
+    key: 'bark',
+  });
+  return { leaf: mk(leafTexture(), 0.55), fir: mk(firTexture(), 0.30), bark };
+}
+
+export function createTrees(yards) {
+  const R = rng(9);
+  const G = treeGeometries(), M = treeMaterials();
+  const dec = { m: [], c: [] }, con = { m: [], c: [] };
+  const put = (set, x, z, s, tint) => {
+    const sy = s * (0.85 + R() * 0.35), sx = s * (0.85 + R() * 0.3);
+    set.m.push(new THREE.Matrix4().makeRotationY(R() * 6.283).scale(new THREE.Vector3(sx, sy, sx)).setPosition(x, H(x, z) - 0.1, z));
+    const v = 0.82 + R() * 0.36; set.c.push(new THREE.Color(v * tint[0], v * tint[1], v * tint[2]));
+  };
+  const GR = [1, 1, 1], AUT = [1.9, 1.25, 0.55], AUT2 = [2.2, 0.75, 0.45], YEL = [1.7, 1.6, 0.6];
+  const leaf = () => { const r = R(); return r < 0.09 ? AUT : r < 0.14 ? AUT2 : r < 0.2 ? YEL : GR; };
+  for (let k = 0; k < N_AVE; k++) for (const s of [-1, 1]) for (let m = -24; m <= 42; m++) {
+    const x = aveX(k) + s * 9.9, z = 40 * m;
+    const dz = Math.abs(((z - stZ(0)) % 120 + 120) % 120); if (dz < 16 || dz > 104) continue;
+    if (!inGrid(x, z) || inPark(x, z) || z < -955 || z > 1675 || R() < 0.22) continue;
+    put(dec, x, z, lerp(0.72, 1.12, R()), leaf());
+  }
+  for (let j = 0; j < N_ST; j++) for (const s of [-1, 1]) for (let m = 0; m < 16; m++) {
+    const x = 50 * m + 25, z = stZ(j) + s * 9.9;
+    if (!inGrid(x, z) || inPark(x, z) || R() < 0.4) continue;
+    put(dec, x, z, lerp(0.68, 1.02, R()), leaf());
+  }
+  for (let i = 0; i < 460; i++) {
+    const x = lerp(PARK.x0 + 16, PARK.x1 - 16, R()), z = lerp(PARK.z0 + 16, PARK.z1 - 16, R());
+    const nx = x - NEEDLE.x, nz = z - NEEDLE.z, r = Math.hypot(nx, nz);
+    if (r < 52 || Math.abs(r - 96) < 6 || Math.abs(nx) < 7 || Math.abs(nz) < 7 || (Math.abs(Math.abs(nx) - Math.abs(nz)) < 7 && r < 150) || Math.hypot(x - 285, z - 30) < 26) continue;
+    if (R() < 0.32) put(con, x, z, lerp(0.6, 1.05, R()), GR); else put(dec, x, z, lerp(0.95, 1.6, R()), leaf());
+  }
+  for (const y of yards) for (let t = 0; t < 2; t++) {
+    const x = lerp(y.x0 + 1.5, y.x1 - 1.5, R()), z = lerp(y.z0 + 1.5, y.z1 - 1.5, R());
+    if (insideCollider(x, z, 2.4)) continue;
+    if (z > -640 && x < 320 && R() < 0.6) continue;     // keep the viewpoint's sightline clear
+    if (R() < 0.36) put(con, x, z, lerp(0.5, 0.95, R()), GR); else put(dec, x, z, lerp(0.8, 1.3, R()), leaf());
+  }
+  for (let i = 0; i < 16; i++) { const x = lerp(112, 188, R()), z = lerp(-712, -700, R()); put(R() < 0.5 ? con : dec, x, z, lerp(0.8, 1.2, R()), GR); }
+  for (let i = 0; i < 5200; i++) {
+    let x, z; const side = R();
+    if (side < 0.5) { x = lerp(835, 1750, Math.pow(R(), 1.5)); z = lerp(-1700, 2400, R()); }
+    else if (side < 0.78) { x = lerp(-20, 1500, R()); z = lerp(-1010, -1900, Math.pow(R(), 1.4)); }
+    else { x = lerp(-20, 1500, R()); z = lerp(1730, 2700, Math.pow(R(), 1.4)); }
+    if (H(x, z) < 2) continue;
+    if (R() < 0.78) put(con, x, z, lerp(0.75, 1.5, R()), GR); else put(dec, x, z, lerp(1.0, 1.8, R()), leaf());
+  }
+  const inst = (geo, mat, set, tint) => {
+    const m = new THREE.InstancedMesh(geo, mat, set.m.length);
+    set.m.forEach((mm, i) => { m.setMatrixAt(i, mm); if (tint) m.setColorAt(i, set.c[i]); });
+    m.instanceMatrix.needsUpdate = true; if (tint) m.instanceColor.needsUpdate = true;
+    m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
+    return m;
+  };
+  const group = new THREE.Group();
+  group.add(inst(G.bark, M.bark, dec, false), inst(G.leaf, M.leaf, dec, true), inst(G.fbark, M.bark, con, false), inst(G.fir, M.fir, con, true));
+  return group;
+}
+
+/** Stand-alone trees for the model viewer. */
+export function viewerTree(kind) {
+  const G = treeGeometries(), M = treeMaterials(), g = new THREE.Group();
+  const a = new THREE.Mesh(kind === 'fir' ? G.fbark : G.bark, M.bark), b = new THREE.Mesh(kind === 'fir' ? G.fir : G.leaf, kind === 'fir' ? M.fir : M.leaf);
+  a.castShadow = b.castShadow = true; g.add(a, b);
+  return g;
+}

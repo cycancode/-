@@ -11,20 +11,26 @@ geometry, materials, sky, lighting and sound are all generated in code at start-
 - **No build needed:** open `dist/emerald-city.html` in Chrome, Edge, Safari or Firefox (WebGL2).
 - **From source:** `npm install`, then `npm run dev` and open http://localhost:5173/
 
+Three ways to move through the city, switchable at any time:
+
+| Mode | Start | Controls |
+| --- | --- | --- |
+| **Drive** | `Enter` on the title screen | `W A S D` or arrows, `Space` handbrake, `R` back on the road, `1`–`5` fast travel |
+| **Fly** (floatplane) | `G` | `W`/`S` throttle, `↑`/`↓` pitch (hold `↓` to lift off at about 70 kt), `←`/`→` bank, `A`/`D` rudder, `1`–`5` start points (water take-off, downtown, Kerry Park, Rainier approach, Rainier summit) |
+| **Skydive** | `J` (from the aircraft, or from the menu) | Freefall: `W` track, `S` slow, `A`/`D` turn, `Space` opens the canopy. Under canopy: `A`/`D` steer, `S` brake and flare, `W` dive. `1`–`5` jump points. `Enter` after landing returns to the car |
+
 | Key | Action |
 | --- | --- |
-| `W A S D` / arrows | Drive |
-| `Space` | Handbrake (drift) |
-| `C` | Chase / hood / wide camera (drag the mouse to orbit) |
-| `T` | Next time of day: golden hour, dusk, night, midday, morning |
-| `N` | Toggle rain |
+| `C` | Cycle cameras (drag the mouse to orbit) |
+| `T` / `N` | Next time of day / toggle rain |
 | `P` | Photo mode: free camera (`WASD`, `Q`/`E`, drag to look, wheel to zoom, `Shift` to go fast) |
-| `1`–`5` | Fast travel: Kerry Park, Seattle Center, Downtown, Waterfront, Pioneer Square |
-| `R` | Put the car back on the nearest avenue |
 | `H` / `M` / `F` | Hide HUD / mute / fullscreen |
 | `Esc` | Back to the title screen |
 
-Touch devices get on-screen steering, gas and brake.
+You can put the floatplane back down on Elliott Bay, fly it to Mount Rainier, or leave it and land a parachute on a rooftop,
+on the Space Needle, on the bullseye at Seattle Center, or on the summit. Touch devices get on-screen controls.
+
+Append `?view=car` (or `plane`, `diver`, `chute`, `tree`, `fir`, `sedan`, `suv`) to the URL for a model viewer.
 
 ## How the picture is made
 
@@ -39,7 +45,11 @@ The budget goes to light, atmosphere and materials rather than to feature count.
 | Space Needle | Built from its real proportions (184 m): three pairs of hourglass legs, hex core, SkyLine level, saucer with sunburst fins, halo, spire, moving elevators, floodlighting. |
 | Mount Rainier | A displaced mesh with glaciers, cleavers and a snow line, plus the Olympics and Cascades as layered ranges. |
 | Water | Wave-gradient normals, Fresnel sky reflection, sun glitter path, night shore reflections. |
-| Cars | Lofted parametric bodies (coupe, sedan, SUV) split into paint, glazing, light bars and trim; clear-coat paint. |
+| Cars | Dense lofted bodies (coupe, sedan, SUV). Glazing, lamps, grilles, shut lines, handles and trim are drawn by the skin shader in the body's own coordinates, so edges stay crisp; clear-coat metallic paint; modelled wheels, discs and calipers. |
+| Floatplane | Lofted fuselage, aerofoil wing and tail, radial engine, three-blade propeller, twin floats and struts, livery and panel lines in the shader. Flight model with lift, induced drag, stall, trim, ground effect and float hydrodynamics. |
+| Skydiver | Articulated jumper posed by blending limb directions (box, track, arch, canopy, flare, standing), a nine-cell ram-air canopy with suspension lines that deforms with the brakes, and freefall / canopy / landing physics. |
+| Trees | Real trunks and limbs with crowns of alpha-tested cards carrying painted leaf clusters and fir fronds. |
+| Street level | Hydrants, bins, benches, bus shelters, planters, pay stations, bollards, park lamps, utility poles with sagging wires, street-name blades with the real street names, entrances, awnings, cornices, balconies, fire escapes, rooftop plant and helipads. |
 | Lens | 4x MSAA HDR target, bloom, screen-space light shafts, ACES tone mapping, colour grade, vignette, chromatic aberration, grain, rain beads. |
 
 ## Layout
@@ -59,7 +69,12 @@ src/
   mountains.js    Rainier and the distant ranges
   water.js        Elliott Bay
   props.js        lamps, signals, trees, monorail, piers, great wheel, cranes, ferry, rain, light sprites
-  car.js          parametric car bodies and materials
+  car.js          parametric car bodies, skin shader and materials
+  aircraft.js     the floatplane: model, flight model, flight camera
+  skydiver.js     jumper, canopy, skydive simulation, dive camera
+  foliage.js      card-based trees
+  furniture.js    street furniture, signs, wires
+  viewer.js       model viewer (?view=...)
   vehicle.js      player handling, collisions, camera rig
   traffic.js      traffic with signals and car following, parked cars
   post.js         post-processing chain
@@ -72,6 +87,6 @@ src/
 
 ## Limits
 
-This is a vertical slice, not a full game: no pedestrians, missions or on-foot play, traffic keeps to straight lanes,
+This is a vertical slice, not a full game: no pedestrians, missions or walking around, traffic keeps to straight lanes,
 and the city is an impression of Seattle rather than a survey of it. Detail steps down automatically if the frame
 rate drops; pick a level by hand on the title screen to stop that.

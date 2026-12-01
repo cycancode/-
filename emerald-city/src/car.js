@@ -1,54 +1,69 @@
-// Parametric lofted car bodies (coupe / sedan / SUV). One smooth skin is split into
-// paint, glazing, light bars and trim, so reflections flow across the whole shape.
+// Parametric car bodies. One smooth, dense skin per car; glazing, lamps, grilles, shut lines,
+// handles and trim are drawn by the skin shader, so every edge stays crisp at any distance.
 import * as THREE from 'three';
 import { MB, curve, smoothstep, lerp } from './util.js';
 import { patch } from './atmosphere.js';
 
 const SPECS = {
   coupe: {
-    L: 4.56, W: 1.94, wheelR: 0.345, axF: 1.38, axR: -1.30, clr: 0.17,
-    belt: [[-1, 0.78], [-0.93, 0.875], [-0.62, 0.895], [-0.2, 0.86], [0.3, 0.83], [0.62, 0.755], [0.9, 0.66], [1, 0.50]],
-    roof: [[-0.74, 0.90], [-0.5, 1.085], [-0.25, 1.235], [-0.02, 1.27], [0.12, 1.21], [0.25, 1.04], [0.39, 0.845]],
-    roofW: 0.60, ws: [0.04, 0.37], rw: [-0.70, -0.27],
+    L: 4.58, W: 1.95, wheelR: 0.35, axF: 1.39, axR: -1.31, clr: 0.155,
+    belt: [[-1, 0.80], [-0.94, 0.885], [-0.66, 0.905], [-0.2, 0.865], [0.3, 0.835], [0.60, 0.77], [0.86, 0.685], [0.96, 0.60], [1, 0.50]],
+    roof: [[-0.76, 0.905], [-0.52, 1.085], [-0.27, 1.235], [-0.03, 1.275], [0.10, 1.225], [0.24, 1.065], [0.40, 0.84]],
+    roofW: 0.585, ws: [0.045, 0.385], rw: [-0.73, -0.285], side: [-0.62, 0.375], bp: -0.115, door: [-0.13, 0.36], cowl: 0.405, deck: -0.75, fuel: -0.33,
   },
   sedan: {
-    L: 4.82, W: 1.86, wheelR: 0.33, axF: 1.45, axR: -1.42, clr: 0.20,
-    belt: [[-1, 0.74], [-0.94, 0.93], [-0.6, 0.965], [0.4, 0.92], [0.7, 0.86], [0.93, 0.74], [1, 0.54]],
-    roof: [[-0.64, 0.975], [-0.5, 1.26], [-0.3, 1.42], [0.0, 1.45], [0.14, 1.37], [0.29, 1.13], [0.42, 0.93]],
-    roofW: 0.62, ws: [0.07, 0.40], rw: [-0.62, -0.36],
+    L: 4.84, W: 1.87, wheelR: 0.335, axF: 1.46, axR: -1.42, clr: 0.19,
+    belt: [[-1, 0.78], [-0.95, 0.94], [-0.6, 0.97], [0.4, 0.925], [0.7, 0.865], [0.9, 0.77], [0.97, 0.66], [1, 0.55]],
+    roof: [[-0.66, 0.975], [-0.52, 1.25], [-0.32, 1.415], [0.0, 1.45], [0.13, 1.385], [0.29, 1.14], [0.43, 0.93]],
+    roofW: 0.61, ws: [0.06, 0.415], rw: [-0.645, -0.375], side: [-0.57, 0.40], bp: -0.02, door: [-0.36, 0.38], cowl: 0.43, deck: -0.67, fuel: -0.5,
   },
   suv: {
-    L: 4.72, W: 1.95, wheelR: 0.38, axF: 1.42, axR: -1.38, clr: 0.27,
-    belt: [[-1, 0.90], [-0.96, 1.07], [0.44, 1.06], [0.7, 1.0], [0.93, 0.86], [1, 0.60]],
-    roof: [[-0.975, 1.09], [-0.92, 1.52], [-0.6, 1.70], [0.0, 1.72], [0.17, 1.63], [0.33, 1.31], [0.45, 1.08]],
-    roofW: 0.70, ws: [0.10, 0.43], rw: [-0.97, -0.90],
+    L: 4.74, W: 1.96, wheelR: 0.385, axF: 1.43, axR: -1.39, clr: 0.26,
+    belt: [[-1, 0.92], [-0.965, 1.07], [0.44, 1.06], [0.7, 1.0], [0.9, 0.90], [0.97, 0.76], [1, 0.62]],
+    roof: [[-0.98, 1.09], [-0.93, 1.50], [-0.62, 1.70], [0.0, 1.72], [0.16, 1.64], [0.33, 1.32], [0.46, 1.08]],
+    roofW: 0.69, ws: [0.09, 0.445], rw: [-0.975, -0.915], side: [-0.86, 0.43], bp: -0.03, door: [-0.38, 0.40], cowl: 0.46, deck: -0.99, fuel: -0.55,
   },
 };
 
 function wheelInto(mb, R, x, z, side, detail, tag) {
-  const seg = detail ? 22 : 10, k = R / 0.345, w = 0.135;
+  const seg = detail ? 40 : 12, k = R / 0.35, w = 0.14;
   const m = new THREE.Matrix4().makeRotationZ(-side * Math.PI / 2).setPosition(x, R, z);
+  const sub = (mm) => mb.matrix(m.clone().multiply(mm));
   mb.matrix(m);
-  mb.set('color', 0.018, 0.018, 0.02); tag(0);
-  mb.lathe([[0.215 * k, -w], [0.305 * k, -w * 1.02], [0.336 * k, -w * 0.78], [0.345 * k, -w * 0.35], [0.345 * k, w * 0.35], [0.336 * k, w * 0.78], [0.305 * k, w * 1.02], [0.215 * k, w]], seg);
-  mb.set('color', 0.05, 0.05, 0.055);
-  mb.lathe([[0.215 * k, w], [0.215 * k, -w]], seg);                 // inner barrel
-  mb.lathe([[0.0, w * 0.2], [0.215 * k, w * 0.55]], seg);           // dished face
-  mb.set('color', 0.55, 0.56, 0.58); tag(4);
-  mb.lathe([[0.2 * k, w * 0.9], [0.228 * k, w * 0.98], [0.228 * k, w * 0.6]], seg);  // rim lip
+  mb.set('color', 0.016, 0.016, 0.018); tag(5);
+  // tyre: rounded shoulders, slightly bulged sidewalls
+  mb.lathe([[0.232 * k, -w * 0.92], [0.262 * k, -w * 1.03], [0.305 * k, -w * 1.06], [0.333 * k, -w * 0.94], [0.347 * k, -w * 0.62], [0.350 * k, -w * 0.25],
+    [0.350 * k, w * 0.25], [0.347 * k, w * 0.62], [0.333 * k, w * 0.94], [0.305 * k, w * 1.06], [0.262 * k, w * 1.03], [0.232 * k, w * 0.92]], seg);
+  tag(0); mb.set('color', 0.03, 0.03, 0.033);
+  mb.lathe([[0.232 * k, w * 0.9], [0.232 * k, -w * 0.9]], seg);                       // barrel
+  mb.lathe([[0.232 * k, -w * 0.9], [0.0, -w * 0.9]], seg);                            // back plate
+  // rim
+  mb.set('color', 0.62, 0.63, 0.66); tag(4);
+  mb.lathe([[0.205 * k, w * 0.55], [0.222 * k, w * 0.86], [0.236 * k, w * 0.95], [0.236 * k, w * 0.80]], seg);
   if (detail) {
-    for (let i = 0; i < 5; i++) {
-      const a = i / 5 * Math.PI * 2;
-      const sm = new THREE.Matrix4().makeRotationY(a).setPosition(0, w * 0.72, 0);
-      mb.matrix(m.clone().multiply(sm));
-      mb.box(0.11 * k, 0, 0, 0.2 * k, 0.03, 0.05 * k);
-      mb.box(0.11 * k, 0, 0.035 * k, 0.2 * k, 0.03, 0.02 * k);
+    // five split spokes
+    for (let i = 0; i < 5; i++) for (const off of [-0.16, 0.16]) {
+      const a = i / 5 * Math.PI * 2 + off;
+      sub(new THREE.Matrix4().makeRotationY(a).multiply(new THREE.Matrix4().makeRotationZ(0.16)).setPosition(Math.cos(a) * 0.128 * k, w * 0.66, -Math.sin(a) * 0.128 * k));
+      mb.box(0, 0, 0, 0.175 * k, 0.022, 0.026 * k);
     }
     mb.matrix(m);
+    mb.lathe([[0.0, w * 0.80], [0.035 * k, w * 0.80], [0.058 * k, w * 0.72], [0.062 * k, w * 0.5]], 18);   // hub
+    mb.set('color', 0.25, 0.25, 0.26);
+    for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2 + 0.3; mb.tube([Math.cos(a) * 0.043 * k, w * 0.68, Math.sin(a) * 0.043 * k], [Math.cos(a) * 0.043 * k, w * 0.76, Math.sin(a) * 0.043 * k], 0.008, 6); }
+    // brake disc + caliper
+    mb.set('color', 0.36, 0.36, 0.38); tag(4);
+    mb.lathe([[0.07 * k, w * 0.22], [0.195 * k, w * 0.22], [0.195 * k, w * 0.10], [0.07 * k, w * 0.10]], 36);
+    mb.set('color', 0.62, 0.05, 0.03); tag(0);
+    sub(new THREE.Matrix4().makeRotationY(-0.9).setPosition(Math.cos(0.9) * 0.155 * k, w * 0.2, Math.sin(0.9) * 0.155 * k));
+    mb.box(0, 0, 0, 0.075 * k, 0.11, 0.14 * k);
+    mb.matrix(m);
+  } else {
+    mb.lathe([[0.0, w * 0.62], [0.205 * k, w * 0.55]], seg);
+    mb.set('color', 0.2, 0.2, 0.21);
+    for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; sub(new THREE.Matrix4().makeRotationY(a).setPosition(Math.cos(a) * 0.11 * k, w * 0.64, -Math.sin(a) * 0.11 * k)); mb.box(0, 0, 0, 0.19 * k, 0.02, 0.05 * k); }
+    mb.matrix(m);
   }
-  mb.lathe([[0.0, w * 0.86], [0.055 * k, w * 0.84], [0.06 * k, w * 0.6]], 10);
-  mb.set('color', 0.22, 0.22, 0.23);
-  mb.lathe([[0.19 * k, w * 0.2], [0.05 * k, w * 0.25]], seg);       // brake disc
   mb.matrix(null); tag(0);
 }
 
@@ -56,34 +71,48 @@ export function buildCar(type = 'coupe', detail = true) {
   const S = SPECS[type], half = S.L / 2, Wh = S.W / 2;
   const belt = curve(S.belt), roofC = curve(S.roof);
   const r0 = S.roof[0][0], r1 = S.roof[S.roof.length - 1][0];
-  const NS = detail ? 60 : 30, RING = 16;
-  const pos = [], zs = [];
-  const Ra = S.wheelR + 0.085;
+  const NS = detail ? 110 : 44, SUB = detail ? 5 : 2, HALF = 8 * SUB, RING = HALF * 2;
+  const Ra = S.wheelR + 0.075;
+  const pos = [], skin = [];
+  const cr = (p0, p1, p2, p3, t) => {
+    const t2 = t * t, t3 = t2 * t;
+    return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+  };
   for (let s = 0; s <= NS; s++) {
     const u = s / NS * 2 - 1;
-    const zn = Math.sign(u) * (1 - Math.pow(1 - Math.abs(u), 1.9));
-    zs.push(zn);
+    const zn = Math.sign(u) * (1 - Math.pow(1 - Math.abs(u), 1.75));
     const z = zn * half;
-    const w = Wh * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(zn), 8)), 0.25) * (1 - 0.035 * Math.pow(Math.abs(zn), 2));
-    let b = S.clr + 0.06 * smoothstep(0.86, 1, Math.abs(zn));
+    let w = Wh * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(zn), 7)), 0.27) * (1 - 0.04 * zn * zn);
+    w *= 1 + 0.012 * Math.exp(-(((z - S.axF) / 0.5) ** 2)) + 0.022 * Math.exp(-(((z - S.axR) / 0.55) ** 2)) - 0.02 * Math.exp(-((z / 0.6) ** 2));
+    let b = S.clr + 0.07 * smoothstep(0.84, 1, Math.abs(zn));
     for (const ax of [S.axF, S.axR]) { const dz = z - ax; if (Math.abs(dz) < Ra) b = Math.max(b, S.wheelR + Math.sqrt(Ra * Ra - dz * dz)); }
     const t = belt(zn);
-    b = Math.min(b, t - 0.05);
+    b = Math.min(b, t - 0.045);
     const yr = zn > r0 && zn < r1 ? Math.max(roofC(zn), t + 0.02) : t + 0.02;
     const g = smoothstep(0.0, 0.2, yr - t);
-    const wr = lerp(w * 0.88, Math.min(S.roofW, w), g);
+    const wr = lerp(w * 0.86, Math.min(S.roofW, w), g);
     const hp = [
-      [0, b], [w * 0.80, b], [w * 0.99, b + 0.11], [w, lerp(b, t, 0.55)], [w * 0.985, t - 0.07], [w * 0.935, t],
-      [lerp(w * 0.86, wr + 0.035, g), lerp(t + 0.012, yr - 0.045, g)], [wr * 0.84, lerp(t + 0.018, yr - 0.006, g)], [0, lerp(t + 0.022, yr + 0.012, g)],
+      [0, b], [w * 0.80, b], [w * 0.985, b + Math.min(0.10, (t - b) * 0.28)], [w, lerp(b, t, 0.56)], [w * 0.988, t - Math.min(0.085, (t - b) * 0.22)], [w * 0.928, t - 0.006],
+      [lerp(w * 0.80, wr + 0.03, g), lerp(t + 0.014, yr - 0.05, g)], [lerp(w * 0.5, wr * 0.82, g), lerp(t + 0.03, yr - 0.008, g)], [0, lerp(t + 0.04, yr + 0.012, g)],
     ];
+    const at = (k) => (k < 0 ? [-hp[-k][0], hp[-k][1]] : k > 8 ? [-hp[16 - k][0], hp[16 - k][1]] : hp[k]);
+    const half_ring = [];
+    for (let k = 0; k < 8; k++) for (let i = 0; i < SUB; i++) {
+      const tt = i / SUB, p0 = at(k - 1), p1 = at(k), p2 = at(k + 1), p3 = at(k + 2);
+      // keep the rocker corner and the beltline tight; let everything else flow
+      const tight = k === 1 || k === 4;
+      const x = tight ? lerp(lerp(p1[0], p2[0], tt), cr(p0[0], p1[0], p2[0], p3[0], tt), 0.45) : cr(p0[0], p1[0], p2[0], p3[0], tt);
+      const y = tight ? lerp(lerp(p1[1], p2[1], tt), cr(p0[1], p1[1], p2[1], p3[1], tt), 0.45) : cr(p0[1], p1[1], p2[1], p3[1], tt);
+      half_ring.push([Math.max(x, 0), y, k + tt]);
+    }
+    half_ring.push([0, hp[8][1], 8]);
     for (let k = 0; k < RING; k++) {
-      const h = k <= 8 ? hp[k] : hp[16 - k];
-      pos.push(k <= 8 ? h[0] : -h[0], h[1], z);
+      const h = k <= HALF ? half_ring[k] : half_ring[RING - k];
+      pos.push(k <= HALF ? h[0] : -h[0], h[1], z);
+      skin.push(zn, h[2], g);
     }
   }
-  // smooth normals over the whole skin
-  const nrm = new Float32Array(pos.length);
-  const quads = [];
+  const nrm = new Float32Array(pos.length), idx = [];
   const P = (i) => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]];
   for (let s = 0; s < NS; s++) for (let e = 0; e < RING; e++) {
     const a = s * RING + e, b = s * RING + (e + 1) % RING, c = (s + 1) * RING + (e + 1) % RING, d = (s + 1) * RING + e;
@@ -91,73 +120,228 @@ export function buildCar(type = 'coupe', detail = true) {
     const ux = pc[0] - pa[0], uy = pc[1] - pa[1], uz = pc[2] - pa[2], vx = pd[0] - pb[0], vy = pd[1] - pb[1], vz = pd[2] - pb[2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     for (const i of [a, b, c, d]) { nrm[i * 3] += nx; nrm[i * 3 + 1] += ny; nrm[i * 3 + 2] += nz; }
-    const zm = (zs[s] + zs[s + 1]) / 2;
-    const seg = e < 8 ? e : 15 - e;      // mirrored ring segment id 0..7
-    let kind = 'paint';
-    const gAt = (zz) => (zz > r0 && zz < r1 ? smoothstep(0, 0.2, Math.max(roofC(zz), belt(zz) + 0.02) - belt(zz)) : 0);
-    const gm = gAt(zm);
-    if (seg === 7 && gm > 0.3 && ((zm > S.ws[0] && zm < S.ws[1] - 0.012) || (zm > S.rw[0] + 0.012 && zm < S.rw[1]))) kind = 'glass';
-    else if (seg === 5 && gm > 0.7 && zm > S.rw[0] + 0.05 && zm < S.ws[1] - 0.07 && Math.abs(zm - (S.ws[0] - 0.13)) > 0.016) kind = 'glass';
-    else if (seg === 0 || seg === 1) kind = 'trim';
-    else if (seg === 4 && zm > 0.885 && zm < 0.978) kind = 'head';
-    else if (seg === 3 && zm > 0.975) kind = 'trim';                     // grille
-    else if (seg === 4 && zm < -0.955) kind = 'tail';
-    else if (seg === 3 && zm < -0.975) kind = 'trim';
-    quads.push({ a, b, c, d, kind });
+    idx.push(a, b, c, a, c, d);
   }
-  // orient consistently outward
-  let flip = false;
-  { const q = quads[Math.floor(NS / 2) * RING + 3]; const p = P(q.a); flip = nrm[q.a * 3] * p[0] < 0; }
+  const probe = Math.floor(NS / 2) * RING + Math.floor(HALF * 0.4);
+  const flip = nrm[probe * 3] * pos[probe * 3] < 0;
   for (let i = 0; i < nrm.length; i += 3) {
     const l = (Math.hypot(nrm[i], nrm[i + 1], nrm[i + 2]) || 1) * (flip ? -1 : 1);
     nrm[i] /= l; nrm[i + 1] /= l; nrm[i + 2] /= l;
   }
-  const paint = new MB(), rest = new MB({ color: 3, aEm: 1 });
+  if (flip) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
+  const body = new THREE.BufferGeometry();
+  body.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  body.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  body.setAttribute('aSkin', new THREE.Float32BufferAttribute(skin, 3));
+  body.setIndex(idx);
+  body.computeBoundingSphere();
+
+  // ---- everything that is not skin ----
+  const rest = new MB({ color: 3, aEm: 1 });
   const tag = (v) => rest.set('aEm', v);
-  for (let i = 0; i < pos.length / 3; i++) paint.v(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]);
-  const KC = { glass: [[0.035, 0.045, 0.055], 3], trim: [[0.025, 0.026, 0.028], 0], head: [[0.55, 0.56, 0.58], 1], tail: [[0.5, 0.02, 0.02], 2] };
-  for (const q of quads) {
-    if (q.kind === 'paint') { if (flip) paint.i.push(q.a, q.c, q.b, q.a, q.d, q.c); else paint.i.push(q.a, q.b, q.c, q.a, q.c, q.d); continue; }
-    const [c, em] = KC[q.kind]; rest.set('color', ...c); tag(em);
-    const ids = [q.a, q.b, q.c, q.d].map((i) => rest.v(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2], nrm[i * 3], nrm[i * 3 + 1], nrm[i * 3 + 2]));
-    if (flip) rest.i.push(ids[0], ids[2], ids[1], ids[0], ids[3], ids[2]); else rest.i.push(ids[0], ids[1], ids[2], ids[0], ids[2], ids[3]);
-  }
-  // mirrors
-  const mz = (S.ws[1] - 0.06) * half, my = belt(S.ws[1] - 0.06) + 0.10;
-  for (const sx of [-1, 1]) { paint.box(sx * (Wh + 0.07), my, mz, 0.2, 0.11, 0.13); paint.box(sx * (Wh - 0.03), my - 0.03, mz + 0.02, 0.12, 0.05, 0.06); }
-  // underbody, plate, exhausts
   tag(0); rest.set('color', 0.012, 0.012, 0.014);
-  rest.box(0, (S.clr + S.wheelR + Ra) / 2 + 0.02, 0, S.W * 0.62, S.wheelR + Ra - S.clr, S.L * 0.86);
-  rest.set('color', 0.75, 0.75, 0.72); rest.box(0, belt(-1) - 0.16, -half - 0.004, 0.46, 0.115, 0.02);
-  rest.set('color', 0.3, 0.3, 0.31); tag(4);
-  for (const sx of [-0.52, 0.52]) rest.tube([sx, S.clr + 0.07, -half + 0.12], [sx, S.clr + 0.07, -half - 0.03], 0.05, 8);
+  rest.box(0, S.clr + 0.17, 0, S.W * 0.60, 0.30, S.L * 0.80);          // underbody mass
+  // door mirrors: stalk + shaped housing + glass
+  const mzn = S.ws[1] - 0.075, mz = mzn * half, my = belt(mzn) + 0.105;
+  const sph = new THREE.SphereGeometry(1, 14, 10);
+  for (const sx of [-1, 1]) {
+    tag(6);
+    rest.geo(sph, new THREE.Matrix4().makeScale(0.105, 0.058, 0.07).setPosition(sx * (Wh + 0.05), my, mz));
+    tag(0); rest.set('color', 0.015, 0.015, 0.017);
+    rest.box(sx * (Wh - 0.02), my - 0.045, mz + 0.02, 0.13, 0.03, 0.07);
+    tag(3); rest.set('color', 0.3, 0.33, 0.36);
+    rest.box(sx * (Wh + 0.05), my, mz - 0.052, 0.16, 0.08, 0.012);
+    tag(0); rest.set('color', 0.012, 0.012, 0.014);
+  }
+  // licence plates
+  rest.set('color', 0.82, 0.83, 0.80); tag(7);
+  rest.box(0, S.clr + 0.335, -half - 0.006, 0.52, 0.13, 0.016);
+  rest.box(0, S.clr + 0.20, half + 0.004, 0.36, 0.11, 0.016);
+  // exhaust finishers
+  tag(4); rest.set('color', 0.5, 0.5, 0.52);
+  for (const sx of [-0.50, 0.50]) { rest.tube([sx, S.clr + 0.085, -half + 0.10], [sx, S.clr + 0.085, -half - 0.035], 0.055, 14); }
+  tag(0); rest.set('color', 0.01, 0.01, 0.01);
+  for (const sx of [-0.50, 0.50]) rest.tube([sx, S.clr + 0.085, -half + 0.10], [sx, S.clr + 0.085, -half - 0.03], 0.044, 12);
+  // roof antenna fin
+  tag(6);
+  rest.geo(sph, new THREE.Matrix4().makeScale(0.03, 0.045, 0.11).setPosition(0, roofC(Math.max(S.rw[1] - 0.02, r0 + 0.3)) + 0.02, (S.rw[1] + 0.03) * half));
   tag(0);
-  const wheelPos = [[Wh - 0.14, S.axF, 1], [-(Wh - 0.14), S.axF, -1], [Wh - 0.14, S.axR, 1], [-(Wh - 0.14), S.axR, -1]];
+  const wheelPos = [[Wh - 0.155, S.axF, 1], [-(Wh - 0.155), S.axF, -1], [Wh - 0.155, S.axR, 1], [-(Wh - 0.155), S.axR, -1]];
   let wheelGeo = null;
   if (detail) { const wm = new MB({ color: 3, aEm: 1 }); wheelInto(wm, S.wheelR, 0, 0, 1, true, (v) => wm.set('aEm', v)); wheelGeo = wm.build(); wheelGeo.translate(0, -S.wheelR, 0); }
   else for (const [x, z, sd] of wheelPos) wheelInto(rest, S.wheelR, x, z, sd, false, tag);
-  return { paint: paint.build(), rest: rest.build(), wheelGeo, wheelPos, spec: S };
+  const skinU = {
+    uDims: { value: new THREE.Vector4(half, Wh, S.clr, belt(0)) },
+    uWs: { value: new THREE.Vector2(...S.ws) }, uRw: { value: new THREE.Vector2(...S.rw) }, uSide: { value: new THREE.Vector2(...S.side) },
+    uLines: { value: new THREE.Vector4(S.door[0] * half, S.door[1] * half, S.cowl * half, S.deck * half) },
+    uMisc: { value: new THREE.Vector4(S.bp, belt(0.95), belt(-0.975), S.fuel * half) },
+  };
+  return { body, rest: rest.build(), wheelGeo, wheelPos, spec: S, skinU };
 }
 
 export const carU = { uBrake: { value: 0 }, uHead: { value: 1 } };
-export function paintMaterial(color = 0x9a1c1c) {
-  return patch(new THREE.MeshPhysicalMaterial({ color, metalness: 0.6, roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.03 }), {
-    frag: `gEnvOcc = 0.92; gAmbOcc = 0.95;`, key: 'paint',
+
+const SKIN_FRAG = /* glsl */ `
+{
+  vec3 L = vLocal; float zn = vSkin.x, rv = vSkin.y, g = vSkin.z;
+  float ax = abs(L.x), hl = uDims.x, Wh = uDims.y, clr = uDims.z;
+  float ez = fwidth(zn) * 1.2 + 1e-4, ev = fwidth(rv) * 1.2 + 1e-4, el = fwidth(L.z) + fwidth(L.y) + 5e-4;
+  vec3 paint = diffuseColor.rgb;
+  vec3 col = paint; float rough = 0.27, metal = 0.55; gCC = 1.0;
+  vec3 emis = vec3(0.0);
+  // metallic flake + faint orange peel
+  float fl = hash21(floor(L.zy * 1400.0) + floor(L.x * 1400.0) * 7.0);
+  col *= 0.94 + 0.12 * fl;
+  normal = normalize(normal + (vec3(fl, hash21(floor(L.zy * 1400.0) + 3.0), 0.5) - 0.5) * 0.035);
+  // road film low on the body
+  float dirt = smoothstep(0.62, 0.22, L.y) * (0.35 + 0.65 * vnoise(L.zy * 9.0)) * 0.30;
+  col = mix(col, vec3(0.10, 0.09, 0.075), dirt); rough = mix(rough, 0.55, dirt);
+
+  // ---------- shut lines ----------
+  #define SLINE(d) (1.0 - smoothstep(0.0035, 0.0035 + el, abs(d)))
+  float sideZone = smoothstep(1.78, 1.84, rv) * (1.0 - smoothstep(4.98, 5.04, rv));
+  float gap = max(SLINE(L.z - uLines.x), SLINE(L.z - uLines.y)) * sideZone;
+  gap = max(gap, (1.0 - smoothstep(0.03, 0.03 + ev, abs(rv - 1.81))) * step(uLines.x, L.z) * step(L.z, uLines.y));
+  float topZone = smoothstep(5.02, 5.10, rv);
+  float hoodSeam = (1.0 - smoothstep(0.03, 0.03 + ev, abs(rv - 5.55))) * step(uLines.z, L.z) * step(L.z, hl - 0.34);
+  gap = max(gap, max(SLINE(L.z - uLines.z) * topZone * step(rv, 9.0) * (1.0 - smoothstep(0.0, 0.3, g)), hoodSeam));
+  float deckSeam = (1.0 - smoothstep(0.03, 0.03 + ev, abs(rv - 5.55))) * step(L.z, uLines.w) * step(-hl + 0.22, L.z);
+  gap = max(gap, max(SLINE(L.z - uLines.w) * topZone * (1.0 - smoothstep(0.0, 0.3, g)), deckSeam));
+  float fuel = (1.0 - smoothstep(0.003, 0.003 + el, abs(length(vec2(L.z - uMisc.w, L.y - (uDims.w - 0.20))) - 0.072))) * step(L.x, 0.0) * sideZone;
+  gap = max(gap, fuel);
+  // flush door handles
+  vec2 hd = abs(vec2(L.z - (uLines.x + 0.19), L.y - (uDims.w - 0.115))) - vec2(0.085, 0.012);
+  float handle = (1.0 - smoothstep(0.0, el, max(hd.x, hd.y))) * sideZone;
+
+  // ---------- lower cladding, splitter, diffuser ----------
+  float clad = 1.0 - smoothstep(1.52 - ev, 1.52 + ev, rv);
+  float nose = smoothstep(hl - 0.42, hl - 0.36, L.z), tail = 1.0 - smoothstep(-hl + 0.30, -hl + 0.36, L.z);
+  float lowBand = 1.0 - smoothstep(clr + 0.19, clr + 0.20 + el, L.y);
+  clad = max(clad, max(nose, tail) * lowBand);
+
+  // ---------- glazing ----------
+  float ws = smoothstep(uWs.x, uWs.x + ez, zn) * (1.0 - smoothstep(uWs.y - 0.012 - ez, uWs.y - 0.012, zn));
+  float rw = smoothstep(uRw.x + 0.012, uRw.x + 0.012 + ez, zn) * (1.0 - smoothstep(uRw.y - ez, uRw.y, zn));
+  float centre = smoothstep(6.93 - ev, 6.93 + ev, rv);
+  float glassTop = centre * max(ws, rw) * smoothstep(0.22, 0.34, g);
+  float sideG = smoothstep(5.14, 5.14 + ev, rv) * (1.0 - smoothstep(5.90 - ev, 5.90, rv))
+              * smoothstep(uSide.x, uSide.x + ez, zn) * (1.0 - smoothstep(uSide.y - ez, uSide.y, zn)) * smoothstep(0.45, 0.6, g);
+  float pillar = (1.0 - smoothstep(0.011, 0.011 + ez, abs(zn - uMisc.x))) * sideG;
+  float glass = max(glassTop, sideG);
+  // gloss-black daylight opening + rubber seals
+  float dlo = smoothstep(5.02, 5.02 + ev, rv) * (1.0 - smoothstep(6.02 - ev, 6.02, rv)) * smoothstep(uSide.x - 0.02, uSide.x - 0.02 + ez, zn) * (1.0 - smoothstep(uSide.y + 0.01 - ez, uSide.y + 0.01, zn)) * smoothstep(0.3, 0.45, g);
+  float brightStrip = (1.0 - smoothstep(0.035, 0.035 + ev, abs(rv - 5.08))) * smoothstep(uSide.x - 0.02, uSide.x, zn) * (1.0 - smoothstep(uSide.y - 0.01, uSide.y + 0.01, zn)) * smoothstep(0.3, 0.45, g);
+
+  // ---------- front fascia ----------
+  float lampY = uMisc.y;
+  float hBand = smoothstep(lampY - 0.118, lampY - 0.118 + el, L.y) * (1.0 - smoothstep(lampY - 0.038, lampY - 0.038 + el, L.y));
+  float head = hBand * smoothstep(hl - 0.56, hl - 0.52, L.z) * smoothstep(Wh * 0.40, Wh * 0.44, ax);
+  float drl = head * smoothstep(lampY - 0.066, lampY - 0.060, L.y);
+  float grilleY = smoothstep(clr + 0.215, clr + 0.225, L.y) * (1.0 - smoothstep(lampY - 0.16, lampY - 0.15, L.y));
+  float grille = grilleY * smoothstep(hl - 0.20, hl - 0.16, L.z) * (1.0 - smoothstep(Wh * 0.50, Wh * 0.54, ax));
+  float intake = smoothstep(clr + 0.215, clr + 0.225, L.y) * (1.0 - smoothstep(clr + 0.36, clr + 0.37, L.y)) * smoothstep(hl - 0.34, hl - 0.30, L.z) * smoothstep(Wh * 0.60, Wh * 0.63, ax) * (1.0 - smoothstep(Wh * 0.90, Wh * 0.93, ax));
+  float emblem = 1.0 - smoothstep(0.034, 0.038, length(vec2(L.x, L.y - (lampY - 0.075)))); emblem *= step(hl - 0.1, L.z);
+  // ---------- rear fascia ----------
+  float tailY = uMisc.z;
+  float tBand = smoothstep(tailY - 0.118, tailY - 0.118 + el, L.y) * (1.0 - smoothstep(tailY - 0.052, tailY - 0.052 + el, L.y));
+  float tailL = tBand * (1.0 - smoothstep(-hl + 0.40, -hl + 0.44, L.z));
+  float plateWell = (1.0 - smoothstep(0.0, el, max(abs(L.x) - 0.31, abs(L.y - (clr + 0.335)) - 0.095))) * (1.0 - smoothstep(-hl + 0.10, -hl + 0.14, L.z));
+  float chmsl = centre * (1.0 - smoothstep(0.0, 0.012, abs(zn - (uRw.x + 0.03)))) * step(7.55, rv) * smoothstep(0.22, 0.34, g);
+  float diffFin = tail * lowBand * step(0.55, fract(L.x * 7.0 + 0.5)) * step(ax, Wh * 0.62);
+  float sideMarker = (1.0 - smoothstep(0.0, el, max(abs(L.z - (hl - 0.78)) - 0.06, abs(L.y - (lampY - 0.02)) - 0.012))) * step(Wh * 0.8, ax);
+
+  // ---------- compose ----------
+  col = mix(col, vec3(0.006), gap * 0.9);
+  col = mix(col, vec3(0.012), handle); rough = mix(rough, 0.2, handle);
+  col = mix(col, vec3(0.022, 0.023, 0.025), clad); rough = mix(rough, 0.62, clad); metal = mix(metal, 0.0, clad); gCC *= 1.0 - clad;
+  col = mix(col, vec3(0.045, 0.047, 0.05), diffFin * 0.8);
+  col = mix(col, vec3(0.008), dlo); rough = mix(rough, 0.12, dlo); metal = mix(metal, 0.0, dlo);
+  col = mix(col, vec3(0.75, 0.76, 0.78), brightStrip * 0.85); metal = mix(metal, 1.0, brightStrip); rough = mix(rough, 0.16, brightStrip);
+  // glass: near-black body, mirror clear-coat; a hint of cabin through the side panes
+  vec3 cabin = vec3(0.02, 0.022, 0.026) + vec3(0.05, 0.045, 0.04) * smoothstep(0.3, 0.0, abs(fract(zn * 3.3 + 0.2) - 0.5)) * step(rv, 6.5) * smoothstep(5.2, 5.6, rv) * (1.0 - smoothstep(5.6, 5.9, rv));
+  col = mix(col, cabin, glass); rough = mix(rough, 0.03, glass); metal = mix(metal, 0.0, glass);
+  col = mix(col, vec3(0.006), pillar);
+  col = mix(col, vec3(0.012), grille); rough = mix(rough, 0.5, grille); gCC *= 1.0 - grille * 0.8;
+  float slat = step(0.5, fract(L.y * 46.0)) * grille + intake * step(0.4, fract(L.y * 30.0));
+  col = mix(col, vec3(0.05, 0.05, 0.055), slat * 0.7);
+  col = mix(col, vec3(0.012), intake); rough = mix(rough, 0.6, intake);
+  col = mix(col, vec3(0.78, 0.78, 0.80), emblem); metal = mix(metal, 1.0, emblem); rough = mix(rough, 0.14, emblem);
+  col = mix(col, vec3(0.012), plateWell); rough = mix(rough, 0.5, plateWell);
+  // lamps
+  col = mix(col, vec3(0.03, 0.032, 0.036), head); rough = mix(rough, 0.05, head); metal = mix(metal, 0.0, head);
+  float proj = head * (1.0 - drl) * smoothstep(0.045, 0.02, abs(fract(ax * 9.0 + L.z * 4.0) - 0.5));
+  col = mix(col, vec3(0.5, 0.52, 0.55), proj * 0.6);
+  emis += vec3(1.0, 0.96, 0.90) * drl * (1.6 + uNight * 3.5) * uHead;
+  emis += vec3(1.0, 0.95, 0.86) * proj * uNight * 9.0 * uHead;
+  col = mix(col, vec3(0.20, 0.008, 0.008), tailL); rough = mix(rough, 0.06, tailL); metal = mix(metal, 0.0, tailL);
+  float led = 0.65 + 0.35 * step(0.35, fract((ax + max(-hl + 0.40 - L.z, 0.0) * 0.0) * 34.0));
+  emis += vec3(1.0, 0.035, 0.02) * tailL * led * (0.55 + uNight * 2.0 + uBrake * 8.0);
+  emis += vec3(1.0, 0.03, 0.02) * chmsl * (0.2 + uBrake * 10.0);
+  col = mix(col, vec3(0.9, 0.35, 0.02), sideMarker); emis += vec3(1.0, 0.4, 0.03) * sideMarker * uNight * 1.5;
+  gCC *= 1.0 - gap * 0.8;
+  diffuseColor.rgb = col; roughnessFactor = rough; metalnessFactor = metal;
+  totalEmissiveRadiance += emis;
+  gEnvOcc = 0.95; gAmbOcc = mix(0.55, 1.0, smoothstep(clr, clr + 0.5, L.y));
+}
+`;
+
+export function skinMaterial(skinU, color = 0x7d0f12, shared = carU) {
+  const m = new THREE.MeshPhysicalMaterial({ color, metalness: 0.55, roughness: 0.27, clearcoat: 1, clearcoatRoughness: 0.03 });
+  return patch(m, {
+    uniforms: { ...skinU, ...shared },
+    vertPars: `attribute vec3 aSkin; varying vec3 vSkin; varying vec3 vLocal;`,
+    vertBegin: `vSkin = aSkin; vLocal = position;`,
+    fragPars: `varying vec3 vSkin; varying vec3 vLocal; uniform vec4 uDims, uLines, uMisc; uniform vec2 uWs, uRw, uSide; uniform float uBrake, uHead; float gCC = 1.0;`,
+    frag: SKIN_FRAG,
+    mat: `#ifdef USE_CLEARCOAT\n material.clearcoat *= gCC;\n#endif`,
+    key: 'carskin',
   });
 }
-export function restMaterial(uniforms = carU) {
-  return patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.0 }), {
-    uniforms,
-    vertPars: `attribute float aEm; flat varying float vEm;`, vert: `vEm = aEm;`,
-    fragPars: `flat varying float vEm; uniform float uBrake, uHead;`,
+
+export function restMaterial(uniforms = carU, paint = 0x7d0f12) {
+  const u = { ...uniforms, uPaint: { value: new THREE.Color(paint) } };
+  const m = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.0 }), {
+    uniforms: u,
+    vertPars: `attribute float aEm; flat varying float vEm; varying vec3 vLocal;`, vert: `vEm = aEm;`, vertBegin: `vLocal = position;`,
+    fragPars: `flat varying float vEm; varying vec3 vLocal; uniform float uBrake, uHead; uniform vec3 uPaint;`,
     frag: /* glsl */ `
       float em = floor(vEm + 0.5);
-      if (em == 3.0) { roughnessFactor = 0.05; metalnessFactor = 0.95; gEnvOcc = 0.85; }
-      else if (em == 4.0) { roughnessFactor = 0.26; metalnessFactor = 1.0; }
-      else if (em == 1.0) { totalEmissiveRadiance += vec3(1.0, 0.95, 0.86) * (1.1 + uNight * 6.0) * uHead; roughnessFactor = 0.2; }
-      else if (em == 2.0) { totalEmissiveRadiance += vec3(1.0, 0.04, 0.02) * (0.3 + uNight * 2.2 + uBrake * 7.0); roughnessFactor = 0.2; }`,
+      if (em == 3.0) { roughnessFactor = 0.04; metalnessFactor = 1.0; }
+      else if (em == 4.0) { roughnessFactor = 0.24; metalnessFactor = 1.0; }
+      else if (em == 5.0) {            // tyre: tread blocks + sidewall ribs
+        float ang = atan(vLocal.y, vLocal.z), rr = length(vLocal.yz);
+        float tread = step(0.5, fract(ang * 21.0 + vLocal.x * 14.0)) * step(0.33, rr);
+        diffuseColor.rgb *= 0.7 + 0.5 * tread; roughnessFactor = 0.82 + 0.12 * tread;
+        diffuseColor.rgb *= 0.85 + 0.3 * step(0.5, fract(rr * 90.0)) * (1.0 - step(0.33, rr));
+      }
+      else if (em == 6.0) { diffuseColor.rgb = uPaint; roughnessFactor = 0.25; metalnessFactor = 0.55; }
+      else if (em == 7.0) {            // number plate: embossed characters
+        vec2 q = vec2(vLocal.x * 13.0, vLocal.y * 13.0);
+        float ch = step(0.22, fract(q.x)) * step(fract(q.x), 0.85) * step(abs(vLocal.x), 0.2) * step(0.3, hash21(floor(q.xx) + 3.0) + 0.3) * step(0.25, fract(vLocal.y * 9.0 + 0.2)) * step(fract(vLocal.y * 9.0 + 0.2), 0.8);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.06, 0.2), ch * 0.9); roughnessFactor = 0.4;
+      }`,
     key: 'carrest',
   });
+  m.userData.uPaint = u.uPaint;
+  return m;
+}
+
+/** A complete detailed car: sprung body + four steerable, spinnable wheels. */
+export function assembleCar(type = 'coupe', color = 0x7d0f12, uniforms = carU) {
+  const car = buildCar(type, true);
+  const group = new THREE.Group(), body = new THREE.Group();
+  const skinMat = skinMaterial(car.skinU, color, uniforms), restMat = restMaterial(uniforms, color);
+  const a = new THREE.Mesh(car.body, skinMat), b = new THREE.Mesh(car.rest, restMat);
+  a.castShadow = b.castShadow = true; a.receiveShadow = true;
+  body.add(a, b); group.add(body);
+  const wheels = car.wheelPos.map(([x, z, side]) => {
+    const pivot = new THREE.Group(); pivot.position.set(x, car.spec.wheelR, z);
+    const w = new THREE.Mesh(car.wheelGeo, restMat); w.castShadow = true;
+    if (side < 0) w.rotation.y = Math.PI;
+    const spin = new THREE.Group(); spin.add(w); pivot.add(spin); group.add(pivot);
+    return { pivot, spin, front: z > 0, side };
+  });
+  return { group, body, wheels, spec: car.spec, skinMat, restMat };
 }
 
 let _blobTex = null;
@@ -166,7 +350,7 @@ export function blobTexture() {
   const c = document.createElement('canvas'); c.width = 64; c.height = 128;
   const g = c.getContext('2d');
   const grd = g.createRadialGradient(32, 64, 4, 32, 64, 32);
-  grd.addColorStop(0, 'rgba(0,0,0,0.78)'); grd.addColorStop(0.55, 'rgba(0,0,0,0.5)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+  grd.addColorStop(0, 'rgba(0,0,0,0.82)'); grd.addColorStop(0.55, 'rgba(0,0,0,0.55)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
   g.setTransform(1, 0, 0, 2, 0, -64); g.fillStyle = grd; g.fillRect(0, 0, 64, 128);
   _blobTex = new THREE.CanvasTexture(c);
   return _blobTex;

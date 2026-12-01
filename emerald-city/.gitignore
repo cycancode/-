@@ -2,3 +2,6 @@ node_modules/
 dist/*
 !dist/emerald-city.html
 src/assets.gen.js
+__pycache__/
+*.pyc
+*.blend1

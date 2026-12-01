@@ -3,14 +3,18 @@
 import * as THREE from 'three';
 import { Atmosphere, U, patch } from './atmosphere.js';
 import { Post } from './post.js';
-import { assembleCar } from './car.js';
+import { assembleCar, assembleCarGLB, hasCarAsset, instancedCarGLB } from './car.js';
+import { createHouses, HOUSE_TYPES } from './houses.js';
 import { viewerTree } from './foliage.js';
 import { viewerPeds } from './pedestrians.js';
 import { createAircraftModel, KEEL, Aircraft } from './aircraft.js';
 import { createSkydiver, createCanopy, CAN, Skydiver } from './skydiver.js';
 
 export const VIEW_MODELS = {
-  car: () => assembleCar('coupe').group,
+  car: () => (hasCarAsset('car_coupe') ? assembleCarGLB('car_coupe') : assembleCar('coupe')).group,
+  carproc: () => assembleCar('coupe').group,
+  lod: (p) => { const n = p.get('name') || 'car_coupe_lod', g = new THREE.Group(); if (!hasCarAsset(n)) return g; const I = instancedCarGLB(n, 1, { uBrake: { value: 0 }, uHead: { value: 1 } }); for (const m of I.parts) { m.setMatrixAt(0, new THREE.Matrix4()); g.add(m); } I.paint.setColorAt(0, new THREE.Color(0x23425e)); return g; },
+  houses: () => createHouses(HOUSE_TYPES.map((_, i) => ({ x: (i - 1) * 14, y: 0, z: 0, rot: 0, type: i, paint: i * 3 + 1 })), []),
   sedan: () => assembleCar('sedan', 0x2a3f5c).group,
   suv: () => assembleCar('suv', 0xc9c9c4).group,
   diver: (p) => { const m = createSkydiver(), pose = p.get('pose') || 'stand'; m.setPose({ [pose]: 1 }); m.uni.uFlut.value = 0; m.root.position.y = 1.0; if (/box|track|arch/.test(pose)) { m.root.rotation.x = Math.PI / 2; m.root.position.y = 1.3; } return m.root; },

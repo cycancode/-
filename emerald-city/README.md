@@ -47,7 +47,8 @@ Append `?view=car` (or `plane`, `diver`, `chute`, `peds`, `tree`, `fir`, `sedan`
 
 ## Assets
 
-Most of the world is generated in code at start-up. The hero car and the Queen Anne houses are modelled in Blender by
+Most of the world is generated in code at start-up. The Space Needle, the hero car, the traffic cars and the Queen Anne
+houses are modelled in Blender by
 scripts in `blender/` (run with Blender's Python module, `bpy`), reviewed with Cycles renders, exported to `assets/*.glb`
 and embedded in the bundle by `build.mjs`. If an asset is missing the game falls back to its procedural version.
 
@@ -61,7 +62,7 @@ The budget goes to light, atmosphere and materials rather than to feature count.
 | Air | Analytic exponential height fog with sun in-scattering on every material. It is what makes Rainier float above its own haze. |
 | City | A massing generator (podiums, towers, setbacks, slanted crowns, signature towers) and a single facade shader: curtain wall, ribbon, punched masonry, brick, fins and houses. Each pane gets interior mapping (a parallax room behind the glass), random blinds, lit rooms at night, slightly tilted glazing, and a fake reflected skyline. |
 | Streets | The whole grid is drawn in the terrain shader: asphalt, wheel tracks, lane paint, zebra crossings, stop lines, manholes, kerbs and paving joints. Wetness adds puddles; street lamps are mirrored in the wet road analytically by intersecting the reflection ray with the lamp lattice. |
-| Space Needle | Built from its real proportions (184 m): three pairs of hourglass legs, hex core, SkyLine level, saucer with sunburst fins, halo, spire, moving elevators, floodlighting. |
+| Space Needle | A Blender model built to the real dimensions (184.4 m; waist at 113.7 m; 42 m halo): three pairs of triangular-tube legs, the braced core, SkyLine level, sunburst underside, open halo on struts, restaurant glazing, the outward-leaning deck glass and benches of the 2018 renovation, finned roof, crow's nest, spire and beacon; gold elevator cabs ride the core; baked ambient occlusion in vertex colours. |
 | Mount Rainier | A displaced mesh with glaciers, cleavers and a snow line, plus the Olympics and Cascades as layered ranges. |
 | Water | Wave-gradient normals, Fresnel sky reflection, sun glitter path, night shore reflections. |
 | Cars | Dense lofted bodies (coupe, sedan, SUV). Glazing, lamps, grilles, shut lines, handles and trim are drawn by the skin shader in the body's own coordinates, so edges stay crisp; clear-coat metallic paint; modelled wheels, discs and calipers. |

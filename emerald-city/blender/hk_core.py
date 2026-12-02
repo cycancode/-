@@ -962,8 +962,8 @@ def mat_lap(name, ppm, e=0.115, base=0.75, dens=1.0, bump=0.022):
     sh = nb.mapr(t, 1 - px - 0.02, 1 - px + 0.02)
     pen = nb.mapr(t, 1 - 2.2 * px, 1 - px, 0.0, 1.0, smooth=True)
     hi = nb.mapr(t, px * 0.9, px * 1.1, 1.0, 0.0)
-    f = nb.sub(1.0, nb.mul(sh, 0.40))
-    f = nb.mul(f, nb.sub(1.0, nb.mul(pen, 0.10)))
+    f = nb.sub(1.0, nb.mul(sh, 0.55))
+    f = nb.mul(f, nb.sub(1.0, nb.mul(pen, 0.12)))
     f = nb.mul(f, nb.add(1.0, nb.mul(hi, 0.035)))
     f = nb.mul(f, nb.add(0.975, nb.mul(nb.rand(row, 3.0), 0.04)))
     f = nb.mul(f, nb.add(0.97, nb.mul(nb.noise(nb.u, nb.v, 0.9, 3.0), 0.06)))
@@ -993,9 +993,9 @@ def mat_shake(name, ppm, e=0.14, w=0.13, base=0.70, dens=1.0, tint=(1, 1, 1), va
     r = nb.rand(cid, row, 5.0)
     sh = nb.mapr(t, 1 - px - 0.02, 1 - px + 0.02)
     pen = nb.mapr(t, 1 - 2.5 * px, 1 - px, 0.0, 1.0, smooth=True)
-    f = nb.sub(1.0, nb.mul(sh, 0.45))
-    f = nb.mul(f, nb.sub(1.0, nb.mul(pen, 0.12)))
-    f = nb.mul(f, nb.sub(1.0, nb.mul(gap, 0.38)))
+    f = nb.sub(1.0, nb.mul(sh, 0.58))
+    f = nb.mul(f, nb.sub(1.0, nb.mul(pen, 0.14)))
+    f = nb.mul(f, nb.sub(1.0, nb.mul(gap, 0.45)))
     f = nb.mul(f, nb.add(1.0 - var / 2, nb.mul(r, var)))
     f = nb.mul(f, nb.add(0.96, nb.mul(nb.noise(nb.mul(nb.u, 14.0), nb.v, 2.0, 2.0), 0.08)))
     c = nb.col((nb.mul(f, base * tint[0]), nb.mul(f, base * tint[1]), nb.mul(f, base * tint[2])))
@@ -1021,7 +1021,7 @@ def mat_scale(name, ppm, e=0.11, w=0.16, base=0.72, dens=1.0):
     edge_gap = nb.mapr(nb.abs(cx), w / 2 - 0.006, w / 2, 0.0, 1.0)   # vertical joint above the round part
     m = nb.mx(nb.mul(below, nb.sub(1.0, inside)), nb.mul(nb.sub(1.0, below), nb.mul(edge_gap, 0.6)))
     r = nb.rand(cid, row, 4.0)
-    f = nb.sub(1.0, nb.mul(m, 0.5))
+    f = nb.sub(1.0, nb.mul(m, 0.6))
     f = nb.mul(f, nb.add(0.95, nb.mul(r, 0.10)))
     f = nb.mul(f, nb.sub(1.0, nb.mul(nb.mapr(t, 0.55, 1.0), 0.08)))
     c = nb.col((nb.mul(f, base), nb.mul(f, base), nb.mul(f, base)))
@@ -1052,9 +1052,9 @@ def mat_roof(name, ppm, e=0.143, tab=0.33, color=(0.075, 0.07, 0.068), moss=0.0,
     slot = nb.mapr(x, 0.0, 0.035, 1.0, 0.0)
     sh = nb.mapr(t, 1 - px - 0.02, 1 - px + 0.02)
     pen = nb.mapr(t, 1 - 2.5 * px, 1 - px, 0.0, 1.0, smooth=True)
-    f = nb.sub(1.0, nb.mul(sh, 0.50))
-    f = nb.mul(f, nb.sub(1.0, nb.mul(pen, 0.15)))
-    f = nb.mul(f, nb.sub(1.0, nb.mul(slot, 0.35)))
+    f = nb.sub(1.0, nb.mul(sh, 0.62))
+    f = nb.mul(f, nb.sub(1.0, nb.mul(pen, 0.18)))
+    f = nb.mul(f, nb.sub(1.0, nb.mul(slot, 0.40)))
     f = nb.mul(f, nb.add(0.79, nb.mul(r, 0.42)))
     f = nb.mul(f, nb.add(0.85, nb.mul(nb.noise(nb.u, nb.v, 55.0, 1.0), 0.30)))          # granules
     f = nb.mul(f, nb.add(0.85, nb.mul(nb.noise(nb.u, nb.v, 0.6, 3.0, seed=3.0), 0.30)))  # weathering
@@ -1126,7 +1126,7 @@ def mat_conc(name, ppm, color=(0.47, 0.46, 0.43)):
     f = nb.mul(f, line)
     st = nb.noise(nb.mul(nb.u, 6.0), nb.mul(nb.v, 0.5), 1.0, 3.0, seed=5.0)
     f = nb.mul(f, nb.sub(1.0, nb.mul(nb.mapr(st, 0.5, 0.75, 0.0, 1.0, smooth=True), 0.22)))
-    grime = nb.mul(nb.mapr(nb.v, 0.0, 0.45, 1.0, 0.0, smooth=True), nb.mapr(nb.v, -0.05, 0.0))
+    grime = nb.mul(nb.mapr(nb.v, 0.0, 0.45, 1.0, 0.0, smooth=True), nb.mapr(nb.v, -0.7, 0.0, 0.0, 1.0, smooth=True))
     f = nb.mul(f, nb.sub(1.0, nb.mul(grime, 0.28)))
     c = nb.cscale(nb.col(color), f)
     c = nb.cmix(nb.mul(grime, 0.35), c, nb.col((0.16, 0.19, 0.10)))     # green algae at grade
@@ -1306,8 +1306,8 @@ def masked_blur(a, mask, rad=1):
     return np.where(den > 1e-4, num / np.maximum(den, 1e-4), a)
 
 
-def bake_all(ob, size=ATLAS, s_col=12, s_nrm=12, s_ao=48, ao_dist=1.6, ao_strength=0.55, cav_dist=0.22,
-             cav_strength=0.40, log=print):
+def bake_all(ob, size=ATLAS, s_col=12, s_nrm=12, s_ao=48, ao_dist=1.6, ao_strength=0.45, cav_dist=0.22,
+             cav_strength=0.35, log=print):
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'
     sc.cycles.device = 'CPU'
@@ -1338,7 +1338,12 @@ def bake_all(ob, size=ATLAS, s_col=12, s_nrm=12, s_ao=48, ao_dist=1.6, ao_streng
     bpy.ops.object.bake(type='NORMAL', normal_space='TANGENT', margin=0, use_clear=True)
     nrm = _px(img).copy()
     log('  bake normal %.1fs' % (time.time() - t0)); t0 = time.time()
-    # ---- AO
+    # ---- AO (baked with a plain bump-free material so the result depends on geometry only;
+    #      otherwise the bumped shading normals self-occlude and grey out open walls)
+    saved = [slot.material for slot in ob.material_slots]
+    plain = bpy.data.materials.new('bk_ao_plain'); plain.use_nodes = True
+    for slot in ob.material_slots:
+        slot.material = plain
     img = _img('bk_ao', size, True)
     _set_target(ob, img)
     sc.cycles.samples = s_ao
@@ -1356,6 +1361,8 @@ def bake_all(ob, size=ATLAS, s_col=12, s_nrm=12, s_ao=48, ao_dist=1.6, ao_streng
     sc.world.light_settings.distance = cav_dist
     bpy.ops.object.bake(type='AO', margin=0, use_clear=True)
     ao2 = _px(img).copy()
+    for slot, m in zip(ob.material_slots, saved):
+        slot.material = m
     log('  bake cavity AO %.1fs' % (time.time() - t0)); t0 = time.time()
 
     mask = (col[..., 3] > 0.5).astype(np.float32)

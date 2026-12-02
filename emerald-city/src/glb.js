@@ -46,7 +46,10 @@ export function parseGLB(u8) {
   });
   const meshes = (json.meshes || []).map((m) => m.primitives.map((pr) => {
     const g = new THREE.BufferGeometry(), A = pr.attributes;
-    const set = (name, key) => { if (A[key] !== undefined) { const a = accessor(A[key]); g.setAttribute(name, new THREE.BufferAttribute(a.array, a.size, a.normalized)); } };
+    const set = (name, key) => { if (A[key] === undefined) return; const a = accessor(A[key]); let arr = a.array;
+      // normalised integer attributes (vertex colours) become plain floats so they can be merged
+      if (a.normalized && !(arr instanceof Float32Array)) { const k = arr instanceof Uint16Array ? 65535 : arr instanceof Uint8Array ? 255 : 1, f = new Float32Array(arr.length); for (let i = 0; i < arr.length; i++) f[i] = arr[i] / k; arr = f; }
+      g.setAttribute(name, new THREE.BufferAttribute(arr, a.size)); };
     set('position', 'POSITION'); set('normal', 'NORMAL'); set('uv', 'TEXCOORD_0'); set('color', 'COLOR_0');
     if (pr.indices !== undefined) { const a = accessor(pr.indices); g.setIndex(new THREE.BufferAttribute(a.array instanceof Uint8Array ? new Uint16Array(a.array) : a.array, 1)); }
     if (!g.attributes.normal) g.computeVertexNormals();
@@ -80,7 +83,7 @@ export function mergeByMaterial(glb, filter = () => true, bake = (n) => n.world)
   }
   const out = new Map();
   for (const [key, { list, material }] of groups) {
-    const names = ['position', 'normal', 'uv'].filter((a) => list.every((g) => g.attributes[a]));
+    const names = ['position', 'normal', 'uv', 'color'].filter((a) => list.every((g) => g.attributes[a]));
     const g = new THREE.BufferGeometry();
     for (const a of names) { const size = list[0].attributes[a].itemSize, total = list.reduce((s, x) => s + x.attributes[a].count, 0), arr = new Float32Array(total * size); let o = 0; for (const x of list) { arr.set(x.attributes[a].array, o); o += x.attributes[a].array.length; } g.setAttribute(a, new THREE.BufferAttribute(arr, size)); }
     g.computeBoundingSphere(); g.computeBoundingBox();

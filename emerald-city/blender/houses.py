@@ -833,11 +833,11 @@ def make_mats(keys, ppm, P):
     for k in keys:
         n = 'bk_' + k
         if k == 'lap':
-            m = hk.mat_lap(n, ppm, e=P.get('lap_e', 0.115), base=P.get('lap_base', 0.80))
+            m = hk.mat_lap(n, ppm, e=P.get('lap_e', 0.115), base=P.get('lap_base', 0.85))
         elif k == 'shake':
-            m = hk.mat_shake(n, ppm, e=P.get('shake_e', 0.14), base=P.get('shake_base', 0.76))
+            m = hk.mat_shake(n, ppm, e=P.get('shake_e', 0.14), base=P.get('shake_base', 0.85))
         elif k == 'scale':
-            m = hk.mat_scale(n, ppm, dens=P.get('scale_dens', 1.0), base=P.get('scale_base', 0.78))
+            m = hk.mat_scale(n, ppm, dens=P.get('scale_dens', 1.0), base=P.get('scale_base', 0.87))
         elif k == 'roof':
             m = hk.mat_roof(n, ppm, color=P.get('roof', (0.075, 0.07, 0.068)), moss=P.get('moss', 0.0))
         elif k == 'ridge':
@@ -964,6 +964,7 @@ def process(key, fast=False, nobake=False, quality=(85, 82), final=False, reexpo
         col_img = hk.save_image(res['color'], os.path.join(WORK, name + '_basecolor.jpg'), quality=quality[0])
         nrm_img = hk.save_image(res['normal'], os.path.join(WORK, name + '_normal.jpg'), noncolor=True, quality=quality[1])
         hk.save_image(res['color'], os.path.join(WORK, name + '_basecolor_preview.png'), fmt='PNG')
+        hk.save_image(np.repeat(res['ao'][..., None], 3, axis=2), os.path.join(WORK, name + '_ao_preview.png'), noncolor=True, fmt='PNG')
     # ---- final materials
     ms = hk.export_material('house_siding', col_img, nrm_img, rough=0.62)
     mb = hk.export_material('house_body', col_img, nrm_img, rough=0.80)

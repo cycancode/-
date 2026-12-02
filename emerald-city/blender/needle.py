@@ -60,7 +60,7 @@ CORE_AL = 3.55              # apothem of the three short faces that look at the 
 CORE_POST = 1.18            # half spacing of the hoistway posts on a long face
 CORE_DZ = Z_SKY / 7.0       # 4.354 m bay height: level 7 = SkyLine, level 35 = restaurant floor
 CORE_LEVELS = 35
-RAIL_R = CORE_AE + 0.22     # radius of the elevator guide plane = cab back plane (cab origin)
+RAIL_R = CORE_AE + 0.30     # radius of the elevator guide plane = cab back plane (cab origin)
 
 # --- SkyLine level ------------------------------------------------------------
 SKY_R = 10.6                # radius of the three lobes between the legs
@@ -570,14 +570,14 @@ def build_rails(mb):
     for a in A_ELEV:
         r_, t_ = rhat(a), that(a)
         for s in (-0.82, 0.82):
-            p = r_ * (CORE_AE + 0.11) + t_ * s
+            p = r_ * (CORE_AE + 0.2) + t_ * s
             beam(mb, p, p + ZH * ztop, 0.12, 0.2, CORE, up=r_, nseg=CORE_LEVELS)
         p = r_ * (CORE_AE + 0.02)
         beam(mb, p, p + ZH * ztop, 0.3, 0.05, DARK, up=r_, nseg=CORE_LEVELS)
         for lv in range(1, 2 * CORE_LEVELS + 1):        # rail brackets twice per bay
             z = lv * CORE_DZ / 2
             for s in (-0.82, 0.82):
-                box(mb, r_ * (CORE_AE + 0.04) + t_ * s + ZH * z, (0.14, 0.34, 0.1), CORE, a)
+                box(mb, r_ * (CORE_AE + 0.06) + t_ * s + ZH * z, (0.2, 0.34, 0.1), CORE, a)
 
 
 def build_ties(mb):
@@ -705,7 +705,7 @@ def build_tophouse(mb):
     # rim lights on the brim (small fixtures; the game adds the glow)
     for i in range(N48):
         a = TAU * (i + 0.5) / N48
-        box(mb, rhat(a) * (R_HALO - 0.5) + ZH * (hz_o + 0.2), (0.12, 0.16, 0.07), LIGHT, a)
+        box(mb, rhat(a) * (R_HALO - 0.5) + ZH * (hz_o + 0.275), (0.12, 0.16, 0.07), LIGHT, a)
     # ---- restaurant level ----------------------------------------------------
     lathe(mb, [(REST_R0, Z_REST + 0.05), (REST_R1, REST_ZH)], GLASS)
     for i in range(2 * N48):
@@ -861,7 +861,7 @@ def pav_r(th):
 def build_base(mb):
     # plaza disc with a kerb
     lathe(mb, [(21.5, 0.0), (21.5, 0.07), (21.3, 0.07)], CONC)
-    lathe(mb, [(21.3, 0.07), (2.0, 0.07)], CONC, seg=96)
+    lathe(mb, [(21.3, 0.07), (19.0, 0.07), (16.5, 0.07), (14.2, 0.07), (11.0, 0.07), (2.0, 0.07)], CONC, seg=96)
     # footings: one massive block per leg pair
     for a in A_LEGS:
         r_, t_ = rhat(a), that(a)
@@ -1003,7 +1003,7 @@ def build_cab():
         back.append(rings[i][0])
     for i in range(nr - 1, -1, -1):
         back.append(rings[i][-1])
-    mb.add(back, [tuple(range(len(back)))[::-1]], GOLD)
+    mb.add(back, [tuple(range(len(back)))], GOLD)
     box(mb, (-0.02, 0.0, 1.2), (0.05, 1.3, 2.2), DARK)
     # window mullions + belt lines, proud of the skin
     for j in range(1, m - 1, 4):
@@ -1068,7 +1068,7 @@ def sphere_dirs(n):
     return np.stack([np.cos(th) * np.sin(phi), np.sin(th) * np.sin(phi), np.cos(phi)], -1)
 
 
-def bake_ao(ob, mb, ndirs=56, maxdist=9.0, ground=True):
+def bake_ao(ob, mb, ndirs=64, maxdist=6.0, ground=True):
     """Per-vertex ambient occlusion (white = open) into the colour attribute 'Color' (COLOR_0)."""
     t0 = time.time()
     me = ob.data
@@ -1113,7 +1113,7 @@ def bake_ao(ob, mb, ndirs=56, maxdist=9.0, ground=True):
                 if nrm.dot(Dv[k]) > 0.0:
                     back += 1
                 f = 1.0 - dist / maxdist
-                occ += w * f * (2.0 - f)
+                occ += w * f
         if wsum > 0:
             ao[i] = 1.0 - occ / wsum
         if hits >= 3 and back > 0.5 * len(idx):
@@ -1130,8 +1130,7 @@ def bake_ao(ob, mb, ndirs=56, maxdist=9.0, ground=True):
             good = grp[~bad]
             val = ao[good].mean() if len(good) >= max(1, len(grp) // 4) else max(0.45, ao[good].mean() if len(good) else 0.45)
             ao[grp[bad]] = val
-    ao = np.clip(ao, 0.0, 1.0) ** 1.15
-    ao = 0.12 + 0.88 * ao
+    ao = 0.2 + 0.8 * np.clip(ao, 0.0, 1.0)
     attr = me.color_attributes.new(name='Color', type='BYTE_COLOR', domain='POINT')
     col = np.ones((nv, 4))
     col[:, 0] = col[:, 1] = col[:, 2] = ao
@@ -1142,6 +1141,11 @@ def bake_ao(ob, mb, ndirs=56, maxdist=9.0, ground=True):
         me.color_attributes.render_color_index = 0
     except Exception:
         pass
+    vm = np.zeros(nv, dtype=np.int32)
+    for pl in me.polygons:
+        for vi in pl.vertices:
+            vm[vi] = pl.material_index
+    print('[ao] median by material:', {MATS[k]: round(float(np.median(ao[vm == k])), 2) for k in range(len(MATS)) if (vm == k).any()})
     print(f'[ao] {ob.name}: {nv} verts, {int(inside.sum())} buried repaired, mean {ao.mean():.3f}, '
           f'{time.time() - t0:.1f}s')
 
@@ -1213,16 +1217,21 @@ def dims():
         'core_apothem_elevator_faces': CORE_AE, 'core_apothem_leg_faces': CORE_AL, 'core_bay_height': round(CORE_DZ, 3),
         'skyline_floor_y': round(Z_SKY, 2), 'skyline_roof_y': round(Z_SKY + SKY_H + 0.05, 2),
         'skyline_radius_lobes': SKY_R + 0.1, 'skyline_radius_at_legs': round((SKY_R + 0.1) * (1 - SKY_NOTCH), 2),
-        'halo_y': 152.05, 'halo_outer_radius': round(R_HALO, 3), 'halo_inner_radius': HALO_RI,
-        'halo_section': 'wedge 1.28 m wide, 0.60 m deep at inner edge, knife edge outside',
-        'rim_light_ring_y': 152.25, 'rim_light_ring_radius': round(R_HALO - 0.55, 2),
+        'skyline_glazing_y': [round(Z_SKY + 0.12, 2), round(Z_SKY + SKY_H - 0.75, 2)], 'well_radius': WELL_R,
+        'halo_outer_edge_y': 151.85, 'halo_inner_edge_y': 152.30, 'halo_outer_radius': round(R_HALO, 3),
+        'halo_inner_radius': HALO_RI,
+        'halo_section': 'brim (blade) 1.43 m wide, tilted down-outward 17.5 deg, 0.40 m thick at the inner edge '
+                        'tapering to a 0.07 m knife edge; 48 radial struts from r 14.6 to 19.66',
+        'rim_light_ring_y': 152.12, 'rim_light_ring_radius': round(R_HALO - 0.5, 2), 'rim_light_count': 48,
         'restaurant_glazing_y': [round(Z_REST + 0.05, 2), REST_ZH], 'restaurant_glazing_radius': [REST_R0, REST_R1],
         'deck_floor_y': round(Z_OBS, 2), 'deck_glass_radius_base': DECK_R,
         'deck_glass_radius_top': round(DECK_R + DECK_GLASS_H * math.sin(DECK_LEAN), 2),
         'deck_glass_top_y': round(Z_OBS + 0.1 + DECK_GLASS_H * math.cos(DECK_LEAN), 2),
         'obs_glazing_radius': OBS_R, 'obs_glazing_y': [round(Z_OBS + 0.12, 2), OBS_ZH],
         'roof_rim_y': ROOF_RIM_Z, 'roof_rim_radius': ROOF_RIM_R, 'roof_top_y': ROOF_TOP_Z,
-        'crows_nest_top_y': round(SPIRE_Z0, 2), 'crows_nest_radii': [NEST_R, NEST2_R],
+        'crows_nest_lower_drum': dict(radius=NEST_R, top_y=NEST_Z1, platform_y=round(NEST_Z1 + 0.2, 2)),
+        'crows_nest_upper_drum': dict(radius=NEST2_R, top_y=NEST2_Z1, platform_y=round(SPIRE_Z0, 2), platform_radius=NEST2_R + 0.7),
+        'crows_nest_top_y': round(SPIRE_Z0, 2), 'crows_nest_railing_top_y': round(SPIRE_Z0 + 1.1, 2),
         'spire_tip_y': round(H_TIP, 2), 'beacon_centre': [0.0, round(BEACON_Z + 0.25, 2), 0.0],
         'leg_pair_azimuth_gltf_deg': [gaz(a) for a in A_LEGS],
         'elevator_rail_azimuth_gltf_deg': [gaz(a) for a in A_ELEV],
@@ -1230,7 +1239,7 @@ def dims():
         'elevator_rail_azimuth_blender_deg': [round(math.degrees(a) % 360, 1) for a in A_ELEV],
         'rail_radius': round(RAIL_R, 3),
         'cab_local': 'origin on rail plane at cab floor; back at x=0 facing -X (core), nose +X, up +Y(glTF)',
-        'cab_extent_gltf': dict(x=[0.0, round(CAB_SIDE + CAB_NOSE, 2)], y=[-CAB_BOT, round(CAB_H + CAB_TOP, 2)],
+        'cab_extent_gltf': dict(x=[-0.15, round(CAB_SIDE + CAB_NOSE + 0.06, 2)], y=[-CAB_BOT, round(CAB_H + CAB_TOP, 2)],
                                 z=[-CAB_W, CAB_W]),
         'cab_travel_floor_y': [1.0, 147.5],
     }

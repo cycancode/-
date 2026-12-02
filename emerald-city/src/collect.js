@@ -13,12 +13,12 @@ export class Pearls {
     this.items = spots.map(([name, x, z]) => { const c = colliderAt(x, z); return { name, x, z, y: (c && c.top < 1e8 ? c.top : Math.max(groundHeight(x, z), 0)) + 1.3, got: false }; });
     if (summit) this.items.push({ name: 'the summit of Mount Rainier', x: summit[0] + 4, z: summit[2] + 4, y: summit[1] + 2.2, got: false });
     this.total = this.items.length; this.found = 0;
-    const geo = new THREE.SphereGeometry(0.42, 24, 16);
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffc23a, emissive: 0xff9a1a, emissiveIntensity: 2.2, roughness: 0.25, metalness: 0.6 });
+    const geo = new THREE.SphereGeometry(0.34, 24, 16);
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffc23a, emissive: 0xff9a1a, emissiveIntensity: 1.3, roughness: 0.25, metalness: 0.6 });
     const beamMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `varying vec2 vUv; void main(){ gl_FragColor = vec4(vec3(1.0, 0.72, 0.2) * 1.4 * pow(1.0 - vUv.y, 2.0), 1.0); }`,
+      fragmentShader: `varying vec2 vUv; void main(){ gl_FragColor = vec4(vec3(1.0, 0.72, 0.2) * 0.45 * pow(1.0 - vUv.y, 2.0), 1.0); }`,
     });
     const beamGeo = new THREE.CylinderGeometry(0.16, 0.16, 60, 10, 1, true).translate(0, 30, 0);
     this.group = new THREE.Group();

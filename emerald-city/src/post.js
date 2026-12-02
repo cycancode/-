@@ -195,7 +195,9 @@ const SSRShader = {
             prev = p; travelled += stepLen; p += R * stepLen; stepLen *= 1.13;
           }
           if (hit.x >= 0.0) {
-            vec3 rc = texture2D(tDiffuse, hit).rgb;
+            float rr = (0.0025 + 0.012 * (1.0 - mask)) * (0.6 + 0.4 * j);
+            vec3 rc = (texture2D(tDiffuse, hit).rgb * 2.0 + texture2D(tDiffuse, hit + vec2(rr, 0.0)).rgb + texture2D(tDiffuse, hit - vec2(rr, 0.0)).rgb
+                     + texture2D(tDiffuse, hit + vec2(0.0, rr * 1.6)).rgb + texture2D(tDiffuse, hit - vec2(0.0, rr * 0.6)).rgb) / 6.0;
             float F = 0.06 + 0.94 * pow(1.0 - max(dot(-V, N), 0.0), 5.0);
             vec2 e = smoothstep(vec2(0.0), vec2(0.08), hit) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - hit);
             float w = mask * (0.30 + 0.70 * F) * e.x * e.y * smoothstep(0.35, 0.1, R.z);

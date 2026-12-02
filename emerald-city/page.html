@@ -92,6 +92,11 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
 #prompt{left:50%;bottom:max(24px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 420px)}
 #prompt>span{background:var(--glass2);padding:7px 14px 7px 8px;border-radius:999px;font-size:15px;font-weight:500;display:inline-flex;align-items:center;white-space:nowrap;animation:pop .25s ease}
 @keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+#banner{left:50%;top:27%;transform:translate(-50%,-6px);text-align:center;opacity:0;transition:opacity .45s ease,transform .45s ease;width:min(760px,calc(100vw - 32px))}
+#banner.on{opacity:1;transform:translate(-50%,0)}
+#banner small{display:block;font:700 14px/1 var(--text);letter-spacing:.4em;color:var(--amber);margin-bottom:10px}
+#banner b{display:block;font:900 clamp(38px,6vw,72px)/1 var(--display);letter-spacing:.08em;text-shadow:0 2px 0 rgba(0,0,0,.35),0 0 30px rgba(0,0,0,.5)}
+#banner span{display:block;margin-top:12px;font-size:17px;font-weight:500;text-shadow:0 1px 3px rgba(0,0,0,.8)}
 #photo{left:50%;top:calc(20px + env(safe-area-inset-top,0px));transform:translateX(-50%);font-size:13px;letter-spacing:.1em;color:var(--dim)}
 @media (max-width:760px){#prompt{max-width:calc(100vw - 32px);bottom:calc(max(24px,env(safe-area-inset-bottom,0px)) + 168px)}#tl{width:calc(100vw - 150px)}#area b{font-size:28px}}
 
@@ -173,6 +178,7 @@ body.touch #tl{width:min(360px,calc(100vw - 360px))}
   <div id="radar" class="pin sh"><canvas id="radar-cv" width="352" height="352"></canvas><div id="street"></div></div>
   <div id="speedo" class="pin sh"><div id="sub"></div><div class="rd"><span id="spd">0</span><span class="u"><span id="gear">N</span><small id="unit">公里/时</small></span></div></div>
   <div id="prompt" class="pin"></div>
+  <div id="banner" class="pin"><small id="ban-top"></small><b id="ban-main"></b><span id="ban-sub"></span></div>
 </div>
 <div id="photo" class="pin sh" hidden>拍照模式 · 拖动或移动鼠标看 · WASD 移动 · Q/E 升降 · 滚轮缩放 · P 退出</div>
 

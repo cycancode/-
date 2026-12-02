@@ -617,7 +617,15 @@ function boot() {
       const ev = errands.update(sdt, t, who ? who.pos : null, who ? who.speed : 0);
       if (ev) { hud.say(ev.say, ev.secs); if (ev.paid) sound.chime?.(); else if (ev.failed) sound.thud(0.4); }
       { const st = story.target(); storyBeam.visible = !!st && playing(mode); if (st) { storyBeam.position.set(st[0], Math.max(groundHeight(st[0], st[1]), 0), st[1]); storyBeam.userData.mat.uniforms.uTime.value = t; } }
-      if (playing(mode)) { const sl = story.update({ mode, walker, player, plane, diver, needleBase: needle.base, dev: state.dev }); if (sl) { hud.say(sl, 9); sound.chime?.(); } }
+      if (playing(mode)) {
+        const sl = story.update({ mode, walker, player, plane, diver, needleBase: needle.base, dev: state.dev });
+        if (sl) {
+          const [line, ...rest] = sl.split(' · ');
+          $('ban-top').textContent = `主线 ${story.i}/${story.steps.length}`; $('ban-main').textContent = story.finished ? '全部完成' : '目标完成'; $('ban-sub').textContent = line;
+          $('banner').classList.add('on'); state.bannerT = 3.6; hud.say(rest.join(' · ') || line, 8); sound.chime?.(); setTimeout(() => sound.chime?.(), 260);
+        }
+      }
+      if (state.bannerT > 0 && (state.bannerT -= dt) <= 0) $('banner').classList.remove('on');
       const rv = races.update(sdt, mode === 'drive' ? player : null);
       if (rv) { if (rv.say) hud.say(rv.say, rv.secs); if (rv.good) sound.chime?.(); }
       const whoP = mode === 'walk' ? walker.pos : mode === 'drive' ? _a.copy(player.pos).setY(player.y + 0.6) : mode === 'dive' ? diver.pos : mode === 'fly' ? plane.pos : null;

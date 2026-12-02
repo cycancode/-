@@ -48,7 +48,7 @@ export function pedGeometry() {
 
 /** Citizen modelled in Blender (assets/citizen.glb): limb and zone ride in the vertex colour, AO in its blue channel. */
 export const hasCitizenAsset = () => !!ASSETS.citizen;
-export const CITIZEN_RIG = { sh: 1.40, el: 1.12, hip: 0.90, kn: 0.49 };      // joint heights of the Blender citizen
+export const CITIZEN_RIG = { sh: 1.340, el: 1.072, hip: 0.900, kn: 0.490 };      // joint heights of the Blender citizen
 export function citizenGeometry() {
   const glb = parseGLB(ASSETS.citizen), merged = [...mergeByMaterial(glb).values()];
   const geo = merged[0].geometry, col = geo.attributes.color, n = geo.attributes.position.count;
@@ -61,33 +61,43 @@ export function citizenGeometry() {
 
 export function pedMaterial(rig = { sh: 1.43, el: 1.15, hip: 0.93, kn: 0.50 }, hi = false) {
   const f = (x) => x.toFixed(4);
-  return patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }), {
+  const mat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }), {
     vertPars: /* glsl */ `attribute vec2 aRig; attribute vec4 aPed; attribute vec3 aTop; attribute vec3 aBot;
       flat varying float vZone; flat varying vec3 vTop; flat varying vec3 vBot; flat varying float vSeed; varying vec3 vLocal; varying float vAO;
       ${hi ? 'attribute float aAO;' : ''}
       const float SH = ${f(rig.sh)}, EL = ${f(rig.el)}, HIP = ${f(rig.hip)}, KN = ${f(rig.kn)};
-      vec3 rX(vec3 p, float a, float py){ float c = cos(a), s = sin(a), y = p.y - py; return vec3(p.x, py + y * c - p.z * s, y * s + p.z * c); }`,
+      vec3 rX(vec3 p, float a, float py){ float c = cos(a), s = sin(a), y = p.y - py; return vec3(p.x, py + y * c - p.z * s, y * s + p.z * c); }
+      float gLimb, gSw, gWalk, gCup, thL, thR, knL, knR, arL, arR, elL, elR;
+      // joint angles for this citizen this frame; shared by the normal and the position
+      void pedPose(){
+        gLimb = floor(aRig.x + 0.5);
+        float ph = uTime * aPed.y * 5.0 + aPed.x, walk = step(0.02, aPed.y), fl = aPed.z, var = aPed.w;
+        float sw = sin(ph), cw = cos(ph), tw = uTime * 19.0 + aPed.x * 7.0;
+        gSw = sw; gWalk = walk;
+        thL = -0.50 * sw * walk + fl * sin(tw) * 1.2; thR = 0.50 * sw * walk + fl * sin(tw + 2.1) * 1.2;
+        knL = walk * (0.10 + 0.85 * max(0.0, cw)) + fl * (0.6 + 0.6 * sin(tw * 1.3)); knR = walk * (0.10 + 0.85 * max(0.0, -cw)) + fl * (0.6 + 0.6 * cos(tw * 1.1));
+        arL = 0.42 * sw * walk + fl * (sin(tw * 1.4 + 1.0) * 1.6 - 1.2); arR = -0.42 * sw * walk + fl * (cos(tw * 1.2) * 1.6 - 1.2);
+        elL = -walk * (0.22 + 0.22 * max(0.0, -sw)) - fl * 0.8; elR = -walk * (0.22 + 0.22 * max(0.0, sw)) - fl * 0.8;
+        float idle = 1.0 - max(walk, fl);
+        float phone = idle * step(0.5, fract(var * 1.7));                 // standing citizens check their phones or film you
+        arR += -0.95 * phone; elR += -1.55 * phone;
+        gCup = step(0.62, fract(var * 5.3)) * (1.0 - fl);                // coffee carriers keep the cup arm steady, walking or not
+        arR = mix(arR, -0.25, gCup); elR = mix(elR, -1.32, gCup);
+      }
+      vec3 pedNormal(vec3 n){
+        float a = gLimb == 1.0 ? arL : gLimb == 2.0 ? arL + elL : gLimb == 3.0 ? arR : gLimb == 4.0 ? arR + elR : gLimb == 5.0 ? thL : gLimb == 6.0 ? thL + knL : gLimb == 7.0 ? thR : gLimb == 8.0 ? thR + knR : 0.0;
+        float c = cos(a), s = sin(a); return vec3(n.x, n.y * c - n.z * s, n.y * s + n.z * c);
+      }`,
     vertBegin: /* glsl */ `
-      float limb = floor(aRig.x + 0.5), zone = floor(aRig.y + 0.5);
-      float ph = uTime * aPed.y * 5.0 + aPed.x, walk = step(0.02, aPed.y), fl = aPed.z, var = aPed.w;
-      float sw = sin(ph), cw = cos(ph), tw = uTime * 19.0 + aPed.x * 7.0;
-      float thL = -0.50 * sw * walk + fl * sin(tw) * 1.2, thR = 0.50 * sw * walk + fl * sin(tw + 2.1) * 1.2;
-      float knL = walk * (0.10 + 0.85 * max(0.0, cw)) + fl * (0.6 + 0.6 * sin(tw * 1.3)), knR = walk * (0.10 + 0.85 * max(0.0, -cw)) + fl * (0.6 + 0.6 * cos(tw * 1.1));
-      float arL = 0.42 * sw * walk + fl * (sin(tw * 1.4 + 1.0) * 1.6 - 1.2), arR = -0.42 * sw * walk + fl * (cos(tw * 1.2) * 1.6 - 1.2);
-      float elL = -walk * (0.22 + 0.22 * max(0.0, -sw)) - fl * 0.8, elR = -walk * (0.22 + 0.22 * max(0.0, sw)) - fl * 0.8;
-      float idle = 1.0 - max(walk, fl);
-      float phone = idle * step(0.5, fract(var * 1.7));                 // standing citizens check their phones or film you
-      arR += -0.95 * phone; elR += -1.55 * phone;
-      float cup = step(0.62, fract(var * 5.3)) * (1.0 - fl);           // coffee carriers keep the cup arm steady
-      arR = mix(arR, -0.25, cup * walk); elR = mix(elR, -1.25, cup * walk);
+      float limb = gLimb, zone = floor(aRig.y + 0.5), var = aPed.w;
       vec3 q = transformed;
       if (limb == 1.0) q = rX(q, arL, SH); else if (limb == 2.0) q = rX(rX(q, elL, EL), arL, SH);
       else if (limb == 3.0) q = rX(q, arR, SH); else if (limb == 4.0) q = rX(rX(q, elR, EL), arR, SH);
       else if (limb == 5.0) q = rX(q, thL, HIP); else if (limb == 6.0) q = rX(rX(q, knL, KN), thL, HIP);
       else if (limb == 7.0) q = rX(q, thR, HIP); else if (limb == 8.0) q = rX(rX(q, knR, KN), thR, HIP);
-      q.y += abs(sw) * 0.028 * walk; q.x += sw * 0.012 * walk * step(0.5, 1.0 - limb * 0.0) * smoothstep(0.9, 1.5, q.y);
+      q.y += abs(gSw) * 0.028 * gWalk; q.x += gSw * 0.012 * gWalk * smoothstep(0.9, 1.5, q.y);
       // optional kit: collapse the pieces this citizen is not wearing
-      if ((zone == 5.0 && fract(var * 3.7) < 0.58) || (zone == 6.0 && fract(var * 7.9) < 0.6) || (zone == 7.0 && fract(var * 11.3) < 0.72) || (zone == 8.0 && cup < 0.5)
+      if ((zone == 5.0 && fract(var * 3.7) < 0.58) || (zone == 6.0 && fract(var * 7.9) < 0.6) || (zone == 7.0 && fract(var * 11.3) < 0.72) || ((zone == 8.0 || (zone == 11.0 && limb == 4.0)) && gCup < 0.5)
         || (zone == 9.0 && fract(var * 17.3) < 0.72) || (zone == 10.0 && fract(var * 23.1) < 0.74)) q = vec3(0.0, 1.3, 0.0);
       vAO = ${hi ? 'aAO' : '1.0'};
       transformed = q; vZone = zone; vTop = aTop; vBot = aBot; vSeed = var; vLocal = position;`,
@@ -106,8 +116,12 @@ export function pedMaterial(rig = { sh: 1.43, el: 1.15, hip: 0.93, kn: 0.50 }, h
         normal = normalize(normal + vec3(wr - 0.5, 0.0, 0.0) * 0.4);
       }
       diffuseColor.rgb = col * mix(0.62, 1.0, vAO); roughnessFactor = vZone < 0.5 ? 0.6 : 0.85; gAmbOcc = 0.85 * mix(0.5, 1.0, vAO);`,
-    key: 'ped' + (hi ? 'hi' : '') + f(rig.sh) + f(rig.kn),
+    key: 'pedn' + (hi ? 'hi' : '') + f(rig.sh) + f(rig.kn),
   });
+  // limbs turn their normals as well as their vertices (the shared patch has no hook that early)
+  const base = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => { base(sh, r); sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\npedPose(); objectNormal = pedNormal(objectNormal);'); };
+  return mat;
 }
 
 const TOPS = [[0.05, 0.06, 0.08], [0.10, 0.16, 0.26], [0.28, 0.07, 0.07], [0.07, 0.20, 0.14], [0.42, 0.42, 0.40], [0.50, 0.30, 0.08], [0.16, 0.16, 0.18], [0.55, 0.55, 0.52], [0.05, 0.30, 0.32], [0.36, 0.22, 0.30], [0.60, 0.48, 0.10], [0.08, 0.10, 0.20]];

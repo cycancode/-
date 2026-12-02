@@ -53,7 +53,7 @@ Append `?view=car` (or `hero`, `plane`, `diver`, `chute`, `peds`, `tree`, `fir`,
 
 ## Assets
 
-The Space Needle, the hero, the hero car, the traffic cars and the Queen Anne
+The Space Needle, the hero, the citizens, the hero car, the traffic cars and the Queen Anne
 houses are modelled in Blender by
 scripts in `blender/` (run with Blender's Python module, `bpy`), reviewed with Cycles renders, exported to `assets/*.glb`
 and embedded in the bundle by `build.mjs`. If an asset is missing the game falls back to its procedural version.

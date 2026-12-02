@@ -65,7 +65,7 @@ WRIST_Y = 0.832
 HEAD_C = np.array([0.0, 1.585, 0.010])      # ray centre of the head sculpt (head space)
 HEAD_OFF = np.array([0.0, 0.0, 0.016])      # head space -> model space: the head sits forward of the shoulders
 TORSO_LEAN = 0.011                          # the chest sits this far forward of the hip / shoulder pivots
-CHILD_CAP = 0.975           # the child's hidden joint cap is this much smaller than the parent's
+CHILD_CAP = 0.94            # the child's hidden joint cap is this much smaller than the parent's, so it never shows through its facets
 
 LIMB_NAMES = ['torso', 'L upper arm', 'L forearm', 'R upper arm', 'R forearm', 'L thigh', 'L shin', 'R thigh', 'R shin']
 ZONE_NAMES = ['skin', 'jacket', 'trousers', 'dark', 'hair', 'backpack', 'long hair', 'beanie', 'cup', 'glasses',

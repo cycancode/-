@@ -275,8 +275,13 @@ def setup(samples, res):
     e = nt.nodes.new('ShaderNodeEmission')
     e.inputs['Color'].default_value = (1, 0, 1, 1)
     e.inputs['Strength'].default_value = 3.0
+    lp = nt.nodes.new('ShaderNodeLightPath')                 # only what the camera sees directly counts
+    mul = nt.nodes.new('ShaderNodeMath')
+    mul.operation = 'MULTIPLY'
+    nt.links.new(g.outputs['Backfacing'], mul.inputs[0])
+    nt.links.new(lp.outputs['Is Camera Ray'], mul.inputs[1])
     mix = nt.nodes.new('ShaderNodeMixShader')
-    nt.links.new(g.outputs['Backfacing'], mix.inputs[0])
+    nt.links.new(mul.outputs[0], mix.inputs[0])
     nt.links.new(b.outputs[0], mix.inputs[1])
     nt.links.new(e.outputs[0], mix.inputs[2])
     nt.links.new(mix.outputs[0], out.inputs['Surface'])

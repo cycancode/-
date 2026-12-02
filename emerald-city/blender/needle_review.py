@@ -38,7 +38,7 @@ def review_material(name, mode):
         b.inputs['Emission Color'].default_value = (*col, 1)
         b.inputs['Emission Strength'].default_value = emit
     surf = b.outputs[0]
-    if name == 'needle_glass' and mode != 'ao':
+    if name == 'needle_glass' and mode == 'beauty':
         # COLOR_0 alpha is the opacity hint (clear barrier glass = 0.3)
         a = nt.nodes.new('ShaderNodeVertexColor')
         a.layer_name = 'Color'

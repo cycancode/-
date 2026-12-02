@@ -43,7 +43,7 @@ export function createBlocks(placements) {
         if (tint) { const k = BRICKS[p.paint % BRICKS.length]; m.setColorAt(i, c.setRGB(Math.min(1, k[0] * 1.35), Math.min(1, k[1] * 1.35), Math.min(1, k[2] * 1.35))); }
       });
       m.castShadow = !glass; m.receiveShadow = true; m.frustumCulled = false;
-      group.add(...splitInstanced(m, 200));
+      group.add(...splitInstanced(m, 130));
     }
   });
   return group;

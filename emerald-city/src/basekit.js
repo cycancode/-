@@ -12,6 +12,7 @@ export const hasBaseKit = () => !!ASSETS.base_kit;
 /** placements: [{ x, y, z, rot, sx, sy, type (index into BASE.names), tint: [r, g, b] }] */
 export function createBaseKit(placements) {
   const group = new THREE.Group(); if (!hasBaseKit() || !placements.length) return group;
+  group.userData.cullDist = 230;          // street furniture for the eye: not drawn from across town
   const G = parseGLB(ASSETS.base_kit);
   BASE.names.forEach((name, ti) => {
     const list = placements.filter((p) => p.type === ti); if (!list.length) return;
@@ -33,8 +34,8 @@ export function createBaseKit(placements) {
         mm.compose(v.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.rot), s.set(p.sx, p.sy, 1)); m.setMatrixAt(i, mm);
         if (tint) m.setColorAt(i, c.setRGB(Math.min(1, p.tint[0] * 1.5 + 0.03), Math.min(1, p.tint[1] * 1.5 + 0.03), Math.min(1, p.tint[2] * 1.5 + 0.03)));
       });
-      m.castShadow = !glass; m.receiveShadow = true; m.frustumCulled = false;
-      group.add(...splitInstanced(m, 200));
+      m.castShadow = false; m.receiveShadow = true; m.frustumCulled = false;        // they stand against a tower wall that already casts the shadow
+      group.add(...splitInstanced(m, 140));
     }
   });
   return group;

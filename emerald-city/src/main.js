@@ -18,6 +18,7 @@ import { Particles } from './particles.js';
 import { Story } from './story.js';
 import { buildCityHeights } from './skyvis.js';
 import { updateShopLight } from './cafe.js';
+import { Pad, TouchStick, MapView, PLACES, promptsHTML, showControls } from './ui.js';
 import { Traffic } from './traffic.js';
 import { Police } from './police.js';
 import { createFun } from './fun.js';
@@ -35,8 +36,8 @@ const SHOT = params.has('shot');
 const NORENDER = params.has('norender');      // automated playthroughs: run the game, skip the drawing
 
 const PRESETS = [
-  { name: 'Golden hour', hour: 18.62 }, { name: 'Dusk', hour: 19.42 }, { name: 'Night', hour: 22.0 },
-  { name: 'Midday', hour: 12.6 }, { name: 'Morning', hour: 7.15 },
+  { name: '黄金时刻', hour: 18.62 }, { name: '黄昏', hour: 19.42 }, { name: '夜晚', hour: 22.0 },
+  { name: '正午', hour: 12.6 }, { name: '清晨', hour: 7.15 },
 ];
 // Detail levels trade shadows and anti-aliasing, not sharpness: every level renders at least one buffer pixel per
 // CSS pixel, and as many device pixels as its budget allows (up to 2x).
@@ -47,23 +48,23 @@ const QUALITY = {
   Low: { px: 1.6e6, min: 0.85, shadow: 2048, range: 110, near: 0, nearRange: 44, treeShadows: false, samples: 2 },
 };
 const SPOTS = [
-  { name: 'Kerry Park', x: 98.25, z: -668, h: 0 }, { name: 'Seattle Center', x: 198.25, z: -210, h: 0 },
-  { name: 'Downtown', x: 398.25, z: 700, h: 0 }, { name: 'Waterfront', x: -1.75, z: 560, h: 0 }, { name: 'Pioneer Square', x: 201.75, z: 1600, h: Math.PI },
+  { name: 'Kerry Park', x: 98.25, z: -668, h: 0 }, { name: '西雅图中心', x: 198.25, z: -210, h: 0 },
+  { name: '市中心', x: 398.25, z: 700, h: 0 }, { name: '海滨', x: -1.75, z: 560, h: 0 }, { name: '先锋广场', x: 201.75, z: 1600, h: Math.PI },
 ];
 const FLY_SPOTS = [
-  { name: 'Elliott Bay · water take-off', kind: 'water' },
-  { name: 'Over downtown', kind: 'air', o: { x: -520, y: 430, z: -700, heading: 0.62, speed: 58 } },
-  { name: 'Kerry Park fly-by', kind: 'air', o: { x: 60, y: 210, z: -1500, heading: 0.22, speed: 55 } },
-  { name: 'Rainier approach', kind: 'air', o: { x: RAINIER.x + 300, y: 2300, z: 7800, heading: -0.03, speed: 62, throttle: 0.9 } },
-  { name: 'Rainier summit', kind: 'air', o: { x: RAINIER.x - 2600, y: 3250, z: RAINIER.z - 2200, heading: 0.9, speed: 60, throttle: 0.9 } },
+  { name: '艾略特湾 · 水面起飞', kind: 'water' },
+  { name: '市中心上空', kind: 'air', o: { x: -520, y: 430, z: -700, heading: 0.62, speed: 58 } },
+  { name: '飞越 Kerry Park', kind: 'air', o: { x: 60, y: 210, z: -1500, heading: 0.22, speed: 55 } },
+  { name: '飞向雷尼尔山', kind: 'air', o: { x: RAINIER.x + 300, y: 2300, z: 7800, heading: -0.03, speed: 62, throttle: 0.9 } },
+  { name: '雷尼尔山顶', kind: 'air', o: { x: RAINIER.x - 2600, y: 3250, z: RAINIER.z - 2200, heading: 0.9, speed: 60, throttle: 0.9 } },
 ];
 const TARGET = [285, 30];        // the bullseye painted on the Seattle Center plaza
 const DIVE_SPOTS = [
-  { name: 'Seattle Center', x: TARGET[0] - 380, y: 2500, z: TARGET[1] - 520, heading: 0.63 },
-  { name: 'Space Needle', x: NEEDLE.x - 60, y: 1500, z: NEEDLE.z - 260, heading: 0.2 },
-  { name: 'Downtown towers', x: 300, y: 1900, z: 760, heading: 0.4 },
-  { name: 'Elliott Bay', x: -420, y: 1600, z: 300, heading: 1.2 },
-  { name: 'Rainier summit', x: RAINIER.x - 250, y: 4450, z: RAINIER.z - 500, heading: 0.4 },
+  { name: '西雅图中心', x: TARGET[0] - 380, y: 2500, z: TARGET[1] - 520, heading: 0.63 },
+  { name: '太空针塔', x: NEEDLE.x - 60, y: 1500, z: NEEDLE.z - 260, heading: 0.2 },
+  { name: '市中心高楼', x: 300, y: 1900, z: 760, heading: 0.4 },
+  { name: '艾略特湾', x: -420, y: 1600, z: 300, heading: 1.2 },
+  { name: '雷尼尔山顶', x: RAINIER.x - 250, y: 4450, z: RAINIER.z - 500, heading: 0.4 },
 ];
 
 function boot() {
@@ -81,6 +82,8 @@ function boot() {
   const props = createProps(city, needle); scene.add(props.group);
   const rain = createRain(); scene.add(rain);
   buildCityHeights();
+  // groups of small-scale dressing that are hidden chunk by chunk beyond their useful distance
+  const cullGroups = []; scene.traverse((o) => { if (o.userData.cullDist) cullGroups.push(o); });
   const player = new Player(scene);
   const plane = new Aircraft(scene);
   const diver = new Skydiver(scene);
@@ -127,13 +130,19 @@ function boot() {
   addEventListener('resize', resize);
 
   // ---------- UI ----------
-  const chips = { time: $('c-time'), weather: $('c-weather'), quality: $('c-quality') };
-  const mkChip = (parent, label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = label; b.addEventListener('click', () => { fn(); canvas.focus(); }); parent.appendChild(b); return b; };
-  const chipEls = { time: PRESETS.map((p, i) => mkChip(chips.time, p.name, () => setPreset(i))), weather: [mkChip(chips.weather, 'Clear', () => setRain(0)), mkChip(chips.weather, 'Rain', () => setRain(1))], quality: Object.keys(QUALITY).map((k) => mkChip(chips.quality, k, () => { state.userQ = true; setQuality(k); })) };
+  const QCN = { Ultra: '极致', High: '高', Medium: '中', Low: '低' }, chipSets = [];
+  const mkChip = (parent, label, fn, v) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = label; b.dataset.v = v; b.addEventListener('click', fn); parent.appendChild(b); return b; };
+  for (const [t, w, q] of [['c-time', 'c-weather', 'c-quality'], ['pc-time', 'pc-weather', 'pc-quality']]) chipSets.push({
+    time: PRESETS.map((p, i) => mkChip($(t), p.name, () => setPreset(i), i)),
+    weather: [mkChip($(w), '晴', () => setRain(0), 0), mkChip($(w), '雨', () => setRain(1), 1)],
+    quality: Object.keys(QUALITY).map((k) => mkChip($(q), QCN[k], () => { state.userQ = true; setQuality(k); }, k)),
+  });
   function syncChips() {
-    chipEls.time.forEach((b, i) => b.setAttribute('aria-pressed', i === state.preset));
-    chipEls.weather.forEach((b, i) => b.setAttribute('aria-pressed', i === (state.rainTarget > 0.5 ? 1 : 0)));
-    chipEls.quality.forEach((b) => b.setAttribute('aria-pressed', b.textContent === state.quality));
+    for (const cs of chipSets) {
+      cs.time.forEach((b, i) => b.setAttribute('aria-pressed', i === state.preset));
+      cs.weather.forEach((b, i) => b.setAttribute('aria-pressed', i === (state.rainTarget > 0.5 ? 1 : 0)));
+      cs.quality.forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === state.quality));
+    }
   }
   function setPreset(i) {
     state.preset = (i + PRESETS.length) % PRESETS.length;
@@ -141,7 +150,7 @@ function boot() {
     state.hourTarget = t; syncChips();
     if (state.mode !== 'title') hud.say(PRESETS[state.preset].name);
   }
-  function setRain(v) { state.rainTarget = v; syncChips(); if (state.mode !== 'title') hud.say(v ? 'Rain rolling in off the Sound' : 'Clearing up'); }
+  function setRain(v) { state.rainTarget = v; syncChips(); if (state.mode !== 'title') hud.say(v ? '海湾上飘来了雨' : '雨停了'); }
   const touchDevice = matchMedia('(pointer: coarse)').matches;
   const playing = (m) => m === 'drive' || m === 'fly' || m === 'dive' || m === 'walk';
   const fly = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, fov: 50 };
@@ -151,18 +160,25 @@ function boot() {
     $('title').classList.toggle('gone', m !== 'title');
     $('hud').hidden = false; $('hud').classList.toggle('off', !playing(m) || !state.hudOn);
     $('photo').hidden = m !== 'photo';
-    $('touch').hidden = !(playing(m) && touchDevice);
-    $('t-act').textContent = m === 'dive' ? 'OPEN' : m === 'drive' ? 'EXIT' : 'JUMP'; $('t-act').hidden = false;
+    $('touch').hidden = !(playing(m) && touchDevice); state.touchKey = '';
     if (m !== 'walk' && m !== 'photo' && m !== 'title') walker.root.visible = false;
-    if (playing(m)) { sound.start(); canvas.focus(); hud.lastDistrict = ''; }
+    if (playing(m)) { sound.start(); canvas.focus(); hud.lastDistrict = ''; hud.tick = 0; }
     if (m === 'drive') rig.snap();
     if (m === 'photo') { fly.pos.copy(camera.position); const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ'); fly.yaw = e.y; fly.pitch = e.x; fly.fov = camera.fov; sound.start(); }
   }
-  function startDrive() { diver.root.visible = false; diver.state = 'idle'; walker.root.visible = false; state.inCar = true; setMode('drive'); if (!state.tipped) { state.tipped = true; hud.say('SHIFT nitro · B horn · Z slow-mo · look for the orange ramps', 7); } }
+  // first-time help for each mode, in the words of the device being used
+  const TIPS = {
+    walk: { kb: 'WASD 移动 · 鼠标看四周 · Shift 冲刺 · 空格 跳，空中再按扇翅膀，按住滑翔 · F 上车', pad: '左摇杆 移动 · 右摇杆 看 · X 冲刺 · A 跳，按住滑翔 · Y 上车', touch: '左边拖动走路 · 右边拖动看四周 · 「跳」按住可以滑翔' },
+    drive: { kb: 'W/S 油门和刹车 · A/D 转向 · 空格 手刹漂移 · Shift 氮气 · F 下车 · 找找橙色跳台', pad: 'RT/LT 油门刹车 · 左摇杆 转向 · A 手刹 · X 氮气 · Y 下车', touch: '左边摇杆：上推加速，下拉刹车，左右转向' },
+    fly: { kb: 'W 推油门，到约 130 公里/时按住 ↓ 起飞 · ←→ 横滚 · A/D 方向舵 · J 跳伞', pad: 'RT 推油门，起速后左摇杆往后拉起飞 · 左摇杆 横滚 · RB 跳伞', touch: '「油门+」加速，起速后摇杆往下拉起飞 · 「跳伞」跳下去' },
+    dive: { kb: 'W 向前冲 · S 减速 · A/D 转向 · 空格 开伞', pad: '左摇杆 方向 · A 开伞', touch: '摇杆控制方向 · 「开伞」' },
+  };
+  function tipOnce(m) { state.tips = state.tips || {}; if (state.tips[m]) return; state.tips[m] = true; hud.say(TIPS[m][state.dev] || TIPS[m].kb, 9); }
+  function startDrive() { diver.root.visible = false; diver.state = 'idle'; walker.root.visible = false; state.inCar = true; setMode('drive'); tipOnce('drive'); }
   function startFly(i = 0) {
     const s = FLY_SPOTS[i]; plane.spawn(s.kind, s.o); flyCam.snap(); diver.root.visible = false; diver.state = 'idle'; state.inCar = false;
     setMode('fly');
-    hud.say(s.kind === 'water' ? 'W throttle up · hold ↓ to lift off at 70 kt · ← → bank · J to jump' : s.name + ' · ↑ ↓ pitch · ← → bank · W S throttle · J to jump', 7);
+    if (state.tips && state.tips.fly) hud.say(s.name, 3); else tipOnce('fly');
   }
   const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _focus = new THREE.Vector3(), _sun = new THREE.Vector3(), _v2 = new THREE.Vector2();
   function startDive(i = -1) {
@@ -176,7 +192,7 @@ function boot() {
     }
     plane.auto = true; diveCam.snap(); state.landedShown = false; state.inCar = false;
     setMode('dive');
-    hud.say('W track forward · S slow down · A D turn · SPACE opens the parachute', 7);
+    tipOnce('dive');
   }
   // ---- on foot ----
   function startWalk(x, z, heading, y = null) {
@@ -186,76 +202,173 @@ function boot() {
       const h = player.heading; x = player.pos.x + Math.cos(h) * 1.75; z = player.pos.z - Math.sin(h) * 1.75; heading = h;
     }
     walker.place(x, z, heading, y); walkCam.snap(walker); state.inCar = false; setMode('walk');
-    if (!state.tippedWalk) { state.tippedWalk = true; hud.say('WASD move · SHIFT sprint · SPACE jump, again to flap, hold to glide · B roar · X dance · E drive', 9); }
+    tipOnce('walk');
   }
   function nearCar() { return Math.hypot(walker.pos.x - player.pos.x, walker.pos.z - player.pos.z) < 3.6 && Math.abs(walker.pos.y - player.y) < 2.5; }
   function callCar() {
     const x = clamp(Math.round(walker.pos.x / 100) * 100, 0, 800) - 1.75, z = clamp(walker.pos.z, -940, 1660);
-    player.place(x, z, 0); hud.say(`Your car is waiting on ${Math.hypot(x - walker.pos.x, z - walker.pos.z) < 60 ? 'the avenue beside you' : 'the nearest avenue'}`, 4);
+    player.place(x, z, 0); hud.say(Math.hypot(x - walker.pos.x, z - walker.pos.z) < 60 ? '车已经停在旁边的大道上' : '车停在最近的大道上，看雷达', 4);
   }
   function useKey() {
     const m = state.mode;
-    if (m === 'drive') { if (Math.abs(player.vf) > 3.5 || player.air) hud.say('Stop the car first', 2); else startWalk(); }
-    else if (m === 'walk') { if (nearCar()) startDrive(); else hud.say(`Your car is ${fmt(Math.hypot(walker.pos.x - player.pos.x, walker.pos.z - player.pos.z))} m away · R brings it round`, 4); }
+    if (m === 'drive') { if (Math.abs(player.vf) > 3.5 || player.air) hud.say('先把车停下', 2); else startWalk(); }
+    else if (m === 'walk') { if (nearCar()) startDrive(); else hud.say(`你的车在 ${fmt(Math.hypot(walker.pos.x - player.pos.x, walker.pos.z - player.pos.z))} 米外 · 按 R 把车叫过来`, 4); }
     else if (m === 'dive' && diver.state === 'landed') walkFromLanding();
   }
   function walkFromLanding() { const L = diver.landing; startWalk(L.x, L.z, diver.heading, L.kind === 'water' ? null : L.y); }
   function roar() {
     walker.roar = 1; walker.dance = false; sound.roar?.();
-    hud.say('Rawr.', 2);
+    hud.say('嗷呜！', 2);
   }
   function backToCar() {
     const x = clamp(Math.round(diver.pos.x / 100) * 100, 0, 800) - 1.75, z = clamp(diver.pos.z, -940, 1660);
     if (diver.state === 'landed') player.place(x, z, 0);
     startDrive();
   }
-  $('b-drive').addEventListener('click', startDrive);
-  $('b-fly').addEventListener('click', () => startFly(0));
-  $('b-dive').addEventListener('click', () => startDive(0));
-  $('b-photo').addEventListener('click', () => setMode('photo'));
-  $('b-walk').addEventListener('click', () => startWalk());
+  // the main way in: on foot on the waterfront, car parked beside you, first objective a few steps away
+  function startGame() { const s = SPOTS[3]; player.place(s.x, s.z, 0); startWalk(-14.5, 558.5, -1.75); lockPointer(); }
+  const syncStart = () => { $('b-start').firstChild.textContent = story.i > 0 && !story.finished ? '继续游戏' : '开始游戏'; $('b-start-sub').textContent = story.finished ? '主线已完成 · 城市随便逛' : story.i > 0 ? `主线第 ${story.i + 1}/${story.steps.length} 步 · 从海滨出发` : '从海滨出发 · 跟着雷达走'; };
+  syncStart();
+  $('b-start').addEventListener('click', startGame);
+  $('b-drive').addEventListener('click', () => { startDrive(); lockPointer(); });
+  $('b-fly').addEventListener('click', () => { startFly(0); lockPointer(); });
+  $('b-dive').addEventListener('click', () => { startDive(0); lockPointer(); });
+  $('b-photo').addEventListener('click', () => { setMode('photo'); lockPointer(); });
+  $('b-help').addEventListener('click', () => openControls());
 
   // ---------- input ----------
+  // One scheme in every mode: WASD / left stick to move, mouse / right stick to look, F / Y to get in or out,
+  // Space / A for the main action, Esc / Menu to pause, M / View for the map. Keyboard, gamepad and touch all
+  // end up in press() for actions and in the per-frame block in frame() for held controls.
   const keys = new Set();
-  const touch = { l: 0, r: 0, gas: 0, brk: 0 };
+  const touch = { a: 0, boost: 0, brk: 0 };
   let deployEdge = false;
-  function teleport(i) { const s = SPOTS[i]; player.place(s.x, s.z, s.h); rig.snap(); hud.say('Fast travel · ' + s.name); }
-  function action() { if (state.mode === 'fly') startDive(-1); else if (state.mode === 'dive') { if (diver.state === 'landed') walkFromLanding(); else deployEdge = true; } else if (state.mode === 'walk') { if (nearCar() && walker.onGround) useKey(); else walker.input.jump = true; } else if (state.mode === 'drive') useKey(); }
-  addEventListener('keydown', (e) => {
-    if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
-    if (e.target && e.target.tagName === 'BUTTON' && (e.code === 'Enter' || e.code === 'Space')) return;   // let the button act
-    const k = e.code;
-    if (/^Arrow|Space/.test(k)) e.preventDefault();
-    if (e.repeat) { keys.add(k); return; }
-    keys.add(k);
+  state.dev = touchDevice ? 'touch' : 'kb';
+  document.body.classList.toggle('touch', touchDevice);
+  const overlay = () => (!$('map').hidden ? 'map' : !$('controls').hidden ? 'controls' : !$('pause').hidden ? 'pause' : null);
+  function teleport(i) { const s = SPOTS[i]; player.place(s.x, s.z, s.h); rig.snap(); hud.say('快速旅行 · ' + s.name); }
+
+  // ---- mouse-look: click the game to capture the cursor; losing it (Esc, alt-tab) pauses ----
+  function lockPointer() {
+    if (touchDevice || SHOT || !(playing(state.mode) || state.mode === 'photo') || document.pointerLockElement === canvas) return;
+    try { const r = canvas.requestPointerLock?.(); if (r && r.catch) r.catch(() => {}); } catch { /* not allowed here: drag to look instead */ }
+  }
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement === canvas) return;
+    state.lockLostAt = performance.now();
+    if ((playing(state.mode) || state.mode === 'photo') && !overlay()) openPause();
+  });
+  function look(dx, dy) {
     const m = state.mode;
-    if (m === 'title') { if (k === 'Enter' || k === 'Space') startDrive(); if (k === 'KeyG') startFly(0); if (k === 'KeyJ') startDive(0); if (k === 'KeyE') startWalk(); if (k === 'KeyP') setMode('photo'); if (k === 'KeyT') setPreset(state.preset + 1); if (k === 'KeyN') setRain(state.rainTarget > 0.5 ? 0 : 1); return; }
-    if (k === 'Escape') setMode('title');
+    if (m === 'photo') { fly.yaw -= dx * 0.0032 * (fly.fov / 50); fly.pitch = clamp(fly.pitch - dy * 0.0032 * (fly.fov / 50), -1.5, 1.5); }
+    else if (m === 'drive') rig.orbit(dx, dy); else if (m === 'fly') flyCam.orbit(dx, dy); else if (m === 'dive') diveCam.orbit(dx, dy); else if (m === 'walk') walkCam.orbit(dx, dy);
+  }
+  addEventListener('mousemove', (e) => { if (document.pointerLockElement !== canvas || state.paused) return; state.dev = 'kb'; look(e.movementX * 0.75, e.movementY * 0.75); });
+
+  // ---- pause menu, map, controls ----
+  const focusables = (root) => [...root.querySelectorAll('button')].filter((b) => !b.hidden && b.offsetParent !== null);
+  function focusFirst(root) { const f = focusables(root)[0]; if (f) f.focus(); }
+  function moveFocus(d) {
+    const ov = overlay(), root = ov ? $(ov) : $('title'), list = focusables(root); if (!list.length) return;
+    const i = list.indexOf(document.activeElement); list[(i < 0 ? 0 : (i + d + list.length) % list.length)].focus();
+  }
+  function syncPauseMenu() {
+    const m = state.mode;
+    $('p-walk').hidden = m === 'walk'; $('p-drive').hidden = m === 'drive'; $('p-fly').hidden = m === 'fly'; $('p-dive').hidden = m === 'dive'; $('p-photo').hidden = m === 'photo';
+    $('p-walk').textContent = m === 'drive' ? '下车步行' : '步行';
+    $('p-drive').textContent = m === 'walk' ? '开车（把车叫过来）' : '开车';
+    $('p-sound').textContent = `声音：${sound.muted ? '关' : '开'}`;
+    $('p-full').textContent = document.fullscreenElement ? '退出全屏' : '全屏';
+  }
+  function openPause() {
+    if (!(playing(state.mode) || state.mode === 'photo')) return;
+    state.paused = true; keys.clear(); $('pause').hidden = false; $('map').hidden = true; syncPauseMenu();
+    if (document.pointerLockElement) document.exitPointerLock?.();
+    if (state.dev !== 'touch') focusFirst($('pause'));
+  }
+  function closeOverlays() { for (const id of ['pause', 'map', 'controls']) $(id).hidden = true; state.paused = false; keys.clear(); canvas.focus(); }
+  function resume() { closeOverlays(); if (state.dev === 'kb') lockPointer(); }
+  function openControls() { showControls(state.mode); $('controls').hidden = false; if (state.dev !== 'touch') focusFirst($('controls')); }
+  function closeTop() {
+    const ov = overlay();
+    if (ov === 'controls') { $('controls').hidden = true; if (!$('pause').hidden) focusFirst($('pause')); }
+    else if (ov) resume();
+  }
+  const choose = (fn) => () => { closeOverlays(); fn(); if (state.dev === 'kb') lockPointer(); };
+  $('p-resume').onclick = resume;
+  $('p-map').onclick = () => openMap();
+  $('p-walk').onclick = choose(() => (state.mode === 'dive' && diver.state === 'landed' ? walkFromLanding() : startWalk()));
+  $('p-drive').onclick = choose(() => { if (state.mode === 'walk' && !nearCar()) callCar(); startDrive(); });
+  $('p-fly').onclick = choose(() => startFly(0));
+  $('p-dive').onclick = choose(() => startDive(state.mode === 'fly' ? -1 : 0));
+  $('p-photo').onclick = choose(() => setMode('photo'));
+  $('p-sound').onclick = () => { sound.setMuted(!sound.muted); syncPauseMenu(); };
+  $('p-full').onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {}); setTimeout(syncPauseMenu, 400); };
+  $('p-help').onclick = () => openControls();
+  $('p-title').onclick = () => { closeOverlays(); setMode('title'); syncStart(); };
+  $('ctl-close').onclick = closeTop;
+
+  // ---- map and fast travel ----
+  const mapView = new MapView($('map-cv'), (pl) => { closeOverlays(); travel(pl); });
+  for (const pl of PLACES) { const b = document.createElement('button'); b.type = 'button'; b.className = 'mi'; b.textContent = pl.name; b.onclick = () => { closeOverlays(); travel(pl); }; $('map-places').appendChild(b); }
+  function drawMap() {
+    const m = state.mode, me = m === 'walk' ? [walker.pos.x, walker.pos.z, walker.heading] : m === 'drive' ? [player.pos.x, player.pos.z, player.heading] : m === 'fly' ? [plane.pos.x, plane.pos.z, plane.heading] : m === 'dive' ? [diver.pos.x, diver.pos.z, diver.heading] : [camera.position.x, camera.position.z, fly.yaw + Math.PI];
+    mapView.draw({ me, car: m === 'drive' ? null : [player.pos.x, player.pos.z], target: races.target() || story.target(), errand: errands.target(), races: races.starts.map((r) => [r.position.x, r.position.z]) });
+  }
+  function openMap() {
+    if (!(playing(state.mode) || state.mode === 'photo')) return;
+    state.paused = true; keys.clear(); $('pause').hidden = true; $('map').hidden = false;
+    if (document.pointerLockElement) document.exitPointerLock?.();
+    drawMap(); if (state.dev !== 'touch') focusFirst($('map'));
+  }
+  addEventListener('resize', () => { if (!$('map').hidden) drawMap(); });
+  function travel(pl) {
+    let x = pl.x, z = pl.z, h = pl.h || 0;
+    const k = clamp(Math.round(x / 100), 0, 8);
+    if (pl.street) { x = k * 100 + (x >= k * 100 ? 9.7 : -9.7); z = clamp(z, -950, 1670); h = 0; }      // onto the nearest avenue pavement
+    if (state.mode === 'drive') { player.place(k * 100 - 1.75, clamp(z, -940, 1660), 0); rig.snap(); }
+    else { player.place(k * 100 - 1.75, clamp(z + 9, -940, 1660), 0); startWalk(x, z, h); }
+    hud.say('快速旅行 · ' + pl.name, 3);
+  }
+
+  // ---- every action, from any device ----
+  function press(k) {
+    const m = state.mode, ov = overlay();
+    if (ov) {
+      const recent = performance.now() - (state.lockLostAt || 0) < 300;      // the Esc that released the cursor is not also a "close"
+      if ((k === 'Escape' && !recent) || ((k === 'KeyM' || k === 'Tab') && ov === 'map')) closeTop();
+      return;
+    }
+    if (m === 'title') {
+      if (k === 'Enter' || k === 'Space') startGame(); else if (k === 'KeyG') { startFly(0); lockPointer(); } else if (k === 'KeyJ') { startDive(0); lockPointer(); }
+      else if (k === 'KeyF' || k === 'KeyE') { startWalk(); lockPointer(); } else if (k === 'KeyP') setMode('photo'); else if (k === 'KeyT') setPreset(state.preset + 1); else if (k === 'KeyN') setRain(state.rainTarget > 0.5 ? 0 : 1);
+      return;
+    }
+    if (k === 'Escape') { if (performance.now() - (state.lockLostAt || 0) > 300) openPause(); }
+    else if (k === 'KeyM' || k === 'Tab') openMap();
     else if (k === 'KeyT') setPreset(state.preset + 1);
     else if (k === 'KeyN') setRain(state.rainTarget > 0.5 ? 0 : 1);
     else if (k === 'KeyP') setMode(m === 'photo' ? state.prev : 'photo');
     else if (k === 'KeyH') { state.hudOn = !state.hudOn; $('hud').classList.toggle('off', !state.hudOn || !playing(state.mode)); }
-    else if (k === 'KeyM') { sound.setMuted(!sound.muted); hud.say(sound.muted ? 'Sound off' : 'Sound on'); }
     else if (k === 'KeyO') { state.perf = !state.perf; $('perf').hidden = !state.perf; }
-    else if (k === 'KeyZ') { state.slow = !state.slow; hud.say(state.slow ? 'Slow motion' : 'Real time'); }
-    else if (k === 'KeyF') { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {}); }
-    else if (k === 'KeyE' && m !== 'photo') useKey();
+    else if (k === 'KeyZ') { state.slow = !state.slow; hud.say(state.slow ? '慢动作' : '正常速度'); }
+    else if ((k === 'KeyF' || k === 'KeyE') && m !== 'photo') { if (m === 'dive' && diver.state === 'landed') backToCar(); else useKey(); }
     else if (k === 'KeyG') { if (m === 'fly') startDrive(); else startFly(0); }
     else if (k === 'KeyJ') { if (m === 'fly') startDive(-1); else startDive(0); }
     else if (m === 'drive') {
-      if (k === 'KeyC') { rig.mode = (rig.mode + 1) % 3; rig.snap(); hud.say(['Chase camera', 'Hood camera', 'Wide camera'][rig.mode]); }
+      if (k === 'KeyC') { rig.mode = (rig.mode + 1) % 3; rig.snap(); hud.say(['追尾镜头', '车头镜头', '远景镜头'][rig.mode], 2); }
       else if (k === 'KeyR') { const x = Math.round(player.pos.x / 100) * 100 - 1.75; player.place(clamp(x, -1.75, 798.25), player.pos.z, 0); rig.snap(); }
       else if (/^Digit[1-5]$/.test(k)) teleport(+k.slice(5) - 1);
       else if (k === 'KeyB') sound.horn();
     } else if (m === 'walk') {
       if (k === 'Space') walker.input.jump = true;
       else if (k === 'KeyB') roar();
-      else if (k === 'KeyX') { walker.dance = !walker.dance; if (walker.dance) hud.say('Dance break', 2); }
+      else if (k === 'KeyX') { walker.dance = !walker.dance; if (walker.dance) hud.say('跳个舞', 2); }
       else if (k === 'KeyR') callCar();
       else if (k === 'KeyC') { walkCam.dist = walkCam.dist > 7 ? 3.0 : walkCam.dist > 4 ? 8.5 : 4.4; }
-      else if (/^Digit[1-5]$/.test(k)) { const s = SPOTS[+k.slice(5) - 1]; player.place(s.x, s.z, s.h); startWalk(); hud.say('Fast travel · ' + s.name); }
+      else if (/^Digit[1-5]$/.test(k)) { const s = SPOTS[+k.slice(5) - 1]; player.place(s.x, s.z, s.h); startWalk(); hud.say('快速旅行 · ' + s.name); }
     } else if (m === 'fly') {
-      if (k === 'KeyC') { flyCam.mode = (flyCam.mode + 1) % 3; flyCam.snap(); hud.say(['Chase camera', 'Nose camera', 'Wide camera'][flyCam.mode]); }
+      if (k === 'KeyC') { flyCam.mode = (flyCam.mode + 1) % 3; flyCam.snap(); hud.say(['追尾镜头', '机头镜头', '远景镜头'][flyCam.mode], 2); }
       else if (k === 'KeyR') startFly(1);
       else if (/^Digit[1-5]$/.test(k)) startFly(+k.slice(5) - 1);
     } else if (m === 'dive') {
@@ -264,30 +377,76 @@ function boot() {
       else if (k === 'KeyR') startDive(0);
       else if (/^Digit[1-5]$/.test(k)) startDive(+k.slice(5) - 1);
     }
+  }
+  addEventListener('keydown', (e) => {
+    if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+    const k = e.code;
+    if (e.target && e.target.tagName === 'BUTTON' && (k === 'Enter' || k === 'Space')) return;   // let the button act
+    if (/^Arrow|Space|Tab/.test(k)) e.preventDefault();
+    state.dev = 'kb';
+    if (overlay() && (k === 'ArrowDown' || k === 'ArrowUp')) { moveFocus(k === 'ArrowDown' ? 1 : -1); return; }
+    if (e.repeat) { keys.add(k); return; }
+    keys.add(k); press(k);
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
+
+  // ---- gamepad ----
+  const PADMAP = { 0: 'Space', 1: 'KeyB', 3: 'KeyF', 4: 'KeyC', 5: 'KeyJ', 8: 'KeyM', 9: 'Escape', 12: 'KeyT', 13: 'KeyR', 14: 'KeyX', 15: 'KeyN' };
+  const pad = new Pad((i) => {
+    state.dev = 'pad';
+    const ov = overlay() || (state.mode === 'title' ? 'title' : null);
+    if (ov) {
+      const root = ov === 'title' ? $('title') : $(ov);
+      if (i === 0) { const f = document.activeElement; if (f && f.tagName === 'BUTTON' && root.contains(f)) f.click(); else focusFirst(root); }
+      else if ((i === 1 || i === 9) && ov !== 'title') closeTop();
+      else if (i === 8 && ov === 'map') closeTop();
+      else if (i === 12 || i === 14) moveFocus(-1); else if (i === 13 || i === 15) moveFocus(1);
+      return;
+    }
+    if (PADMAP[i]) press(PADMAP[i]);
+  });
+
+  // ---- touch: a stick on the left, buttons on the right, drag the rest of the screen to look ----
+  const stick = new TouchStick($('stickzone'), $('stick').firstElementChild);
+  const tbtn = (id, down, up) => {
+    const el = $(id);
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); state.dev = 'touch'; el.classList.add('dn'); down(); });
+    const off = () => { el.classList.remove('dn'); if (up) up(); };
+    el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off); el.addEventListener('pointerleave', off);
+  };
+  tbtn('t-a', () => { touch.a = 1; const m = state.mode; if (m === 'walk') walker.input.jump = true; else if (m === 'fly') startDive(-1); else if (m === 'dive') { if (diver.state === 'landed') walkFromLanding(); else deployEdge = true; } }, () => { touch.a = 0; });
+  tbtn('t-boost', () => { touch.boost = 1; }, () => { touch.boost = 0; });
+  tbtn('t-brk', () => { touch.brk = 1; }, () => { touch.brk = 0; });
+  tbtn('t-use', () => press('KeyF'));
+  tbtn('t-menu', () => openPause());
+  tbtn('t-map', () => openMap());
+  function syncTouch() {
+    const m = state.mode, landed = m === 'dive' && diver.state === 'landed';
+    const a = m === 'walk' ? '跳' : m === 'drive' ? '手刹' : m === 'fly' ? '跳伞' : landed ? '步行' : diver.state === 'freefall' ? '开伞' : '';
+    const boost = m === 'walk' ? '冲刺' : m === 'drive' ? '氮气' : m === 'fly' ? '油门+' : '';
+    const brk = m === 'drive' ? '刹车' : m === 'fly' ? '油门−' : '';
+    const use = m === 'walk' && nearCar() && walker.onGround ? '上车' : m === 'drive' && Math.abs(player.vf) < 3.5 ? '下车' : landed ? '回到车上' : '';
+    const key = [a, boost, brk, use].join('|'); if (key === state.touchKey) return; state.touchKey = key;
+    for (const [id, t] of [['t-a', a], ['t-boost', boost], ['t-brk', brk], ['t-use', use]]) { $(id).hidden = !t; $(id).textContent = t; }
+  }
+
+  // ---- drag to look (touch, or a mouse when the cursor cannot be captured) ----
   let drag = null;
-  canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; canvas.setPointerCapture?.(e.pointerId); canvas.focus(); });
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.focus();
+    if (e.pointerType === 'mouse') { state.dev = 'kb'; if (playing(state.mode) || state.mode === 'photo') lockPointer(); if (document.pointerLockElement === canvas) return; }
+    else state.dev = 'touch';
+    drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; canvas.setPointerCapture?.(e.pointerId);
+  });
   canvas.addEventListener('pointermove', (e) => {
-    if (!drag || drag.id !== e.pointerId) return;
+    if (!drag || drag.id !== e.pointerId || document.pointerLockElement === canvas) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
-    if (state.mode === 'photo') { fly.yaw -= dx * 0.0032 * (fly.fov / 50); fly.pitch = clamp(fly.pitch - dy * 0.0032 * (fly.fov / 50), -1.5, 1.5); }
-    else if (state.mode === 'drive') rig.orbit(dx, dy);
-    else if (state.mode === 'fly') flyCam.orbit(dx, dy);
-    else if (state.mode === 'dive') diveCam.orbit(dx, dy);
-    else if (state.mode === 'walk') walkCam.orbit(dx, dy);
+    look(dx, dy);
   });
   const endDrag = (e) => { if (drag && drag.id === e.pointerId) drag = null; };
   canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
   canvas.addEventListener('wheel', (e) => { if (state.mode === 'walk') { walkCam.zoom(e.deltaY > 0 ? 1.1 : 0.91); e.preventDefault(); } else if (state.mode === 'photo') { fly.fov = clamp(fly.fov * (e.deltaY > 0 ? 1.08 : 0.926), 12, 95); e.preventDefault(); } }, { passive: false });
-  for (const [id, key] of [['t-l', 'l'], ['t-r', 'r'], ['t-gas', 'gas'], ['t-brk', 'brk']]) {
-    const el = $(id);
-    const set = (v) => (e) => { e.preventDefault(); touch[key] = v; el.classList.toggle('dn', !!v); };
-    el.addEventListener('pointerdown', set(1)); el.addEventListener('pointerup', set(0)); el.addEventListener('pointercancel', set(0)); el.addEventListener('pointerleave', set(0));
-  }
-  $('t-menu').addEventListener('click', () => setMode('title'));
-  $('t-act').addEventListener('click', action);
 
   // ---------- title cinematography ----------
   const kh = H(KERRY.x, KERRY.z), nb = needle.base;
@@ -330,24 +489,24 @@ function boot() {
   }
   function skyName() {
     const el = atm.sunEl, h = atm.hour;
-    if (el < -7) return 'Night'; if (el < -1) return h > 12 ? 'Dusk' : 'Dawn'; if (el < 10) return h > 12 ? 'Golden hour' : 'Sunrise';
-    return h < 11 ? 'Morning' : h < 15 ? 'Midday' : 'Afternoon';
+    if (el < -7) return '夜晚'; if (el < -1) return h > 12 ? '黄昏' : '黎明'; if (el < 10) return h > 12 ? '黄金时刻' : '日出';
+    return h < 11 ? '上午' : h < 15 ? '正午' : '下午';
   }
   const fmt = (n) => Math.round(n).toLocaleString('en-US');
   function landingReport() {
     const L = diver.landing, dT = Math.hypot(L.x - TARGET[0], L.z - TARGET[1]), dN = Math.hypot(L.x - NEEDLE.x, L.z - NEEDLE.z);
     let where;
-    if (L.kind === 'water') where = 'Splashdown in Elliott Bay';
-    else if (L.kind === 'dyn') where = `You landed on ${L.name}`;
-    else if (L.kind === 'roof' && dN < 24 && L.y > needle.base + 100) where = 'You landed on the Space Needle';
-    else if (Math.hypot(L.x - mtn.summit[0], L.z - mtn.summit[2]) < 45) where = 'Summit of Mount Rainier · Columbia Crest, 14,410 ft';
-    else if (L.kind === 'roof') where = `Rooftop landing, ${fmt(L.y - H(L.x, L.z))} m above the street`;
-    else if (Math.hypot(L.x - RAINIER.x, L.z - RAINIER.z) < RAINIER.r * 0.6) where = `Down on Mount Rainier at ${fmt((L.y + 30) / RAINIER.h * 14410)} ft`;
-    else if (dT < 8) where = 'Bullseye';
-    else if (dT < 400) where = `${fmt(dT)} m from the bullseye`;
-    else where = 'Down safe';
-    const how = L.freefall ? 'no canopy' : L.sink > 6.5 ? `hard, ${L.sink.toFixed(1)} m/s` : L.sink < 2.6 ? `feather-soft, ${L.sink.toFixed(1)} m/s` : `${L.sink.toFixed(1)} m/s`;
-    hud.say(`${where} · ${how} · SPACE walk from here · ENTER back to the car · J jump again`, 12);
+    if (L.kind === 'water') where = '溅落在艾略特湾';
+    else if (L.kind === 'dyn') where = `落在了${L.name}上`;
+    else if (L.kind === 'roof' && dN < 24 && L.y > needle.base + 100) where = '落在了太空针塔顶上！';
+    else if (Math.hypot(L.x - mtn.summit[0], L.z - mtn.summit[2]) < 45) where = '雷尼尔山顶 · 海拔 4392 米';
+    else if (L.kind === 'roof') where = `落在楼顶，离街面 ${fmt(L.y - H(L.x, L.z))} 米`;
+    else if (Math.hypot(L.x - RAINIER.x, L.z - RAINIER.z) < RAINIER.r * 0.6) where = `落在雷尼尔山上，海拔约 ${fmt((L.y + 30) / RAINIER.h * 4392)} 米`;
+    else if (dT < 8) where = '正中靶心！';
+    else if (dT < 400) where = `离靶心 ${fmt(dT)} 米`;
+    else where = '安全着陆';
+    const how = L.freefall ? '没开伞' : L.sink > 6.5 ? `落地很重，${L.sink.toFixed(1)} 米/秒` : L.sink < 2.6 ? `轻如羽毛，${L.sink.toFixed(1)} 米/秒` : `${L.sink.toFixed(1)} 米/秒`;
+    hud.say(`${where} · ${how}`, 8);
   }
 
   // ---------- main loop ----------
@@ -362,7 +521,8 @@ function boot() {
     let dt = Math.min((now - last) / 1000, 0.05); last = now;
     if (SHOT) dt = 1 / 30;
     state.time += dt; const mode = state.mode;
-    const sdt = dt * (state.slow ? 0.22 : 1);
+    if (!SHOT && !NORENDER && pad.poll()) state.dev = 'pad';
+    const sdt = state.paused ? 0 : dt * (state.slow ? 0.22 : 1);
     state.sim += sdt; const t = state.sim;
     U.uTime.value = t;
 
@@ -375,36 +535,43 @@ function boot() {
     }
     if (Math.abs(state.rainTarget - state.rain) > 0.001) { state.rain = damp(state.rain, state.rainTarget, 0.9, dt); if (Math.abs(state.rainTarget - state.rain) < 0.01) state.rain = state.rainTarget; atm.setWeather(state.rain); }
 
-    // ---------- input ----------
-    const kb = (a, b) => (keys.has(a) || (b && keys.has(b)) ? 1 : 0);
+    // ---------- input: keyboard, gamepad and touch stick, summed ----------
+    const kb = (a, b) => (!state.paused && (keys.has(a) || (b && keys.has(b))) ? 1 : 0);
+    const P = state.paused ? { lx: 0, ly: 0, rx: 0, ry: 0, rt: 0, lt: 0, a: false, x: false } : pad;
+    const sx = state.paused ? 0 : stick.x, sy = state.paused ? 0 : stick.y;
+    const held = !state.paused && (keys.has('Space') || P.a || touch.a > 0);
+    const fast = !state.paused && (keys.has('ShiftLeft') || keys.has('ShiftRight') || P.x || touch.boost > 0);
     const inp = player.input;
     if (mode === 'drive') {
-      inp.steer = clamp(kb('KeyA', 'ArrowLeft') - kb('KeyD', 'ArrowRight') + touch.l - touch.r, -1, 1);
-      inp.gas = Math.max(kb('KeyW', 'ArrowUp'), touch.gas); inp.brake = Math.max(kb('KeyS', 'ArrowDown'), touch.brk); inp.hand = keys.has('Space') ? 1 : 0;
-      inp.boost = kb('ShiftLeft', 'ShiftRight');
+      inp.steer = clamp(kb('KeyA', 'ArrowLeft') - kb('KeyD', 'ArrowRight') - P.lx - sx, -1, 1);
+      inp.gas = clamp(Math.max(kb('KeyW', 'ArrowUp'), P.rt, sy > 0.2 ? sy : 0), 0, 1);
+      inp.brake = clamp(Math.max(kb('KeyS', 'ArrowDown'), P.lt, sy < -0.2 ? -sy : 0, touch.brk), 0, 1);
+      inp.hand = held ? 1 : 0; inp.boost = fast ? 1 : 0;
     } else { inp.steer = 0; inp.gas = 0; inp.brake = 1; inp.hand = 1; inp.boost = 0; }
     player.active = mode === 'drive';
     const pi = plane.input;
     if (mode === 'fly' && !plane.auto) {
       const rud = kb('KeyD') - kb('KeyA');
-      pi.pitch = clamp(kb('ArrowDown') - kb('ArrowUp') + touch.brk, -1, 1);
-      pi.roll = clamp(kb('ArrowRight') - kb('ArrowLeft') + rud * 0.55 + touch.r - touch.l, -1, 1);
-      pi.yaw = rud; pi.thr = kb('KeyW') - kb('KeyS') + touch.gas - (touchDevice && !touch.gas ? 0.25 : 0);
+      pi.pitch = clamp(kb('ArrowDown') - kb('ArrowUp') + P.ly - sy, -1, 1);
+      pi.roll = clamp(kb('ArrowRight') - kb('ArrowLeft') + rud * 0.55 + P.lx + sx, -1, 1);
+      pi.yaw = rud; pi.thr = clamp(kb('KeyW') - kb('KeyS') + P.rt - P.lt + touch.boost - touch.brk, -1, 1);
     } else if (!plane.auto) { pi.pitch = pi.roll = pi.yaw = 0; pi.thr = -1; }
     if (mode === 'walk') {
-      const f = kb('KeyW', 'ArrowUp') - kb('KeyS', 'ArrowDown') + touch.gas - touch.brk, r = kb('KeyD', 'ArrowRight') - kb('KeyA', 'ArrowLeft') + touch.r - touch.l;
+      const f = clamp(kb('KeyW', 'ArrowUp') - kb('KeyS', 'ArrowDown') - P.ly + sy, -1, 1), r = clamp(kb('KeyD', 'ArrowRight') - kb('KeyA', 'ArrowLeft') + P.lx + sx, -1, 1);
       walkCam.forward(_a);
       walker.input.mx = _a.x * f - _a.z * r; walker.input.mz = _a.z * f + _a.x * r;
-      walker.input.run = kb('ShiftLeft', 'ShiftRight') ? 1 : 0.52; walker.input.hold = keys.has('Space') || touch.gas > 0 && !walker.onGround;
+      walker.input.run = fast ? 1 : 0.52; walker.input.hold = held;
     }
     walker.active = mode === 'walk';
     if (mode !== 'walk' || !walker.root.visible) walker.blob.visible = false;
-    if (touchDevice && mode === 'walk') { const lab = nearCar() && walker.onGround ? 'DRIVE' : 'JUMP'; if (state.actLab !== lab) { state.actLab = lab; $('t-act').textContent = lab; } }
     if (mode === 'dive') {
-      diver.input.fwd = clamp(kb('KeyW', 'ArrowUp') - kb('KeyS', 'ArrowDown') + touch.gas - touch.brk, -1, 1);
-      diver.input.turn = clamp(kb('KeyA', 'ArrowLeft') - kb('KeyD', 'ArrowRight') + touch.l - touch.r, -1, 1);
+      diver.input.fwd = clamp(kb('KeyW', 'ArrowUp') - kb('KeyS', 'ArrowDown') - P.ly + sy, -1, 1);
+      diver.input.turn = clamp(kb('KeyA', 'ArrowLeft') - kb('KeyD', 'ArrowRight') - P.lx - sx, -1, 1);
       diver.input.deploy = deployEdge; deployEdge = false;
     }
+    // right stick looks around, like the mouse
+    if (P.rx || P.ry) look(P.rx * 820 * dt, P.ry * 620 * dt);
+    if (touchDevice && frames % 6 === 0) syncTouch();
 
     // ---------- simulation ----------
     for (let i = 0; i < 2; i++) player.update(sdt / 2, traffic);
@@ -415,31 +582,31 @@ function boot() {
       const ev = walker.event; walker.event = null;
       if (ev === 'hit') { hud.say(walker.ouch(), 3.5); sound.thud(0.9); }
       else if (ev === 'bounce') { sound.thud(0.5); fx.burst(8, walker.pos.x, walker.pos.y + 0.1, walker.pos.z, 2.2, 0.8, { size: 0.4, grow: 1.6, alpha: 0.22, shade: 0.4, life: 0.9 }); }
-      else if (ev === 'thud') { fx.burst(16, walker.pos.x, walker.pos.y + 0.1, walker.pos.z, 3.2, 1.0, { size: 0.5, grow: 2.0, alpha: 0.26, shade: 0.4, life: 1.2 }); sound.thud(0.7); hud.say('Landed on the belly. It is built for that.', 3); }
-      else if (ev === 'splash') { fx.burst(22, walker.pos.x, 0.1, walker.pos.z, 2.6, 5.5, { size: 0.3, grow: 0.9, alpha: 0.5, shade: 0.95, life: 0.9 }); sound.thud(0.5); hud.say('Dragons float. Good to know.', 3); }
+      else if (ev === 'thud') { fx.burst(16, walker.pos.x, walker.pos.y + 0.1, walker.pos.z, 3.2, 1.0, { size: 0.5, grow: 2.0, alpha: 0.26, shade: 0.4, life: 1.2 }); sound.thud(0.7); hud.say('肚子先着地。它就是为这个长的。', 3); }
+      else if (ev === 'splash') { fx.burst(22, walker.pos.x, 0.1, walker.pos.z, 2.6, 5.5, { size: 0.3, grow: 0.9, alpha: 0.5, shade: 0.95, life: 0.9 }); sound.thud(0.5); hud.say('原来龙会浮在水上。', 3); }
       else if (ev === 'land') { sound.thud(0.18); if (walker.surface !== 'water') fx.burst(5, walker.pos.x, walker.pos.y + 0.05, walker.pos.z, 1.4, 0.4, { size: 0.3, grow: 1.2, alpha: 0.16, shade: 0.45, life: 0.7 }); }
       if (walker.stepped) { walker.stepped = false; sound.step?.(walker.speed); }
     }
     // ---- saucer, stunts, splashes, the law ----
     const fe = fun.update(sdt, t, { car: mode === 'drive' ? player : null, plane: mode === 'fly' ? plane.pos : null });
     player.lift = fe.lift || null;
-    if (fe.abductStart) hud.say('Uh oh.', 4); if (fe.abductEnd) { hud.say('Returned. Warranty void.', 5); player.lift = null; }
-    if (fe.fled && mode === 'fly') hud.say('It saw you. It left.', 4);
-    if (player.stunt) { const s = player.stunt; player.stunt = null; if (s.t > 1.05 && mode === 'drive' && !s.wet) hud.say(`${s.t > 2.6 ? 'HUGE AIR' : 'AIR'} ${s.t.toFixed(1)} s · ${Math.round(s.dist)} m${s.flips ? ` · ${s.flips} flip${s.flips > 1 ? 's' : ''}` : ''}${s.spins ? ` · ${s.spins * 360}° spin` : ''}${s.clean ? '' : ' · landed on the roof, mostly'}`, 5); }
-    if (player.splash) { fx.burst(40, player.pos.x, 0.2, player.pos.z, 5, 8, { size: 0.5, grow: 1.4, alpha: 0.55, shade: 0.95, life: 1.2 }); player.splash = false; if (mode === 'drive') { hud.say('Not a boat.', 3.5); sound.thud(0.8); } }
-    if (player.inWater > 3.4 && mode === 'drive') { player.place(-1.75, clamp(player.pos.z, -900, 1600), 0); rig.snap(); state.flash = 1; hud.say('Towed out of Elliott Bay · $127 fee', 5); }
+    if (fe.abductStart) hud.say('糟了……', 4); if (fe.abductEnd) { hud.say('被送回来了。保修作废。', 5); player.lift = null; }
+    if (fe.fled && mode === 'fly') hud.say('它看见你了。它溜了。', 4);
+    if (player.stunt) { const s = player.stunt; player.stunt = null; if (s.t > 1.05 && mode === 'drive' && !s.wet) hud.say(`${s.t > 2.6 ? '超级飞跃' : '飞跃'} ${s.t.toFixed(1)} 秒 · ${Math.round(s.dist)} 米${s.flips ? ` · 空翻 ${s.flips} 周` : ''}${s.spins ? ` · 转了 ${s.spins * 360}°` : ''}${s.clean ? '' : ' · 基本上是车顶着地'}`, 5); }
+    if (player.splash) { fx.burst(40, player.pos.x, 0.2, player.pos.z, 5, 8, { size: 0.5, grow: 1.4, alpha: 0.55, shade: 0.95, life: 1.2 }); player.splash = false; if (mode === 'drive') { hud.say('这不是船。', 3.5); sound.thud(0.8); } }
+    if (player.inWater > 3.4 && mode === 'drive') { player.place(-1.75, clamp(player.pos.z, -900, 1600), 0); rig.snap(); state.flash = 1; hud.say('从艾略特湾里拖出来了 · 拖车费 $127', 5); }
     state.heatT -= dt; if (player.hitCar) { player.hitCar = false; if (state.heatT <= 0) { police.addHeat(0.3); state.heatT = 1.2; } }
     const law = police.update(sdt, player, mode === 'drive');
     sound.siren(police.sirenOn && mode === 'drive');
-    if (law === 'busted') { state.flash = 1; player.place(SPOTS[1].x, SPOTS[1].z, 0); rig.snap(); hud.say('BUSTED · cited for reckless latte spillage · $50', 7); }
+    if (law === 'busted') { state.flash = 1; player.place(SPOTS[1].x, SPOTS[1].z, 0); rig.snap(); hud.say('被抓住了 · 罚款 $50：危险驾驶，洒了别人的拿铁', 7); }
     if (plane.crashed) {
       const why = plane.why; plane.crashed = 0;
-      if (mode === 'fly') { state.flash = 1; hud.say(`${why} · back in the air over the bay`, 5); plane.spawn('air', FLY_SPOTS[1].o); flyCam.snap(); sound.thud(1); }
+      if (mode === 'fly') { state.flash = 1; hud.say(`${why} · 重新回到海湾上空`, 5); plane.spawn('air', FLY_SPOTS[1].o); flyCam.snap(); sound.thud(1); }
       else plane.root.visible = false;
     }
     if (mode === 'dive' || diver.state === 'landed') diver.update(sdt);
     if (mode === 'dive' && diver.state === 'landed' && !state.landedShown) { state.landedShown = true; landingReport(); sound.thud(clamp(diver.landing.sink / 8, 0.3, 1)); }
-    if (mode === 'dive' && diver.aad) { diver.aad = false; hud.say('Automatic activation device fired · steer with A D, flare with S', 6); }
+    if (mode === 'dive' && diver.aad) { diver.aad = false; hud.say('自动开伞器替你开伞了 · A/D 转向，S 拉平着陆', 6); }
     props.update(t); needle.update(t);
     {
       const who = mode === 'drive' ? player : mode === 'walk' ? walker : null;
@@ -450,7 +617,7 @@ function boot() {
       if (rv) { if (rv.say) hud.say(rv.say, rv.secs); if (rv.good) sound.chime?.(); }
       const whoP = mode === 'walk' ? walker.pos : mode === 'drive' ? _a.copy(player.pos).setY(player.y + 0.6) : mode === 'dive' ? diver.pos : mode === 'fly' ? plane.pos : null;
       const got = pearls.update(t, whoP, mode === 'fly' ? 14 : mode === 'drive' ? 3 : 2.2);
-      if (got) { sound.chime?.(); hud.say(pearls.found === pearls.total ? `Golden pearl from ${got.name} · that is all ${pearls.total}. The city is yours.` : `Golden pearl from ${got.name} · ${pearls.found} of ${pearls.total}`, 6); }
+      if (got) { sound.chime?.(); hud.say(pearls.found === pearls.total ? `在${got.name}找到金珍珠 · ${pearls.total} 颗全部集齐，这座城是你的了` : `在${got.name}找到金珍珠 · ${pearls.found}/${pearls.total}`, 6); }
     }
     player.driver.root.visible = state.inCar !== false; if (player.driver.root.visible) player.driver.pose(sdt, { sit: 1, turn: player.input.steer * 2.2 });
     if (player.impact > 0.25 && t - lastImpact > 0.25) { sound.thud(player.impact); lastImpact = t; }
@@ -481,6 +648,7 @@ function boot() {
     else if (mode === 'dive') _focus.copy(diver.pos);
     else if (mode === 'walk') _focus.copy(walker.pos);
     else { camera.getWorldDirection(_a); _focus.copy(camera.position).addScaledVector(_a, 90); _focus.y = Math.max(H(_focus.x, _focus.z), 0); }
+    if (frames % 6 === 0) for (const G of cullGroups) { const D = G.userData.cullDist; for (const m of G.children) { const bs = m.boundingSphere || (m.geometry && m.geometry.boundingSphere); if (!bs) continue; m.visible = camera.position.distanceTo(bs.center) < D + bs.radius; } }
     updateShopLight(_focus);
     atm.updateEnv(); atm.update(camera, _focus);
     // the car's own view of the street, for its paint, glass and chrome
@@ -517,35 +685,62 @@ function boot() {
     u.uSharp.value = mode === 'fly' || mode === 'dive' ? 0.32 : 0.6;        // from the air the city is all fine detail: sharpen less
     if (!NORENDER) post.render(dt);
 
+    // ---------- what you can do right now ----------
+    if (frames % 5 === 0) {
+      const pr = [];
+      if (!state.paused && state.hudOn) {
+        if (mode === 'walk') {
+          if (nearCar() && walker.onGround) pr.push(['use', '上车']);
+          else if (!walker.onGround && walker.jumps >= 1 && !walker.gliding && walker.tumble <= 0) pr.push(['glide', '滑翔']);
+        } else if (mode === 'drive') {
+          if (Math.abs(player.vf) < 3.5 && !player.air) pr.push(['use', '下车']);
+        } else if (mode === 'fly') {
+          const agl = plane.pos.y - KEEL - Math.max(groundHeight(plane.pos.x, plane.pos.z), 0);
+          if (plane.onWater) pr.push(['throttle', '加油门'], ['pitchUp', plane.speed > 30 ? '拉起起飞' : '速度够了再拉起']);
+          else if (agl > 60) pr.push(['dive', '跳伞']);
+        } else if (mode === 'dive') {
+          if (diver.state === 'freefall') pr.push(['chute', diver.agl < 700 ? '快开伞！' : '开伞']);
+          else if (diver.state === 'landed') pr.push(['walkOn', '从这里步行'], ['toCar', '回到车上']);
+        }
+      }
+      const key = pr.map((x) => x.join(':')).join('|') + state.dev;
+      if (key !== state.promptKey) { state.promptKey = key; $('prompt').innerHTML = promptsHTML(pr, state.dev); }
+    }
+
     // ---------- HUD ----------
+    if (playing(mode)) {
+      const stats = [['cash', `$${errands.cash}`]];
+      if (police.stars && mode === 'drive') stats.push(['stars', '★'.repeat(police.stars) + '☆'.repeat(3 - police.stars)]);
+      if (races.active >= 0) stats.push(['race', races.status()]); else if (errands.state === 'carry') stats.push(['', errands.status()]);
+      stats.push(['', `金珍珠 ${pearls.found}/${pearls.total}`]);
+      hudO.stats = stats; hudO.label = '';
+    }
     if (mode === 'drive') {
-      hudO.x = player.pos.x; hudO.z = player.pos.z; hudO.heading = player.heading; hudO.big = Math.round(Math.abs(player.vf) * 2.237); hudO.unit = 'MPH';
+      hudO.x = player.pos.x; hudO.z = player.pos.z; hudO.heading = player.heading; hudO.big = Math.round(Math.abs(player.vf) * 3.6); hudO.unit = '公里/时';
       hudO.chip = player.vf < -0.5 ? 'R' : Math.abs(player.vf) < 0.3 ? 'N' : 'D'; hudO.air = false; hudO.range = 420; hudO.target = races.target() || story.target() || errands.target();
-      const nb2 = Math.round(player.nitro * 6);
-      hudO.sub = `${races.active >= 0 ? races.status() : errands.status()}   ${police.stars ? '★'.repeat(police.stars) + '☆'.repeat(3 - police.stars) + '   ' : ''}NITRO ${'▮'.repeat(nb2)}${'▯'.repeat(6 - nb2)}`;
+      const nb2 = Math.round(player.nitro * 8);
+      hudO.sub = `氮气 ${'▮'.repeat(nb2)}${'▯'.repeat(8 - nb2)}`;
       hud.update(dt, hudO, atm, skyName());
     } else if (mode === 'fly') {
       const agl = plane.pos.y - KEEL - Math.max(groundHeight(plane.pos.x, plane.pos.z), 0);
-      hudO.x = plane.pos.x; hudO.z = plane.pos.z; hudO.heading = plane.heading; hudO.big = Math.round(plane.speed * 1.944); hudO.unit = 'KT';
-      hudO.chip = plane.onWater ? 'WATER' : plane.stall > 0.4 ? 'STALL' : `THR ${Math.round(plane.throttle * 100)}`;
-      hudO.sub = `ALT ${fmt(Math.max(0, plane.pos.y - KEEL) * 3.281)} FT   VS ${plane.vs >= 0 ? '+' : '−'}${fmt(Math.round(Math.abs(plane.vs) * 19.685) * 10)}`;
-      hudO.air = true; hudO.label = `HDG ${String(Math.round(((Math.atan2(-Math.sin(plane.heading), -Math.cos(plane.heading)) * 180 / Math.PI) + 360) % 360)).padStart(3, '0')}°`;
+      hudO.x = plane.pos.x; hudO.z = plane.pos.z; hudO.heading = plane.heading; hudO.big = Math.round(plane.speed * 3.6); hudO.unit = '公里/时';
+      hudO.chip = plane.onWater ? '水面' : plane.stall > 0.4 ? '失速！' : `油门 ${Math.round(plane.throttle * 100)}%`;
+      hudO.sub = `高度 ${fmt(Math.max(0, plane.pos.y - KEEL))} 米   升降 ${plane.vs >= 0 ? '+' : '−'}${Math.abs(plane.vs).toFixed(1)} 米/秒`;
+      hudO.air = true; hudO.label = `航向 ${String(Math.round(((Math.atan2(-Math.sin(plane.heading), -Math.cos(plane.heading)) * 180 / Math.PI) + 360) % 360)).padStart(3, '0')}°`;
       hudO.range = clamp(420 + agl * 3.2, 420, 9000); hudO.target = story.target();
       hud.update(dt, hudO, atm, skyName());
     } else if (mode === 'walk') {
-      hudO.x = walker.pos.x; hudO.z = walker.pos.z; hudO.heading = walker.heading; hudO.big = Math.round(walker.speed * 2.237); hudO.unit = 'MPH';
-      hudO.chip = walker.tumble > 0 ? 'OOF' : walker.swimming ? 'SWIM' : walker.gliding ? 'GLIDE' : walker.onGround ? 'FOOT' : 'AIR';
+      hudO.x = walker.pos.x; hudO.z = walker.pos.z; hudO.heading = walker.heading; hudO.big = null;
       const up = walker.pos.y - Math.max(H(walker.pos.x, walker.pos.z), 0);
-      hudO.sub = `${errands.status()}   PEARLS ${pearls.found}/${pearls.total}   ${up > 6 ? `${fmt(up)} M UP   ` : ''}${nearCar() ? 'E DRIVE' : 'R CALL CAR'}`;
-      hudO.air = up > 30; hudO.label = ''; hudO.range = clamp(260 + up * 2.2, 260, 3000); hudO.target = story.target() || errands.target();
+      hudO.air = up > 30; hudO.range = clamp(260 + up * 2.2, 260, 3000); hudO.target = story.target() || errands.target();
       hud.update(dt, hudO, atm, skyName());
     } else if (mode === 'dive') {
       const dT = Math.hypot(diver.pos.x - TARGET[0], diver.pos.z - TARGET[1]);
-      hudO.x = diver.pos.x; hudO.z = diver.pos.z; hudO.heading = diver.heading; hudO.big = fmt(Math.max(0, diver.agl - 1) * 3.281); hudO.unit = 'FT';
-      hudO.chip = diver.state === 'freefall' ? (diver.agl < 700 ? 'PULL' : 'FREEFALL') : diver.state === 'landed' ? 'LANDED' : diver.state === 'opening' ? 'OPENING' : 'CANOPY';
-      hudO.sub = diver.state === 'landed' ? '' : `↓ ${Math.round(-diver.vel.y * 2.237)} MPH   → ${Math.round(Math.hypot(diver.vel.x, diver.vel.z) * 2.237)} MPH${dT < 3000 ? `   TARGET ${fmt(dT)} M` : ''}`;
-      hudO.air = true; hudO.label = diver.state === 'freefall' ? `${diver.freefallTime.toFixed(0)} s freefall` : '';
-      hudO.range = clamp(420 + diver.agl * 2.2, 420, 6000); hudO.target = TARGET;
+      hudO.x = diver.pos.x; hudO.z = diver.pos.z; hudO.heading = diver.heading; hudO.big = diver.state === 'landed' ? null : fmt(Math.max(0, diver.agl - 1)); hudO.unit = '米';
+      hudO.chip = diver.state === 'freefall' ? (diver.agl < 700 ? '快开伞' : '自由落体') : diver.state === 'opening' ? '开伞中' : '伞降';
+      hudO.sub = diver.state === 'landed' ? '' : `下降 ${Math.round(-diver.vel.y * 3.6)} 公里/时${dT < 3000 ? `   离靶心 ${fmt(dT)} 米` : ''}`;
+      hudO.air = true; hudO.label = diver.state === 'freefall' ? `自由落体 ${diver.freefallTime.toFixed(0)} 秒` : '';
+      hudO.range = clamp(420 + diver.agl * 2.2, 420, 6000); hudO.target = story.target() || TARGET;
       hud.update(dt, hudO, atm, skyName());
     }
     // adaptive detail: step down if the machine is struggling
@@ -554,7 +749,7 @@ function boot() {
       if (state.fpsAcc > 4) {
         const fps = state.fpsN / state.fpsAcc; state.fpsAcc = 0; state.fpsN = 0;
         const order = ['Ultra', 'High', 'Medium', 'Low'], qi = order.indexOf(state.quality);
-        if (fps < 24 && qi < order.length - 1 && !state.userQ) { setQuality(order[qi + 1]); if (playing(mode)) hud.say('Detail lowered to ' + order[qi + 1] + ' to keep it smooth'); }
+        if (fps < 24 && qi < order.length - 1 && !state.userQ && !state.paused) { setQuality(order[qi + 1]); if (playing(mode)) hud.say('为了流畅，画质自动调到「' + QCN[order[qi + 1]] + '」 · Esc 菜单里可以改'); }
       }
     }
     // frame-rate readout (O): what this machine is actually doing

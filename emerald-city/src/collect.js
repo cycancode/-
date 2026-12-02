@@ -6,12 +6,12 @@ import { colliderAt, groundHeight, NEEDLE, KERRY, WHEEL } from './world.js';
 export class Pearls {
   constructor(scene, summit) {
     const spots = [
-      ['the roof of the Space Needle', NEEDLE.x + 5, NEEDLE.z + 2], ['Kerry Park', KERRY.x - 33, KERRY.z + 3], ['the Great Wheel', WHEEL.x + 14, WHEEL.z],
-      ['the bullseye at Seattle Center', 285, 30], ['a Belltown rooftop', 370, 300], ['a Westlake rooftop', 470, 660], ['the financial district skyline', 330, 1020],
-      ['a First Hill rooftop', 670, 900], ['a Pioneer Square rooftop', 170, 1500], ['the waterfront promenade', -26, 300], ['a South Lake Union rooftop', 630, 60],
+      ['太空针塔顶', NEEDLE.x + 5, NEEDLE.z + 2], ['Kerry Park', KERRY.x - 33, KERRY.z + 3], ['摩天轮旁', WHEEL.x + 14, WHEEL.z],
+      ['西雅图中心的靶心', 285, 30], ['贝尔敦的楼顶', 370, 300], ['西湖中心的楼顶', 470, 660], ['金融区的高楼上', 330, 1020],
+      ['第一山的楼顶', 670, 900], ['先锋广场的楼顶', 170, 1500], ['海滨步道', -26, 300], ['南联合湖的楼顶', 630, 60],
     ];
     this.items = spots.map(([name, x, z]) => { const c = colliderAt(x, z); return { name, x, z, y: (c && c.top < 1e8 ? c.top : Math.max(groundHeight(x, z), 0)) + 1.3, got: false }; });
-    if (summit) this.items.push({ name: 'the summit of Mount Rainier', x: summit[0] + 4, z: summit[2] + 4, y: summit[1] + 2.2, got: false });
+    if (summit) this.items.push({ name: '雷尼尔山顶', x: summit[0] + 4, z: summit[2] + 4, y: summit[1] + 2.2, got: false });
     this.total = this.items.length; this.found = 0;
     const geo = new THREE.SphereGeometry(0.34, 24, 16);
     const mat = new THREE.MeshStandardMaterial({ color: 0xffc23a, emissive: 0xff9a1a, emissiveIntensity: 1.3, roughness: 0.25, metalness: 0.6 });

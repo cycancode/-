@@ -14,26 +14,39 @@ the cars, the houses and the Space Needle are modelled in Blender by scripts in 
 - **No build needed:** open `dist/emerald-city.html` in Chrome, Edge, Safari or Firefox (WebGL2).
 - **From source:** `npm install`, then `npm run dev` and open http://localhost:5173/
 
-Four ways to move through the city, switchable at any time:
+The interface is in Chinese. **开始游戏** (Start) puts you on foot on the waterfront with your car beside you and the
+first objective a few steps away. Walk, drive, fly the floatplane or skydive, and switch between them at any time
+from the pause menu.
 
-| Mode | Start | Controls |
+One control scheme works in every mode. Click the game to capture the mouse; moving it turns the camera (if the
+browser will not capture the cursor, drag instead). A prompt at the bottom of the screen always shows what you can
+do right now, for example `F 上车` (get in) or `空格 开伞` (open the parachute). The full table is under
+**操作说明** (Controls) on the title screen and in the pause menu.
+
+| | Keyboard + mouse | Gamepad |
 | --- | --- | --- |
-| **Drive** | `Enter` on the title screen | `W A S D` or arrows, `Space` handbrake, `R` back on the road, `1`–`5` fast travel |
-| **On foot** | `E` (also gets you out of the car, and back in when you stand next to it) | `W A S D` move relative to the camera, `Shift` sprint, `Space` jump, `Space` again in the air to flap, hold `Space` to glide, `B` roar, `X` dance, `R` have the car brought round, drag to orbit, wheel to zoom |
-| **Fly** (floatplane) | `G` | `W`/`S` throttle, `↑`/`↓` pitch (hold `↓` to lift off at about 70 kt), `←`/`→` bank, `A`/`D` rudder, `1`–`5` start points (water take-off, downtown, Kerry Park, Rainier approach, Rainier summit) |
-| **Skydive** | `J` (from the aircraft, or from the menu) | Freefall: `W` track, `S` slow, `A`/`D` turn, `Space` opens the canopy. Under canopy: `A`/`D` steer, `S` brake and flare, `W` dive. `1`–`5` jump points. `Space` after landing carries on on foot from wherever you came down, `Enter` returns to the car |
+| Move / steer | `W A S D` | left stick |
+| Look | mouse | right stick |
+| Accelerate / brake (car), throttle (plane) | `W` / `S` | `RT` / `LT` |
+| Jump, handbrake, open parachute | `Space` (hold to glide on foot) | `A` |
+| Sprint / nitro | `Shift` | `X` |
+| Get in / out of the car | `F` or `E` | `Y` |
+| Floatplane / skydive | `G` / `J` | pause menu / `RB` |
+| Pause menu | `Esc` | `Menu` |
+| Map and fast travel | `M` or `Tab` | `View` |
+| Time of day / rain | `T` / `N` | d-pad up / right |
+| Horn / roar | `B` | `B` |
+| Camera | `C`, mouse wheel on foot | `LB` |
 
-| Key | Action |
+On a phone or tablet: drag anywhere on the left to walk or steer (a stick appears under your thumb), drag on the
+right to look; the buttons on the right change with what you are doing (跳 jump, 手刹 handbrake, 开伞 parachute, 上车 get in).
+
+| Other keys | |
 | --- | --- |
-| `Shift` | Nitrous (driving) |
-| `B` | Horn. Every fifth honk is a tune |
 | `Z` | Slow motion, for the clip |
-| `C` | Cycle cameras (drag the mouse to orbit) |
-| `T` / `N` | Next time of day / toggle rain |
-| `P` | Photo mode: free camera (`WASD`, `Q`/`E`, drag to look, wheel to zoom, `Shift` to go fast) |
-| `H` / `M` / `F` | Hide HUD / mute / fullscreen |
-| `O` | Frame-rate readout: fps, render resolution, detail level, triangles and draw calls per frame |
-| `Esc` | Back to the title screen |
+| `P` | Photo mode: free camera (`WASD`, `Q`/`E`, mouse to look, wheel to zoom, `Shift` to go fast) |
+| `H` / `O` | Hide the HUD / frame-rate readout |
+| `1`–`5` | Fast travel (driving, on foot) or start points (flying, skydiving) |
 
 Things to try:
 
@@ -139,7 +152,8 @@ src/
   vehicle.js      player handling, collisions, camera rig
   traffic.js      traffic with signals and car following, parked cars
   post.js         post-processing chain
-  hud.js          speedometer, clock, district toast, radar
+  hud.js          speedometer, clock, area name, stats, radar
+  ui.js           gamepad, touch stick, map and fast travel, controls reference, context prompts
   audio.js        synthesized engine, wind, rain, impacts
 ```
 

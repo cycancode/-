@@ -221,7 +221,7 @@ export function createHeroJumper() {
 
 // ---------------------------------------------------------------------------------------------------------------
 const WALK = 2.5, RUN = 6.6, RADIUS = 0.36, STEP = 0.55, GRAV = 23;
-const SAY_OUCH = ['Bonk.', 'I am fine. I am a dragon.', 'That was the car\'s fault.', 'Wheee—oof.', 'Five stars. Would bounce again.', 'My tail!'];
+const SAY_OUCH = ['咚。', '没事，我是龙。', '是那辆车的错。', '咻——哎哟。', '五星好评，还想再弹一次。', '我的尾巴！'];
 
 export class Walker {
   constructor(scene) {

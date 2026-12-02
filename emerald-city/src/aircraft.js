@@ -319,7 +319,7 @@ export class Aircraft {
     const wasOn = this.onWater; this.onWater = false; this.spray = 0;
     if (overWater && keelY < 0.12) {
       const depth = clamp(0.12 - keelY, 0, 1.2);
-      if (!wasOn && (v.y < -9.5 || Math.abs(_l.y) > 0.45 || _f.y < -0.26)) { this.crash('Too hard on the water'); return; }
+      if (!wasOn && (v.y < -9.5 || Math.abs(_l.y) > 0.45 || _f.y < -0.26)) { this.crash('落水太猛'); return; }
       this.onWater = true;
       _v.y += depth * 46 - v.y * 7.5;
       const hs = Math.hypot(v.x, v.z), plane = smoothstep(9, 24, hs);
@@ -358,9 +358,9 @@ export class Aircraft {
 
     // ---- terrain and buildings ----
     const gh = groundHeight(this.pos.x, this.pos.z);
-    if (gh > -1.2 && this.pos.y - KEEL < gh) { this.crash('Terrain'); return; }
+    if (gh > -1.2 && this.pos.y - KEEL < gh) { this.crash('撞山了'); return; }
     const c = colliderAt(this.pos.x, this.pos.z);
-    if (c && this.pos.y - 1.6 < c.top) { this.crash('That was a building'); return; }
+    if (c && this.pos.y - 1.6 < c.top) { this.crash('撞楼了'); return; }
     // soft edge of the world
     const r = Math.hypot(this.pos.x - 400, this.pos.z - 4000);
     if (r > 21000) { this.pos.x -= (this.pos.x - 400) / r * (r - 21000); this.pos.z -= (this.pos.z - 4000) / r * (r - 21000); }

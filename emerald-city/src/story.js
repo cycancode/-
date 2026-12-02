@@ -1,4 +1,4 @@
-// "Pudding's Big Day": a short chain of objectives that walks a new player through everything the city can do —
+// 「布丁的大日子」 ("Pudding's Big Day"): a short chain of objectives that walks a new player through everything the city can do —
 // on foot, by car, by floatplane, by parachute. Progress is kept on this device.
 import { CAFE, KERRY, NEEDLE, PARK } from './world.js';
 
@@ -8,24 +8,22 @@ const near = (p, x, z, r) => Math.hypot(p.x - x, p.z - z) < r;
 export class Story {
   constructor(target, summit) {
     this.steps = [
-      { text: "Walk into Pudding's Boba on the waterfront", hint: (m) => (m === 'drive' ? 'Follow the radar marker · E gets you out of the car' : m === 'walk' ? 'Follow the radar marker to the promenade' : 'Get back to the street first: G or ENTER'), at: [CAFE.x, CAFE.z],
-        done: (c) => c.mode === 'walk' && near(c.walker.pos, CAFE.x, CAFE.z, 5.5), say: 'One brown-sugar boba, on the house. Dragons drink free.' },
-      { text: 'Drive the order up to Kerry Park', hint: (m) => (m === 'walk' ? 'E beside the car to get in · R brings it round · 1 fast-travels' : 'Follow the radar marker north · 1 fast-travels'), at: [KERRY.x - 50, KERRY.z + 22],
-        done: (c) => (c.mode === 'drive' && near(c.player.pos, KERRY.x - 50, KERRY.z + 22, 26)) || (c.mode === 'walk' && near(c.walker.pos, KERRY.x, KERRY.z + 9, 30)), say: 'Delivered. The view is the tip.' },
-      { text: 'Take the floatplane and fly over the Space Needle', hint: (m) => (m === 'fly' ? 'W throttle · hold ↓ to lift off · follow the radar marker' : 'G for the floatplane'), at: [NEEDLE.x, NEEDLE.z],
-        done: (c) => c.mode === 'fly' && near(c.plane.pos, NEEDLE.x, NEEDLE.z, 160) && c.plane.pos.y > 150, say: 'Hello down there.' },
-      { text: 'Jump, and come down inside Seattle Center', hint: (m) => (m === 'dive' ? 'SPACE opens the canopy · A D steer · S flare' : m === 'fly' ? 'J to jump when you are over the park' : 'G for the plane, then J to jump'), at: [NEEDLE.x, NEEDLE.z],
+      { text: "走进海滨的 Pudding's Boba 奶茶店", hint: (m) => (m === 'drive' ? '跟着雷达上的标记走 · F 下车' : m === 'walk' ? '就在你身后的步道上，跟着雷达标记走' : '先回到街上：Esc 菜单里选「步行」'), at: [CAFE.x, CAFE.z],
+        done: (c) => c.mode === 'walk' && near(c.walker.pos, CAFE.x, CAFE.z, 5.5), say: '一杯黑糖珍珠，店家请客。龙免费喝。' },
+      { text: '开车把订单送到 Kerry Park 观景台', hint: (m) => (m === 'walk' ? '走到车旁按 F 上车 · R 把车叫过来' : '跟着雷达往北开 · M 打开地图'), at: [KERRY.x - 50, KERRY.z + 22],
+        done: (c) => (c.mode === 'drive' && near(c.player.pos, KERRY.x - 50, KERRY.z + 22, 26)) || (c.mode === 'walk' && near(c.walker.pos, KERRY.x, KERRY.z + 9, 30)), say: '送到了。风景就是小费。' },
+      { text: '开水上飞机，飞过太空针塔', hint: (m) => (m === 'fly' ? '推满油门，起速后拉起 · 跟着雷达标记飞' : '按 G 开水上飞机（或者 Esc 菜单里选）'), at: [NEEDLE.x, NEEDLE.z],
+        done: (c) => c.mode === 'fly' && near(c.plane.pos, NEEDLE.x, NEEDLE.z, 160) && c.plane.pos.y > 150, say: '下面的人，你们好！' },
+      { text: '跳伞，落在西雅图中心公园里', hint: (m) => (m === 'dive' ? '空格 开伞 · A/D 转向 · 快落地时按住 S 拉平' : m === 'fly' ? '飞到公园上空按 J 跳伞' : '按 G 开飞机，再按 J 跳伞'), at: [NEEDLE.x, NEEDLE.z],
         done: (c) => c.mode === 'dive' && c.diver.state === 'landed' && c.diver.landing && c.diver.landing.x > PARK.x0 && c.diver.landing.x < PARK.x1 && c.diver.landing.z > PARK.z0 && c.diver.landing.z < PARK.z1,
-        say: (c) => (near(c.diver.landing, NEEDLE.x, NEEDLE.z, 24) && c.diver.landing.y > c.needleBase + 100 ? 'On the roof of the Space Needle. Show-off.' : 'Down in one piece.') },
-      { text: 'Reach the bullseye on the plaza on foot', hint: (m) => (m === 'dive' ? 'SPACE after landing to walk on from there' : 'Follow the radar marker · jump and hold SPACE to glide'), at: target,
-        done: (c) => c.mode === 'walk' && near(c.walker.pos, target[0], target[1], 5), say: 'Dead centre.' },
-      { text: 'Last one: set a small dragon down on top of Mount Rainier', hint: (m) => (m === 'dive' ? '5 starts the jump over the summit' : 'J to skydive, then 5 for the summit'), at: [summit[0], summit[2]],
-        done: (c) => c.mode === 'dive' && c.diver.state === 'landed' && c.diver.landing && near(c.diver.landing, summit[0], summit[2], 700), say: '14,410 feet. Not bad for wings that size.' },
+        say: (c) => (near(c.diver.landing, NEEDLE.x, NEEDLE.z, 24) && c.diver.landing.y > c.needleBase + 100 ? '落在了太空针塔顶上。真会炫。' : '平安落地。') },
+      { text: '走到广场上的靶心', hint: (m) => (m === 'dive' ? '着陆后按空格从这里步行' : '跟着雷达标记走 · 跳起来按住空格可以滑翔'), at: target,
+        done: (c) => c.mode === 'walk' && near(c.walker.pos, target[0], target[1], 5), say: '正中靶心。' },
+      { text: '最后一个：让小龙降落在雷尼尔山顶', hint: (m) => (m === 'dive' ? '按 5 从山顶上空重新跳' : '按 J 跳伞，再按 5 选山顶'), at: [summit[0], summit[2]],
+        done: (c) => c.mode === 'dive' && c.diver.state === 'landed' && c.diver.landing && near(c.diver.landing, summit[0], summit[2], 700), say: '海拔 4392 米。这么小的翅膀，不错了。' },
     ];
     this.i = 0; try { this.i = Math.min(this.steps.length, parseInt(localStorage.getItem(KEY)) || 0); } catch { /* no storage: start from the top */ }
-    this.el = document.createElement('div');
-    this.el.style.cssText = 'position:absolute;left:22px;top:112px;max-width:min(430px,70vw);font:600 15px/1.35 "Barlow Semi Condensed","Arial Narrow",Arial,sans-serif;color:#f3efe6;letter-spacing:.02em;pointer-events:none;background:rgba(9,13,17,.56);padding:7px 11px;border-radius:8px';
-    (document.getElementById('hud') || document.body).appendChild(this.el);
+    this.el = document.getElementById('obj') || document.createElement('div');
     this.shown = '';
   }
   get finished() { return this.i >= this.steps.length; }
@@ -36,14 +34,14 @@ export class Story {
     const key = this.i + c.mode;
     if (this.shown !== key) {
       this.shown = key;
-      this.el.innerHTML = this.finished ? '<span style="color:#ffb454">BIG DAY COMPLETE</span> · the city is yours'
-        : `<span style="color:#ffb454">BIG DAY ${this.i + 1}/${this.steps.length}</span> · ${this.steps[this.i].text}<br><span style="font-weight:500;opacity:.72;font-size:13px">${this.steps[this.i].hint(c.mode)}</span>`;
+      this.el.innerHTML = this.finished ? '<span class="lab">主线完成</span>这座城是你的了，随便逛'
+        : `<span class="lab">主线 ${this.i + 1}/${this.steps.length}</span>${this.steps[this.i].text}<span class="sub">${this.steps[this.i].hint(c.mode)}</span>`;
     }
     if (this.finished) return null;
     const s = this.steps[this.i];
     if (!s.done(c)) return null;
     const line = typeof s.say === 'function' ? s.say(c) : s.say;
     this.i++; try { localStorage.setItem(KEY, String(this.i)); } catch { /* fine */ }
-    return this.finished ? `${line} · That was the whole Big Day. Everything from here is yours to find.` : `${line} · Next: ${this.steps[this.i].text}`;
+    return this.finished ? `${line} · 主线全部完成。接下来想去哪就去哪。` : `${line} · 下一步：${this.steps[this.i].text}`;
   }
 }

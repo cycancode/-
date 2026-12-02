@@ -64,7 +64,7 @@ export class Traffic {
         paint.instanceColor.setUsage(THREE.DynamicDrawUsage);
         return { paint, rest: multi(all.filter((p) => p !== paint)), all, n: 0, cap };
       };
-      const far = level(hasCarAsset(`car_${t}_lod`) ? `car_${t}_lod` : null, n), mid = level(`car_${t}_mid`, 40);
+      const far = level(hasCarAsset(`car_${t}_lod`) ? `car_${t}_lod` : null, n), mid = level(`car_${t}_mid`, 10);
       const blob = new THREE.InstancedMesh(blobGeometry(car.spec), blobMaterial(), n); blob.renderOrder = 2; blob.frustumCulled = false; blob.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(blob);
       return { far, mid, blob, bn: 0 };
     });
@@ -158,12 +158,12 @@ export class Traffic {
     const cx = cam ? cam.position.x : 0, cy = cam ? cam.position.y : 0, cz = cam ? cam.position.z : 0;
     for (const s of this.sets) { s.far.n = 0; if (s.mid) s.mid.n = 0; s.bn = 0; }
     for (let pass = 0; pass < 2; pass++) {
-      const list = pass ? this.cars : this.parked, lim = pass ? 900 : 700;
+      const list = pass ? this.cars : this.parked, lim = pass ? 620 : 420;
       for (let i = 0; i < list.length; i++) {
         const c = list[i], s = this.sets[c.type], dx = c.x - cx, dz = c.z - cz;
         const d2 = cam ? dx * dx + dz * dz + cy * cy * 0.25 : 1e6;
         if (cam && dx * dx + dz * dz > lim * lim) continue;
-        const L = s.mid && d2 < 62 * 62 && s.mid.n < s.mid.cap ? s.mid : s.far, k = L.n++;
+        const L = s.mid && d2 < 36 * 36 && s.mid.n < s.mid.cap ? s.mid : s.far, k = L.n++;
         L.paint.setMatrixAt(k, c.m); L.rest.setMatrixAt(k, c.m); L.paint.setColorAt(k, c.col);
         if (d2 < 260 * 260) s.blob.setMatrixAt(s.bn++, c.m);
       }

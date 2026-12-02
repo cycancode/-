@@ -3,24 +3,32 @@ import { H, district, AVE_NAMES, aveX, stZ, N_AVE, N_ST, PARK, NEEDLE, WHEEL, KE
 
 export const ST_NAMES = ['W Lee St', 'W Comstock St', 'W Highland Dr', 'W Prospect St', 'Aloha St', 'Roy St', 'Mercer St', 'Harrison St', 'Thomas St', 'Denny Way', 'Vine St', 'Battery St', 'Bell St', 'Lenora St', 'Stewart St', 'Pine St', 'Pike St', 'Union St', 'Seneca St', 'Madison St', 'Columbia St', 'James St', 'Yesler Way'];
 const $ = (id) => document.getElementById(id);
+const CN = { 'Queen Anne': '安妮女王山', 'Seattle Center': '西雅图中心', Waterfront: '海滨', Belltown: '贝尔敦', Downtown: '市中心', 'Pioneer Square': '先锋广场',
+  'Mount Rainier': '雷尼尔山', 'Elliott Bay': '艾略特湾', 'Puget Sound': '普吉特湾', 'Pierce County': '皮尔斯县', 'King County': '金县' };
 
 export class Hud {
   constructor() {
-    this.spd = $('spd'); this.gear = $('gear'); this.clock = $('clock'); this.sky = $('sky'); this.dist = $('district'); this.distName = $('dname'); this.street = $('street');
+    this.spd = $('spd'); this.gear = $('gear'); this.clock = $('clock'); this.sky = $('sky'); this.dist = $('area'); this.distName = $('dname'); this.distEn = $('dname-en'); this.street = $('street');
+    this.stats = $('stats'); this.speedo = $('speedo');
     this.cv = $('radar-cv'); this.ctx = this.cv.getContext('2d'); this.lastDistrict = ''; this.lastStreet = ''; this.tick = 0; this.toastT = 0;
-    this.hint = $('hint'); this.hintT = 0; this.unit = $('unit'); this.sub = $('sub');
+    this.hint = $('help'); this.hintT = 0; this.unit = $('unit'); this.sub = $('sub');
   }
-  say(text, secs = 3.5) { this.hint.textContent = text; this.hint.classList.add('on'); this.hintT = secs; }
+  /** A line in the help box, top-left. */
+  say(text, secs = 4) { this.hint.textContent = text; this.hint.classList.add('on'); this.hintT = secs; }
   /** o: { x, z, heading, big, unit, chip, sub, air, range } */
   update(dt, o, atm, presetName) {
-    if (o.big !== this._big) { this._big = o.big; this.spd.textContent = o.big; }
+    const show = o.big !== null && o.big !== undefined;
+    if (show !== this._show) { this._show = show; this.speedo.classList.toggle('hide', !show); }
+    if (show && o.big !== this._big) { this._big = o.big; this.spd.textContent = o.big; }
+    const sk = (o.stats || []).map((x) => x.join('|')).join('/');
+    if (sk !== this._stats) { this._stats = sk; this.stats.innerHTML = (o.stats || []).map(([c, t]) => `<span class="${c}">${t}</span>`).join(''); }
     if (o.chip !== this._g) { this._g = o.chip; this.gear.textContent = o.chip; }
     if (o.unit !== this._unit) { this._unit = o.unit; this.unit.textContent = o.unit; }
     if (o.sub !== this._sub) { this._sub = o.sub; this.sub.textContent = o.sub || ''; }
     if ((this.tick++ & 15) === 0) {
       const h = Math.floor(atm.hour), m = Math.floor((atm.hour - h) * 60);
-      this.clock.textContent = `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
-      this.sky.textContent = atm.rain > 0.5 ? 'Rain' : presetName;
+      this.clock.textContent = `${h}:${String(m).padStart(2, '0')}`;
+      this.sky.textContent = atm.rain > 0.5 ? '下雨' : presetName;
       let d = district(o.x, o.z), st = '';
       const inCity = o.x > -40 && o.x < 860 && o.z > -1000 && o.z < 1720;
       if (!inCity) { const dr = Math.hypot(o.x - RAINIER.x, o.z - RAINIER.z); d = dr < RAINIER.r * 0.78 ? 'Mount Rainier' : H(o.x, o.z) < -1 ? (o.x > -2500 && o.z < 2600 ? 'Elliott Bay' : 'Puget Sound') : o.z > 4500 ? 'Pierce County' : 'King County'; }
@@ -35,7 +43,7 @@ export class Hud {
       if (o.air) st = o.label || '';
       if (st !== this.lastStreet) { this.lastStreet = st; this.street.textContent = st; }
       if (d !== this.lastDistrict) {
-        this.lastDistrict = d; this.distName.textContent = d; this.dist.classList.remove('on'); void this.dist.offsetWidth; this.dist.classList.add('on'); this.toastT = 4.5;
+        this.lastDistrict = d; this.distName.textContent = CN[d] || d; this.distEn.textContent = CN[d] ? d : ''; this.dist.classList.remove('on'); void this.dist.offsetWidth; this.dist.classList.add('on'); this.toastT = 4.5;
       }
     }
     if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.dist.classList.remove('on'); }

@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { H } from './world.js';
 
 const ROUTES = [
-  { name: 'Downtown Dash', start: [298.25, 330], gates: [[300, 480], [300, 720], [400, 720], [500, 720], [500, 480], [500, 240], [400, 240], [300, 240]] },
-  { name: 'Hill to Harbor', start: [98.25, -640], gates: [[100, -480], [100, -240], [100, 0], [100, 240], [0, 240], [0, 480], [0, 720], [0, 900]] },
-  { name: 'Pioneer Sprint', start: [401.75, 1560], gates: [[400, 1440], [400, 1200], [300, 1200], [200, 1200], [200, 960], [200, 720], [300, 720], [400, 720], [400, 960]] },
+  { name: '市中心冲刺', start: [298.25, 330], gates: [[300, 480], [300, 720], [400, 720], [500, 720], [500, 480], [500, 240], [400, 240], [300, 240]] },
+  { name: '下山到港口', start: [98.25, -640], gates: [[100, -480], [100, -240], [100, 0], [100, 240], [0, 240], [0, 480], [0, 720], [0, 900]] },
+  { name: '先锋广场环线', start: [401.75, 1560], gates: [[400, 1440], [400, 1200], [300, 1200], [200, 1200], [200, 960], [200, 720], [300, 720], [400, 720], [400, 960]] },
 ];
 const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 const load = (i) => { try { return parseFloat(localStorage.getItem('ec-race-' + i)) || 0; } catch { return 0; } };
@@ -37,7 +37,7 @@ export class Races {
   }
   stop() { this.active = -1; this.ring.visible = this.next.visible = false; for (const s of this.starts) s.visible = true; }
   target() { return this.active >= 0 ? ROUTES[this.active].gates[this.gate] : null; }
-  status() { const r = ROUTES[this.active]; return `${r.name.toUpperCase()} ${fmt(this.t)}   GATE ${this.gate + 1}/${r.gates.length}`; }
+  status() { const r = ROUTES[this.active]; return `${r.name} ${fmt(this.t)} · ${this.gate + 1}/${r.gates.length}`; }
   /** car: the Player while driving, else null. Returns { say, secs, good } when something happens. */
   update(dt, car) {
     if (this.active < 0) {
@@ -46,12 +46,12 @@ export class Races {
         const s = ROUTES[i].start;
         if (Math.hypot(car.pos.x - s[0], car.pos.z - s[1]) < 3.2) {
           this.active = i; this.gate = 0; this.t = 0; for (const m of this.starts) m.visible = false; this.show();
-          return { say: `${ROUTES[i].name} · ${ROUTES[i].gates.length} gates · ${this.best[i] ? 'best ' + fmt(this.best[i]) : 'no time set yet'} · GO`, secs: 5, good: true };
+          return { say: `${ROUTES[i].name} · ${ROUTES[i].gates.length} 个光环 · ${this.best[i] ? '最佳 ' + fmt(this.best[i]) : '还没有成绩'} · 开始！`, secs: 5, good: true };
         }
       }
       return null;
     }
-    if (!car) { this.stop(); return { say: 'Race abandoned', secs: 3 }; }
+    if (!car) { this.stop(); return { say: '比赛放弃了', secs: 3 }; }
     this.t += dt;
     const r = ROUTES[this.active], g = r.gates[this.gate];
     if (Math.hypot(car.pos.x - g[0], car.pos.z - g[1]) < 8.5) {
@@ -60,12 +60,12 @@ export class Races {
         const i = this.active, t = this.t, old = this.best[i], rec = !old || t < old;
         if (rec) { this.best[i] = t; save(i, t); }
         this.stop();
-        return { say: `${r.name} finished in ${fmt(t)}${rec ? (old ? ` · new best, ${(old - t).toFixed(1)} s quicker` : ' · first time on the board') : ` · best is ${fmt(old)}`}`, secs: 8, good: true };
+        return { say: `${r.name} 完成，用时 ${fmt(t)}${rec ? (old ? ` · 新纪录，快了 ${(old - t).toFixed(1)} 秒` : ' · 第一次上榜') : ` · 最佳是 ${fmt(old)}`}`, secs: 8, good: true };
       }
       this.show();
       return { say: '', good: true };
     }
-    if (this.t > 300) { this.stop(); return { say: 'Race timed out', secs: 3 }; }
+    if (this.t > 300) { this.stop(); return { say: '比赛超时', secs: 3 }; }
     return null;
   }
 }

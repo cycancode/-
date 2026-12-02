@@ -5,13 +5,13 @@ import { H } from './world.js';
 import { rng } from './util.js';
 
 const PLACES = [
-  { name: 'Kerry Park', x: 106, z: -668 }, { name: 'the Space Needle', x: 206, z: -160 }, { name: 'Belltown', x: 206, z: 300 },
-  { name: 'Pike Place Market', x: 94, z: 596 }, { name: 'the Great Wheel', x: 6, z: 905 }, { name: 'Westlake', x: 406, z: 540 },
-  { name: 'the Financial District', x: 306, z: 1020 }, { name: 'Pioneer Square', x: 194, z: 1500 }, { name: 'First Hill', x: 706, z: 900 },
-  { name: 'South Lake Union', x: 606, z: 60 }, { name: 'Lower Queen Anne', x: 94, z: -300 }, { name: 'the ferry terminal', x: 6, z: 1260 },
-  { name: 'Denny Way', x: 506, z: 180 }, { name: 'Capitol Hill', x: 794, z: 420 }, { name: 'the stadiums', x: 394, z: 1620 },
+  { name: 'Kerry Park', x: 106, z: -668 }, { name: '太空针塔', x: 206, z: -160 }, { name: '贝尔敦', x: 206, z: 300 },
+  { name: '派克市场', x: 94, z: 596 }, { name: '摩天轮', x: 6, z: 905 }, { name: '西湖中心', x: 406, z: 540 },
+  { name: '金融区', x: 306, z: 1020 }, { name: '先锋广场', x: 194, z: 1500 }, { name: '第一山', x: 706, z: 900 },
+  { name: '南联合湖', x: 606, z: 60 }, { name: '下安妮女王山', x: 94, z: -300 }, { name: '渡轮码头', x: 6, z: 1260 },
+  { name: '丹尼路', x: 506, z: 180 }, { name: '国会山', x: 794, z: 420 }, { name: '体育场', x: 394, z: 1620 },
 ];
-const ORDERS = ['three brown-sugar bobas', 'a taro slush, extra pearls', 'two oat-milk matchas', 'one enormous mango tea', 'a dozen egg tarts', 'four lychee sodas'];
+const ORDERS = ['三杯黑糖珍珠', '一杯芋泥冰沙，多加珍珠', '两杯燕麦抹茶', '一大杯芒果绿', '一打蛋挞', '四瓶荔枝苏打'];
 
 function beam(color) {
   const mat = new THREE.ShaderMaterial({
@@ -56,23 +56,23 @@ export class Errands {
         this.to = to; this.order = ORDERS[Math.floor(this.R() * ORDERS.length)];
         const dist = Math.abs(to.x - this.from.x) + Math.abs(to.z - this.from.z);
         this.limit = Math.round(22 + dist / 11.5); this.t = this.limit; this.state = 'carry'; this.pick.visible = false; this.place(this.drop, to);
-        return { say: `Order up: ${this.order} for ${to.name} · ${this.limit} s before the ice melts`, secs: 6 };
+        return { say: `接单：${this.order}，送到${to.name} · ${this.limit} 秒内送到，冰要化了`, secs: 6 };
       }
     } else if (this.state === 'carry') {
       this.t -= dt;
       if (Math.hypot(pos.x - this.to.x, pos.z - this.to.z) < 3.6 && speed < 9) {
         const tip = Math.round(8 + Math.max(0, this.t) * 0.9), pay = 12 + tip; this.cash += pay; this.done++;
         const where = this.to; this.next(where);
-        return { say: `Delivered with ${Math.max(0, this.t).toFixed(0)} s to spare · $${pay} · next order at ${this.from.name}`, secs: 6, paid: pay };
+        return { say: `送到了，还剩 ${Math.max(0, this.t).toFixed(0)} 秒 · 收入 $${pay} · 下一单在${this.from.name}`, secs: 6, paid: pay };
       }
-      if (this.t <= 0) { const where = this.to; this.next(where); return { say: `The ice melted. Pudding drank it. Next order at ${this.from.name}`, secs: 6, failed: true }; }
+      if (this.t <= 0) { const where = this.to; this.next(where); return { say: `冰化了。布丁自己喝掉了。下一单在${this.from.name}`, secs: 6, failed: true }; }
     }
     return null;
   }
   /** One-line status for the HUD. */
   status() {
     const cash = `$${this.cash}`;
-    if (this.state === 'carry') { const s = Math.max(0, Math.ceil(this.t)); return `${cash}   BOBA ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
-    return `${cash}   ORDER WAITING`;
+    if (this.state === 'carry') { const s = Math.max(0, Math.ceil(this.t)); return `奶茶外卖 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+    return '有新订单';
   }
 }

@@ -11,8 +11,17 @@ import { H, NEEDLE } from './world.js';
 import { viewerPeds } from './pedestrians.js';
 import { createAircraftModel, KEEL, Aircraft } from './aircraft.js';
 import { createSkydiver, createCanopy, CAN, Skydiver } from './skydiver.js';
+import { createHero, Walker } from './hero.js';
 
 export const VIEW_MODELS = {
+  // ?view=hero&pose=idle|walk|run|jump|glide|sit|dance|swim|fall|canopy&ph=1.2
+  hero: (params) => {
+    const h = createHero(), pose = params.get('pose') || 'idle', ph = +(params.get('ph') || 1.1);
+    const s = { speed: pose === 'walk' ? 2.4 : pose === 'run' ? 6.5 : 0, run: pose === 'run' ? 1 : 0, air: pose === 'jump' || pose === 'glide', glide: pose === 'glide', swim: pose === 'swim', sit: pose === 'sit' ? 1 : 0, dance: pose === 'dance', freefall: pose === 'fall' ? 1 : 0, canopy: pose === 'canopy' ? 1 : 0 };
+    for (let i = 0; i < 90; i++) { h.pose(1 / 60, s); }
+    h.anim.phase = ph; h.anim.t = ph * 0.35; h.pose(0.0001, s);
+    return h.root;
+  },
   car: () => (hasCarAsset('car_coupe') ? assembleCarGLB('car_coupe') : assembleCar('coupe')).group,
   carproc: () => assembleCar('coupe').group,
   lod: (p) => { const n = p.get('name') || 'car_coupe_lod', g = new THREE.Group(); if (!hasCarAsset(n)) return g; const I = instancedCarGLB(n, 1, { uBrake: { value: 0 }, uHead: { value: 1 } }); for (const m of I.parts) { m.setMatrixAt(0, new THREE.Matrix4()); g.add(m); } I.paint.setColorAt(0, new THREE.Color(0x23425e)); return g; },
@@ -50,7 +59,7 @@ export function bootViewer(params) {
   camera.position.set(Math.sin(va) * Math.cos(ve) * vd, vy + Math.sin(ve) * vd, Math.cos(va) * Math.cos(ve) * vd);
   camera.lookAt(0, vy, 0);
   document.getElementById('loading')?.classList.add('gone'); document.getElementById('title')?.classList.add('gone');
-  window.__sim = { THREE, scene, Aircraft, Skydiver };
+  window.__sim = { THREE, scene, Aircraft, Skydiver, Walker };
   let frames = 0; const focus = new THREE.Vector3(0, 0, 0);
   const tick = (t) => {
     U.uTime.value = t / 1000; scene.traverse((o) => o.userData.tick && o.userData.tick(t / 1000));

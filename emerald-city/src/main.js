@@ -9,6 +9,7 @@ import { createProps, createRain, glowU } from './props.js';
 import { Player, CameraRig } from './vehicle.js';
 import { Aircraft, FlightCam, KEEL } from './aircraft.js';
 import { Skydiver, DiveCam } from './skydiver.js';
+import { Walker, WalkCam } from './hero.js';
 import { Traffic } from './traffic.js';
 import { Pedestrians } from './pedestrians.js';
 import { Police } from './police.js';
@@ -29,11 +30,13 @@ const PRESETS = [
   { name: 'Golden hour', hour: 18.62 }, { name: 'Dusk', hour: 19.42 }, { name: 'Night', hour: 22.0 },
   { name: 'Midday', hour: 12.6 }, { name: 'Morning', hour: 7.15 },
 ];
+// Detail levels trade shadows and anti-aliasing, not sharpness: every level renders at least one buffer pixel per
+// CSS pixel, and as many device pixels as its budget allows (up to 2x).
 const QUALITY = {
-  Ultra: { dpr: 2, shadow: 4096, range: 210, treeShadows: true },
-  High: { dpr: 1.5, shadow: 4096, range: 210, treeShadows: true },
-  Medium: { dpr: 1, shadow: 2048, range: 170, treeShadows: true },
-  Low: { dpr: 0.72, shadow: 1024, range: 130, treeShadows: false },
+  Ultra: { px: 8.4e6, min: 1, shadow: 4096, range: 230, near: 4096, nearRange: 60, treeShadows: true, samples: 4 },
+  High: { px: 4.4e6, min: 1, shadow: 2048, range: 210, near: 4096, nearRange: 56, treeShadows: true, samples: 4 },
+  Medium: { px: 2.6e6, min: 1, shadow: 2048, range: 190, near: 2048, nearRange: 44, treeShadows: true, samples: 4 },
+  Low: { px: 1.6e6, min: 0.85, shadow: 2048, range: 110, near: 0, nearRange: 44, treeShadows: false, samples: 2 },
 };
 const SPOTS = [
   { name: 'Kerry Park', x: 98.25, z: -668, h: 0 }, { name: 'Seattle Center', x: 198.25, z: -210, h: 0 },
@@ -72,6 +75,7 @@ function boot() {
   const player = new Player(scene);
   const plane = new Aircraft(scene);
   const diver = new Skydiver(scene);
+  const walker = new Walker(scene), walkCam = new WalkCam(camera);
   const traffic = new Traffic(scene, 1);
   const peds = new Pedestrians(scene, 300);
   const police = new Police(scene);
@@ -87,12 +91,11 @@ function boot() {
   };
   if (params.has('time')) state.hour = state.hourTarget = parseFloat(params.get('time'));
   if (params.has('rain')) state.rain = state.rainTarget = parseFloat(params.get('rain'));
-  if (matchMedia('(pointer: coarse)').matches || innerWidth < 720) state.quality = 'Medium';
-  if (params.has('q')) state.quality = params.get('q');
+    if (params.has('q')) state.quality = params.get('q');
   atm.setTime(state.hour); atm.setWeather(state.rain);
 
   function resize() {
-    const q = QUALITY[state.quality], w = Math.max(innerWidth, 2), h = Math.max(innerHeight, 2), dpr = q.dpr < 1 ? q.dpr : Math.min(devicePixelRatio || 1, q.dpr);
+    const q = QUALITY[state.quality], w = Math.max(innerWidth, 2), h = Math.max(innerHeight, 2), dpr = Math.min(devicePixelRatio || 1, 2, Math.max(Math.sqrt(q.px / (w * h)), q.min));
     const W = Math.round(w * dpr), Hh = Math.round(h * dpr);
     renderer.setPixelRatio(1); renderer.setSize(W, Hh, false);
     post.setSize(W, Hh); camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -100,7 +103,7 @@ function boot() {
   }
   function setQuality(name) {
     state.quality = name; const q = QUALITY[name];
-    atm.setShadowQuality(q.shadow, q.range); props.setTreeShadows(q.treeShadows); resize(); syncChips();
+    atm.setShadowQuality(q.shadow, q.range, q.near, q.nearRange); props.setTreeShadows(q.treeShadows); post.setSamples(q.samples); resize(); syncChips();
   }
   addEventListener('resize', resize);
 
@@ -121,7 +124,7 @@ function boot() {
   }
   function setRain(v) { state.rainTarget = v; syncChips(); if (state.mode !== 'title') hud.say(v ? 'Rain rolling in off the Sound' : 'Clearing up'); }
   const touchDevice = matchMedia('(pointer: coarse)').matches;
-  const playing = (m) => m === 'drive' || m === 'fly' || m === 'dive';
+  const playing = (m) => m === 'drive' || m === 'fly' || m === 'dive' || m === 'walk';
   const fly = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, fov: 50 };
   function setMode(m) {
     if (playing(state.mode)) state.prev = state.mode;
@@ -130,12 +133,13 @@ function boot() {
     $('hud').hidden = false; $('hud').classList.toggle('off', !playing(m) || !state.hudOn);
     $('photo').hidden = m !== 'photo';
     $('touch').hidden = !(playing(m) && touchDevice);
-    $('t-act').textContent = m === 'dive' ? 'OPEN' : 'JUMP'; $('t-act').hidden = m === 'drive';
+    $('t-act').textContent = m === 'dive' ? 'OPEN' : m === 'drive' ? 'EXIT' : 'JUMP'; $('t-act').hidden = false;
+    if (m !== 'walk' && m !== 'photo' && m !== 'title') walker.root.visible = false;
     if (playing(m)) { sound.start(); canvas.focus(); hud.lastDistrict = ''; }
     if (m === 'drive') rig.snap();
     if (m === 'photo') { fly.pos.copy(camera.position); const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ'); fly.yaw = e.y; fly.pitch = e.x; fly.fov = camera.fov; sound.start(); }
   }
-  function startDrive() { diver.root.visible = false; diver.state = 'idle'; setMode('drive'); if (!state.tipped) { state.tipped = true; hud.say('SHIFT nitro · B horn · Z slow-mo · look for the orange ramps', 7); } }
+  function startDrive() { diver.root.visible = false; diver.state = 'idle'; walker.root.visible = false; setMode('drive'); if (!state.tipped) { state.tipped = true; hud.say('SHIFT nitro · B horn · Z slow-mo · look for the orange ramps', 7); } }
   function startFly(i = 0) {
     const s = FLY_SPOTS[i]; plane.spawn(s.kind, s.o); flyCam.snap(); diver.root.visible = false; diver.state = 'idle';
     setMode('fly');
@@ -155,6 +159,33 @@ function boot() {
     setMode('dive');
     hud.say('W track forward · S slow down · A D turn · SPACE opens the parachute', 7);
   }
+  // ---- on foot ----
+  function startWalk(x, z, heading, y = null) {
+    diver.root.visible = false; diver.state = 'idle';
+    if (x === undefined) {
+      // step out of the driver's door
+      const h = player.heading; x = player.pos.x + Math.cos(h) * 1.75; z = player.pos.z - Math.sin(h) * 1.75; heading = h;
+    }
+    walker.place(x, z, heading, y); walkCam.snap(walker); setMode('walk');
+    if (!state.tippedWalk) { state.tippedWalk = true; hud.say('WASD move · SHIFT sprint · SPACE jump, again to flap, hold to glide · B roar · X dance · E drive', 9); }
+  }
+  function nearCar() { return Math.hypot(walker.pos.x - player.pos.x, walker.pos.z - player.pos.z) < 3.6 && Math.abs(walker.pos.y - player.y) < 2.5; }
+  function callCar() {
+    const x = clamp(Math.round(walker.pos.x / 100) * 100, 0, 800) - 1.75, z = clamp(walker.pos.z, -940, 1660);
+    player.place(x, z, 0); hud.say(`Your car is waiting on ${Math.hypot(x - walker.pos.x, z - walker.pos.z) < 60 ? 'the avenue beside you' : 'the nearest avenue'}`, 4);
+  }
+  function useKey() {
+    const m = state.mode;
+    if (m === 'drive') { if (Math.abs(player.vf) > 3.5 || player.air) hud.say('Stop the car first', 2); else startWalk(); }
+    else if (m === 'walk') { if (nearCar()) startDrive(); else hud.say(`Your car is ${fmt(Math.hypot(walker.pos.x - player.pos.x, walker.pos.z - player.pos.z))} m away · R brings it round`, 4); }
+    else if (m === 'dive' && diver.state === 'landed') walkFromLanding();
+  }
+  function walkFromLanding() { const L = diver.landing; startWalk(L.x, L.z, diver.heading, L.kind === 'water' ? null : L.y); }
+  function roar() {
+    walker.roar = 1; walker.dance = false; sound.roar?.();
+    const n = peds.startle(walker.pos.x, walker.pos.z, 16);
+    hud.say(n > 3 ? `${n} people were startled by a very small dragon` : n ? 'Rawr.' : 'Rawr. (Nobody heard.)', 2.6);
+  }
   function backToCar() {
     const x = clamp(Math.round(diver.pos.x / 100) * 100, 0, 800) - 1.75, z = clamp(diver.pos.z, -940, 1660);
     if (diver.state === 'landed') player.place(x, z, 0);
@@ -164,13 +195,14 @@ function boot() {
   $('b-fly').addEventListener('click', () => startFly(0));
   $('b-dive').addEventListener('click', () => startDive(0));
   $('b-photo').addEventListener('click', () => setMode('photo'));
+  $('b-walk').addEventListener('click', () => startWalk());
 
   // ---------- input ----------
   const keys = new Set();
   const touch = { l: 0, r: 0, gas: 0, brk: 0 };
   let deployEdge = false;
   function teleport(i) { const s = SPOTS[i]; player.place(s.x, s.z, s.h); rig.snap(); hud.say('Fast travel · ' + s.name); }
-  function action() { if (state.mode === 'fly') startDive(-1); else if (state.mode === 'dive') { if (diver.state === 'landed') backToCar(); else deployEdge = true; } }
+  function action() { if (state.mode === 'fly') startDive(-1); else if (state.mode === 'dive') { if (diver.state === 'landed') walkFromLanding(); else deployEdge = true; } else if (state.mode === 'walk') walker.input.jump = true; else if (state.mode === 'drive') useKey(); }
   addEventListener('keydown', (e) => {
     if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
     if (e.target && e.target.tagName === 'BUTTON' && (e.code === 'Enter' || e.code === 'Space')) return;   // let the button act
@@ -179,7 +211,7 @@ function boot() {
     if (e.repeat) { keys.add(k); return; }
     keys.add(k);
     const m = state.mode;
-    if (m === 'title') { if (k === 'Enter' || k === 'Space') startDrive(); if (k === 'KeyG') startFly(0); if (k === 'KeyJ') startDive(0); if (k === 'KeyP') setMode('photo'); if (k === 'KeyT') setPreset(state.preset + 1); if (k === 'KeyN') setRain(state.rainTarget > 0.5 ? 0 : 1); return; }
+    if (m === 'title') { if (k === 'Enter' || k === 'Space') startDrive(); if (k === 'KeyG') startFly(0); if (k === 'KeyJ') startDive(0); if (k === 'KeyE') startWalk(); if (k === 'KeyP') setMode('photo'); if (k === 'KeyT') setPreset(state.preset + 1); if (k === 'KeyN') setRain(state.rainTarget > 0.5 ? 0 : 1); return; }
     if (k === 'Escape') setMode('title');
     else if (k === 'KeyT') setPreset(state.preset + 1);
     else if (k === 'KeyN') setRain(state.rainTarget > 0.5 ? 0 : 1);
@@ -188,6 +220,7 @@ function boot() {
     else if (k === 'KeyM') { sound.setMuted(!sound.muted); hud.say(sound.muted ? 'Sound off' : 'Sound on'); }
     else if (k === 'KeyZ') { state.slow = !state.slow; hud.say(state.slow ? 'Slow motion' : 'Real time'); }
     else if (k === 'KeyF') { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {}); }
+    else if (k === 'KeyE' && m !== 'photo') useKey();
     else if (k === 'KeyG') { if (m === 'fly') startDrive(); else startFly(0); }
     else if (k === 'KeyJ') { if (m === 'fly') startDive(-1); else startDive(0); }
     else if (m === 'drive') {
@@ -195,12 +228,19 @@ function boot() {
       else if (k === 'KeyR') { const x = Math.round(player.pos.x / 100) * 100 - 1.75; player.place(clamp(x, -1.75, 798.25), player.pos.z, 0); rig.snap(); }
       else if (/^Digit[1-5]$/.test(k)) teleport(+k.slice(5) - 1);
       else if (k === 'KeyB') { sound.horn(); const n = peds.startle(player.pos.x, player.pos.z, 28); if (n > 5) hud.say(`${n} people just jumped`, 2.5); }
+    } else if (m === 'walk') {
+      if (k === 'Space') walker.input.jump = true;
+      else if (k === 'KeyB') roar();
+      else if (k === 'KeyX') { walker.dance = !walker.dance; if (walker.dance) hud.say('Dance break', 2); }
+      else if (k === 'KeyR') callCar();
+      else if (k === 'KeyC') { walkCam.dist = walkCam.dist > 7 ? 3.0 : walkCam.dist > 4 ? 8.5 : 4.4; }
+      else if (/^Digit[1-5]$/.test(k)) { const s = SPOTS[+k.slice(5) - 1]; player.place(s.x, s.z, s.h); startWalk(); hud.say('Fast travel · ' + s.name); }
     } else if (m === 'fly') {
       if (k === 'KeyC') { flyCam.mode = (flyCam.mode + 1) % 3; flyCam.snap(); hud.say(['Chase camera', 'Nose camera', 'Wide camera'][flyCam.mode]); }
       else if (k === 'KeyR') startFly(1);
       else if (/^Digit[1-5]$/.test(k)) startFly(+k.slice(5) - 1);
     } else if (m === 'dive') {
-      if (k === 'Space') { if (diver.state === 'landed') backToCar(); else deployEdge = true; }
+      if (k === 'Space') { if (diver.state === 'landed') walkFromLanding(); else deployEdge = true; }
       else if (k === 'Enter' && diver.state === 'landed') backToCar();
       else if (k === 'KeyR') startDive(0);
       else if (/^Digit[1-5]$/.test(k)) startDive(+k.slice(5) - 1);
@@ -217,10 +257,11 @@ function boot() {
     else if (state.mode === 'drive') rig.orbit(dx, dy);
     else if (state.mode === 'fly') flyCam.orbit(dx, dy);
     else if (state.mode === 'dive') diveCam.orbit(dx, dy);
+    else if (state.mode === 'walk') walkCam.orbit(dx, dy);
   });
   const endDrag = (e) => { if (drag && drag.id === e.pointerId) drag = null; };
   canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
-  canvas.addEventListener('wheel', (e) => { if (state.mode === 'photo') { fly.fov = clamp(fly.fov * (e.deltaY > 0 ? 1.08 : 0.926), 12, 95); e.preventDefault(); } }, { passive: false });
+  canvas.addEventListener('wheel', (e) => { if (state.mode === 'walk') { walkCam.zoom(e.deltaY > 0 ? 1.1 : 0.91); e.preventDefault(); } else if (state.mode === 'photo') { fly.fov = clamp(fly.fov * (e.deltaY > 0 ? 1.08 : 0.926), 12, 95); e.preventDefault(); } }, { passive: false });
   for (const [id, key] of [['t-l', 'l'], ['t-r', 'r'], ['t-gas', 'gas'], ['t-brk', 'brk']]) {
     const el = $(id);
     const set = (v) => (e) => { e.preventDefault(); touch[key] = v; el.classList.toggle('dn', !!v); };
@@ -288,7 +329,7 @@ function boot() {
     else if (dT < 400) where = `${fmt(dT)} m from the bullseye`;
     else where = 'Down safe';
     const how = L.freefall ? 'no canopy' : L.sink > 6.5 ? `hard, ${L.sink.toFixed(1)} m/s` : L.sink < 2.6 ? `feather-soft, ${L.sink.toFixed(1)} m/s` : `${L.sink.toFixed(1)} m/s`;
-    hud.say(`${where} · ${how} · ENTER back to the car · J jump again`, 12);
+    hud.say(`${where} · ${how} · SPACE walk from here · ENTER back to the car · J jump again`, 12);
   }
 
   // ---------- main loop ----------
@@ -331,6 +372,13 @@ function boot() {
       pi.roll = clamp(kb('ArrowRight') - kb('ArrowLeft') + rud * 0.55 + touch.r - touch.l, -1, 1);
       pi.yaw = rud; pi.thr = kb('KeyW') - kb('KeyS') + touch.gas - (touchDevice && !touch.gas ? 0.25 : 0);
     } else if (!plane.auto) { pi.pitch = pi.roll = pi.yaw = 0; pi.thr = -1; }
+    if (mode === 'walk') {
+      const f = kb('KeyW', 'ArrowUp') - kb('KeyS', 'ArrowDown') + touch.gas - touch.brk, r = kb('KeyD', 'ArrowRight') - kb('KeyA', 'ArrowLeft') + touch.r - touch.l;
+      walkCam.forward(_a);
+      walker.input.mx = _a.x * f - _a.z * r; walker.input.mz = _a.z * f + _a.x * r;
+      walker.input.run = kb('ShiftLeft', 'ShiftRight') ? 1 : 0.52; walker.input.hold = keys.has('Space') || touch.gas > 0 && !walker.onGround;
+    }
+    walker.active = mode === 'walk';
     if (mode === 'dive') {
       diver.input.fwd = clamp(kb('KeyW', 'ArrowUp') - kb('KeyS', 'ArrowDown') + touch.gas - touch.brk, -1, 1);
       diver.input.turn = clamp(kb('KeyA', 'ArrowLeft') - kb('KeyD', 'ArrowRight') + touch.l - touch.r, -1, 1);
@@ -342,6 +390,16 @@ function boot() {
     traffic.update(sdt, player);
     peds.update(sdt, t, player, traffic, camera);
     for (let i = 0; i < 2; i++) plane.update(sdt / 2);
+    if (mode === 'walk') {
+      for (let i = 0; i < 2; i++) walker.update(sdt / 2, traffic, player);
+      const ev = walker.event; walker.event = null;
+      if (ev === 'hit') { hud.say(walker.ouch(), 3.5); sound.thud(0.9); }
+      else if (ev === 'bounce') sound.thud(0.5);
+      else if (ev === 'thud') { sound.thud(0.7); hud.say('Landed on the belly. It is built for that.', 3); }
+      else if (ev === 'splash') { sound.thud(0.5); hud.say('Dragons float. Good to know.', 3); }
+      else if (ev === 'land') sound.thud(0.18);
+      if (walker.speed > 4.5 && walker.onGround && (state.bumpT = (state.bumpT || 0) - sdt) < 0) { state.bumpT = 0.5; peds.startle(walker.pos.x, walker.pos.z, 1.6); }
+    }
     // ---- saucer, stunts, splashes, the law ----
     const fe = fun.update(sdt, t, { car: mode === 'drive' ? player : null, plane: mode === 'fly' ? plane.pos : null });
     player.lift = fe.lift || null;
@@ -368,26 +426,29 @@ function boot() {
     player.spot.intensity = 260 * smoothstep(0.25, 0.7, U.uNight.value);
     if (mode === 'fly') sound.update({ vf: 14 + plane.rpm * 40, throttle: plane.throttle, slip: plane.spray * 6 }, state.rain, true, plane.speed * 0.8);
     else if (mode === 'dive') sound.update({ vf: 0, throttle: 0, slip: 0 }, state.rain, false, diver.state === 'landed' ? 2 : diver.speed * (diver.state === 'freefall' ? 1.5 : 0.9));
+    else if (mode === 'walk') sound.update({ vf: 0, throttle: 0, slip: 0 }, state.rain, false, 2 + (walker.onGround ? 0 : Math.abs(walker.vel.y) + walker.speed));
     else sound.update(player, state.rain, mode === 'drive');
 
     // ---------- camera ----------
     let fade = 1;
     if (params.has('cam')) { const c = params.get('cam').split(',').map(Number); camera.position.set(c[0], c[1], c[2]); camera.up.set(0, 1, 0); camera.lookAt(c[3], c[4], c[5]); camera.fov = c[6] || 50; camera.updateProjectionMatrix(); }
-    else if (params.has('carcam')) { const c = params.get('carcam').split(',').map(Number); const tp = mode === 'fly' ? plane.pos : mode === 'dive' ? diver.pos : _b.copy(player.pos).setY(player.y); camera.up.set(0, 1, 0); camera.position.set(tp.x + c[0], tp.y + c[1], tp.z + c[2]); camera.lookAt(tp.x, tp.y + (c[4] || 0.7), tp.z); camera.fov = c[3] || 40; camera.updateProjectionMatrix(); }
+    else if (params.has('carcam')) { const c = params.get('carcam').split(',').map(Number); const tp = mode === 'fly' ? plane.pos : mode === 'dive' ? diver.pos : mode === 'walk' ? walker.pos : _b.copy(player.pos).setY(player.y); camera.up.set(0, 1, 0); camera.position.set(tp.x + c[0], tp.y + c[1], tp.z + c[2]); camera.lookAt(tp.x, tp.y + (c[4] || 0.7), tp.z); camera.fov = c[3] || 40; camera.updateProjectionMatrix(); }
     else if (mode === 'title') fade = titleCamera(dt);
     else if (mode === 'photo') photoCamera(dt);
     else if (mode === 'fly') flyCam.update(dt, plane);
     else if (mode === 'dive') diveCam.update(dt, diver);
+    else if (mode === 'walk') walkCam.update(dt, walker);
     else rig.update(dt, player);
     state.fade = damp(state.fade, fade, 6, dt);
     state.flash = Math.max(0, state.flash - dt * 1.6);
-    const near = mode === 'drive' ? (rig.mode === 1 ? 0.3 : 0.9) : mode === 'fly' ? (flyCam.mode === 1 ? 0.25 : 1.2) : mode === 'dive' ? 0.3 : 1.5;
+    const near = mode === 'drive' ? (rig.mode === 1 ? 0.3 : 0.9) : mode === 'fly' ? (flyCam.mode === 1 ? 0.25 : 1.2) : mode === 'dive' ? 0.3 : mode === 'walk' ? 0.25 : 1.5;
     if (camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
 
     // lighting follows whatever the camera is studying
     if (mode === 'drive') _focus.copy(player.pos).setY(player.y);
     else if (mode === 'fly') _focus.copy(plane.pos);
     else if (mode === 'dive') _focus.copy(diver.pos);
+    else if (mode === 'walk') _focus.copy(walker.pos);
     else { camera.getWorldDirection(_a); _focus.copy(camera.position).addScaledVector(_a, 90); _focus.y = Math.max(H(_focus.x, _focus.z), 0); }
     atm.updateEnv(); atm.update(camera, _focus);
     glowU.uPx.value = state.bufH / (2 * Math.tan(camera.fov * Math.PI / 360));
@@ -404,7 +465,7 @@ function boot() {
     u.uSunScreen.value.set(_sun.x * 0.5 + 0.5, _sun.y * 0.5 + 0.5);
     u.uShafts.value = facing > 0.2 ? smoothstep(0.2, 0.6, facing) * smoothstep(-3, 2, atm.sunEl) * smoothstep(40, 12, atm.sunEl) * 0.42 * (1 - state.rain) : 0;
     u.uShaftCol.value.copy(U.uGlow.value).multiplyScalar(0.6).addScalar(0.25);
-    post.bloom.strength = lerp(0.30, 0.52, U.uNight.value) + state.rain * 0.1;
+    post.bloom.strength = lerp(0.16, 0.42, U.uNight.value) + state.rain * 0.08;
     post.render(dt);
 
     // ---------- HUD ----------
@@ -422,6 +483,13 @@ function boot() {
       hudO.air = true; hudO.label = `HDG ${String(Math.round(((Math.atan2(-Math.sin(plane.heading), -Math.cos(plane.heading)) * 180 / Math.PI) + 360) % 360)).padStart(3, '0')}°`;
       hudO.range = clamp(420 + agl * 3.2, 420, 9000); hudO.target = null;
       hud.update(dt, hudO, atm, skyName());
+    } else if (mode === 'walk') {
+      hudO.x = walker.pos.x; hudO.z = walker.pos.z; hudO.heading = walker.heading; hudO.big = Math.round(walker.speed * 2.237); hudO.unit = 'MPH';
+      hudO.chip = walker.tumble > 0 ? 'OOF' : walker.swimming ? 'SWIM' : walker.gliding ? 'GLIDE' : walker.onGround ? 'FOOT' : 'AIR';
+      const up = walker.pos.y - Math.max(H(walker.pos.x, walker.pos.z), 0);
+      hudO.sub = `${up > 6 ? `${fmt(up)} M UP   ` : ''}${nearCar() ? 'E DRIVE' : 'R CALL CAR'}   SPACE JUMP · HOLD TO GLIDE`;
+      hudO.air = up > 30; hudO.label = ''; hudO.range = clamp(260 + up * 2.2, 260, 3000); hudO.target = null;
+      hud.update(dt, hudO, atm, skyName());
     } else if (mode === 'dive') {
       const dT = Math.hypot(diver.pos.x - TARGET[0], diver.pos.z - TARGET[1]);
       hudO.x = diver.pos.x; hudO.z = diver.pos.z; hudO.heading = diver.heading; hudO.big = fmt(Math.max(0, diver.agl - 1) * 3.281); hudO.unit = 'FT';
@@ -434,10 +502,10 @@ function boot() {
     // adaptive detail: step down if the machine is struggling
     if (!SHOT && state.time > 4) {
       state.fpsAcc += dt; state.fpsN++;
-      if (state.fpsAcc > 3) {
+      if (state.fpsAcc > 4) {
         const fps = state.fpsN / state.fpsAcc; state.fpsAcc = 0; state.fpsN = 0;
         const order = ['Ultra', 'High', 'Medium', 'Low'], qi = order.indexOf(state.quality);
-        if (fps < 27 && qi < order.length - 1 && !state.userQ) { setQuality(order[qi + 1]); if (playing(mode)) hud.say('Detail lowered to ' + order[qi + 1] + ' to keep it smooth'); }
+        if (fps < 24 && qi < order.length - 1 && !state.userQ) { setQuality(order[qi + 1]); if (playing(mode)) hud.say('Detail lowered to ' + order[qi + 1] + ' to keep it smooth'); }
       }
     }
     frames++; window.__frames = frames;
@@ -445,10 +513,10 @@ function boot() {
   syncChips();
   if (SHOT) {
     const s = params.get('shot') || 'drive', n = +(params.get('spot') || 0);
-    if (s === 'fly') startFly(n); else if (s === 'dive') startDive(n); else if (s === 'photo') setMode('photo'); else startDrive();
+    if (s === 'fly') startFly(n); else if (s === 'dive') startDive(n); else if (s === 'photo') setMode('photo'); else if (s === 'walk') startWalk(); else startDrive();
     $('hud').classList.toggle('off', !playing(state.mode) || params.has('nohud')); $('title').classList.add('gone');
   } else setMode('title');
-  window.__g = { camera, atm, scene, player, plane, diver, diveCam, flyCam, hud, peds, police, fun, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
+  window.__g = { camera, atm, scene, player, plane, diver, walker, walkCam, startWalk, diveCam, flyCam, hud, peds, police, fun, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
   requestAnimationFrame((n) => { last = n; frame(n); });
   setTimeout(() => $('loading').classList.add('gone'), SHOT ? 0 : 350);
 }

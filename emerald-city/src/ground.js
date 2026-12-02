@@ -45,6 +45,14 @@ export function createGround() {
   patch(mat, {
     fragPars: WORLD_GLSL + /* glsl */ `
 float aaStripe(float d, float w){ float fw = fwidth(d) * 0.75 + 1e-4; return 1.0 - smoothstep(w - fw, w + fw, abs(d)); }
+// coverage of a thin line: d = distance to its centre, w = half width, px = world units per pixel.
+// Sub-pixel lines fade instead of breaking into dashes.
+float lineAA(float d, float w, float px){ return clamp((w - d) / px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * w / px + 0.25); }
+// joints of a square grid of pitch s, measured with a continuous triangle wave (no fract() seam on the line itself)
+float gridJoint(vec2 q, float s, float w){
+  vec2 d = abs(fract(q / s + 0.5) - 0.5) * s; vec2 px = fwidth(q) + 1e-5;
+  return max(lineAA(d.x, w, px.x), lineAA(d.y, w, px.y));
+}
 // nearest lamp in the regular lamp lattice to point q (xz); returns squared distance, 1e9 if none
 float lampDist2(vec2 q){
   float best = 1e9;
@@ -72,6 +80,14 @@ float lampDist2(vec2 q){
   float n3 = vnoise(p * 9.0);
   vec3 col; float rough = 0.9; float wetAmt = 0.0; float pud = 0.0; vec3 emis = vec3(0.0);
   float bump = 0.0;
+  // sampled outside the branches so the mip level is well defined everywhere
+  vec2 duv = p / 1.5;
+  vec4 d0 = texture2D(tDetail, duv);
+  vec4 dT = d0 * 0.68 + texture2D(tDetail, DROT * p / 5.05 + 0.37) * 0.32;
+  // analytic slope of the fine layer (per pixel, so it stays crisp where derivatives would go blocky)
+  vec4 dgx = texture2D(tDetail, duv + vec2(DTEX, 0.0)) - d0, dgz = texture2D(tDetail, duv + vec2(0.0, DTEX)) - d0;
+  float aggT = dT.r, concT = dT.g, grassT = dT.b;
+  vec2 slope = vec2(0.0);
 
   bool grid = inGridW(p);
   float ax = abs(mod(p.x + 50.0, 100.0) - 50.0);
@@ -84,9 +100,11 @@ float lampDist2(vec2 q){
     if (dRoad < 8.0) {
       // ---------- asphalt ----------
       float patchN = smoothstep(0.42, 0.6, fbm(p * 0.11 + 31.0));
-      float agg = vnoise(p * 26.0) * smoothstep(60.0, 8.0, camD);
-      float v = 0.040 + 0.020 * n1 + 0.016 * n2 * n3 - 0.012 * patchN + 0.022 * (agg - 0.5);
+      float agg = aggT;                       // crushed-stone aggregate, mip-mapped
+      float v = 0.040 + 0.020 * n1 + 0.016 * n2 * n3 - 0.012 * patchN;
+      v *= 0.50 + 1.0 * agg;
       col = vec3(v * 1.02, v, v * 0.98);
+      slope = vec2(dgx.r, dgz.r) * 1.5;
       // long repair strips
       float strip = smoothstep(0.75, 0.8, vnoise(vec2(p.x * 0.31, p.y * 0.012) + 3.0)) + smoothstep(0.78, 0.82, vnoise(vec2(p.x * 0.012, p.y * 0.31) + 9.0));
       col *= 1.0 - 0.22 * clamp(strip, 0.0, 1.0);
@@ -101,7 +119,7 @@ float lampDist2(vec2 q){
       float al = abs(lat);
       float track = exp(-pow((mod(al, 3.5) - 1.75) / 0.55, 2.0)) ;
       col *= 1.0 - 0.10 * track;
-      rough = 0.86 - 0.12 * track;
+      rough = 0.86 - 0.12 * track - 0.22 * (agg - 0.5);
       bump = (n3 - 0.5) * 0.5;
       float wear = 0.55 + 0.45 * smoothstep(0.25, 0.7, vnoise(p * 0.9 + 5.0));
       float paint = 0.0; vec3 pc = vec3(0.62);
@@ -124,14 +142,15 @@ float lampDist2(vec2 q){
       float kAve = floor(p.x / 100.0 + 0.5);
       if (onAve && other > 12.6) {
         float bus = step(2.5, kAve) * step(kAve, 3.5) * step(120.0, p.y) * smoothstep(3.7, 3.8, al) * (1.0 - smoothstep(7.05, 7.15, al));
-        col = mix(col, vec3(0.30, 0.055, 0.04) * (0.7 + 0.5 * n2), bus * (0.55 + 0.35 * wear));
+        col = mix(col, vec3(0.235, 0.05, 0.04) * (0.7 + 0.5 * n2) * (0.6 + 0.8 * agg), bus * (0.55 + 0.35 * wear));
         float bikeL = step(1.5, kAve) * step(kAve, 2.5) * smoothstep(5.55, 5.65, al) * (1.0 - smoothstep(7.05, 7.15, al)) * step(lat, 0.0);
-        col = mix(col, vec3(0.04, 0.26, 0.11) * (0.7 + 0.5 * n2), bikeL * (0.5 + 0.4 * wear));
+        col = mix(col, vec3(0.04, 0.26, 0.11) * (0.7 + 0.5 * n2) * (0.6 + 0.8 * agg), bikeL * (0.5 + 0.4 * wear));
         paint = max(paint, aaStripe(al - 5.5, 0.06) * step(1.5, kAve) * step(kAve, 2.5) * step(lat, 0.0));
       }
       // parking bay ticks along the cross streets
       if (!onAve && other > 16.0) paint = max(paint, aaStripe(mod(lon, 6.9) - 3.45, 0.05) * smoothstep(4.5, 4.6, al) * (1.0 - smoothstep(7.2, 7.3, al)));
       paint *= wear * smoothstep(900.0, 250.0, camD);
+      paint *= mix(1.0, smoothstep(0.80, 0.42, agg), 0.25 + 0.5 * (1.0 - wear));      // paint wears off the tops of the stones first
       col = mix(col, pc * (0.8 + 0.2 * n2), paint * 0.92);
       // storm drains at the kerb
       float drain = (1.0 - smoothstep(0.0, 0.03, max(abs(al - 7.72) - 0.2, abs(mod(lon, 40.0) - 31.0) - 0.45))) * step(12.6, other);
@@ -147,12 +166,16 @@ float lampDist2(vec2 q){
     } else {
       // ---------- sidewalk ----------
       float curb = smoothstep(8.0, 8.06, dRoad) * (1.0 - smoothstep(8.28, 8.34, dRoad));
-      vec2 sl = fract(p / 1.6);
-      float joint = 1.0 - min(aaStripe(sl.x - 0.5, 0.48), aaStripe(sl.y - 0.5, 0.48));
-      float slabTone = hash21(floor(p / 1.6)) * 0.05;
-      float v = 0.31 + 0.06 * n1 + slabTone + 0.04 * n3;
+      float joint = gridJoint(p, 1.6, 0.022);
+      float slabTone = hash21(floor(p / 1.6)) * 0.085;
+      float conc = concT;
+      float v = (0.29 + 0.06 * n1 + slabTone + 0.03 * n3) * (0.66 + 0.68 * conc);
       col = vec3(v, v * 0.985, v * 0.95);
-      col *= 1.0 - 0.45 * joint * smoothstep(160.0, 30.0, camD);
+      col *= 1.0 - 0.60 * joint * smoothstep(160.0, 30.0, camD);
+      // trowelled edge beside each joint, and the odd replaced slab
+      col *= 1.0 + 0.07 * gridJoint(p, 1.6, 0.12) * (1.0 - joint);
+      col *= 1.0 + 0.16 * step(0.93, hash21(floor(p / 1.6) + 5.0));
+      slope = vec2(dgx.g, dgz.g) * 0.9;
       col = mix(col, vec3(0.36, 0.355, 0.34), curb);
       col *= mix(0.45, 1.0, smoothstep(7.95, 8.12, dRoad));            // gutter grime
       col *= mix(1.0, 0.72, smoothstep(10.6, 11.5, dRoad));            // contact shadow at facades
@@ -167,6 +190,10 @@ float lampDist2(vec2 q){
       float grate = (1.0 - smoothstep(0.72, 0.76, min(gz, gx))) * step(16.0, max(ax, szd));
       col = mix(col, vec3(0.035, 0.03, 0.028) * (0.6 + 0.8 * step(0.5, fract(length(fract(p / 1.0) - 0.5) * 9.0))), grate);
       rough = mix(0.82, 0.55, grate); bump = (n3 - 0.5) * 0.25;
+      // anti-aliased kerb line: fade into the gutter over a pixel instead of a hard shader edge
+      float kpx = fwidth(dRoad) + 1e-5, kw = clamp((dRoad - 8.0) / kpx, 0.0, 1.0);
+      float gv = 0.040 * (0.5 + aggT) * 0.45;
+      col = mix(vec3(gv), col, kw); rough = mix(0.86, rough, kw);
       pud = smoothstep(0.66, 0.78, fbm(p * 0.13 + 3.0)) * 0.7 * (1.0 - grate);
       wetAmt = 0.8;
     }
@@ -181,24 +208,29 @@ float lampDist2(vec2 q){
     float paved = clamp(max(max(plaza, ring), max(clamp(pathA, 0.0, 1.0), fountain)), 0.0, 1.0);
     // lawn with mowing stripes
     float mow = 0.5 + 0.5 * sin(dot(p, vec2(0.7, 0.71)) * 1.1);
+    float gd = grassT, cd = concT;
     vec3 grass = mix(vec3(0.045, 0.105, 0.022), vec3(0.075, 0.15, 0.035), mow * 0.5 + n1 * 0.6) * (0.75 + 0.5 * n3);
+    grass = mix(grass * 0.30, grass * vec3(1.75, 1.6, 1.25), gd);
     float ang = atan(np.y, np.x);
     float tile = step(0.5, fract(r / 3.0)) * 0.5 + step(0.5, fract(ang * 9.549)) * 0.5;
-    vec3 pav = mix(vec3(0.30, 0.285, 0.26), vec3(0.22, 0.21, 0.20), plaza * tile) * (0.9 + 0.2 * n2);
+    vec3 pav = mix(vec3(0.30, 0.285, 0.26), vec3(0.22, 0.21, 0.20), plaza * tile) * (0.9 + 0.2 * n2) * (0.66 + 0.68 * cd);
     pav = mix(pav, vec3(0.16, 0.18, 0.2), fountain * 0.7);
     float tr = length(p - vec2(285.0, 30.0));
     float rings = aaStripe(tr - 15.0, 0.9) + aaStripe(tr - 9.5, 0.8) + (1.0 - smoothstep(3.6, 3.8, tr));
     pav = mix(pav, mix(vec3(0.75, 0.16, 0.03), vec3(0.8, 0.78, 0.72), aaStripe(tr - 9.5, 0.8)), clamp(rings, 0.0, 1.0) * 0.9);
     col = mix(grass, pav, paved);
     rough = mix(0.95, 0.72, paved); bump = mix((n3 - 0.5) * 1.2, (n3 - 0.5) * 0.2, paved);
+    slope = mix(vec2(dgx.b, dgz.b) * 2.2, vec2(dgx.g, dgz.g) * 0.9, paved);
     wetAmt = paved * 0.8; pud = paved * smoothstep(0.6, 0.74, fbm(p * 0.1 + 9.0));
   } else if (grid) {
     // ---------- block interior ----------
     float resid = smoothstep(-330.0, -400.0, p.y);       // Queen Anne yards
-    vec2 pv = fract(p / 2.4);
-    float joint = 1.0 - min(aaStripe(pv.x - 0.5, 0.47), aaStripe(pv.y - 0.5, 0.47));
-    vec3 pav = vec3(0.20, 0.195, 0.19) * (0.85 + 0.3 * n1) * (1.0 - 0.3 * joint * smoothstep(150.0, 30.0, camD));
+    float joint = gridJoint(p, 2.4, 0.03);
+    float gd = grassT, cd = concT;
+    vec3 pav = vec3(0.20, 0.195, 0.19) * (0.85 + 0.3 * n1) * (1.0 - 0.3 * joint * smoothstep(150.0, 30.0, camD)) * (0.66 + 0.68 * cd);
     vec3 grass = mix(vec3(0.04, 0.095, 0.02), vec3(0.07, 0.13, 0.03), n1) * (0.75 + 0.5 * n3);
+    grass = mix(grass * 0.30, grass * vec3(1.75, 1.6, 1.25), gd);
+    slope = mix(vec2(dgx.g, dgz.g) * 0.9, vec2(dgx.b, dgz.b) * 2.2, resid);
     col = mix(pav, grass, resid * smoothstep(0.25, 0.4, fbm(p * 0.05 + 2.0)));
     col *= 0.8;
     rough = 0.85; wetAmt = 0.6 * (1.0 - resid);
@@ -276,7 +308,7 @@ float lampDist2(vec2 q){
     float ph = fract(uTime * 1.3 + hash21(rc) * 7.0);
     ripple = sin((length(rf) - ph * 0.5) * 60.0) * smoothstep(0.5, 0.0, abs(length(rf) - ph * 0.5) * 8.0) * (1.0 - ph) * uRain;
   }
-  vec3 wn = normalize(vWNrm + vec3(bump * 0.12, 0.0, (n2 - 0.5) * bump * 0.2) + vec3(ripple * 0.10 * pud, 0.0, 0.0));
+  vec3 wn = normalize(vWNrm + vec3(bump * 0.12, 0.0, (n2 - 0.5) * bump * 0.2) + vec3(ripple * 0.10 * pud, 0.0, 0.0) - vec3(slope.x, 0.0, slope.y) * (1.0 - pud));
   normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
   diffuseColor.rgb = col;
   roughnessFactor = rough;

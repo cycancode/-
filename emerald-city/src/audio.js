@@ -32,6 +32,18 @@ export class Sound {
       t += d + 0.03;
     }
   }
+  // a very small dragon's very small roar: a squeaky rising growl with a wobble
+  roar() {
+    const c = this.ctx; if (!c || this.muted) return;
+    const t = c.currentTime, o = c.createOscillator(), o2 = c.createOscillator(), l = c.createOscillator(), lg = c.createGain(), g = c.createGain(), f = c.createBiquadFilter();
+    o.type = 'sawtooth'; o2.type = 'square'; l.frequency.value = 38; lg.gain.value = 60;
+    o.frequency.setValueAtTime(300, t); o.frequency.exponentialRampToValueAtTime(760, t + 0.16); o.frequency.exponentialRampToValueAtTime(420, t + 0.55);
+    o2.frequency.setValueAtTime(452, t); o2.frequency.exponentialRampToValueAtTime(1150, t + 0.16); o2.frequency.exponentialRampToValueAtTime(640, t + 0.55);
+    f.type = 'bandpass'; f.frequency.value = 1400; f.Q.value = 1.2;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + 0.04); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+    l.connect(lg); lg.connect(o.frequency); lg.connect(o2.frequency); o.connect(f); o2.connect(f); f.connect(g); g.connect(this.master || c.destination);
+    for (const n of [o, o2, l]) { n.start(t); n.stop(t + 0.65); }
+  }
   siren(on) {
     const c = this.ctx; if (!c) return;
     if (!this.sir) { const o = c.createOscillator(), l = c.createOscillator(), lg = c.createGain(), g = c.createGain(); o.type = 'sawtooth'; o.frequency.value = 780; l.frequency.value = 0.45; lg.gain.value = 260; l.connect(lg); lg.connect(o.frequency); g.gain.value = 0; const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1100; f.Q.value = 1.2; o.connect(f); f.connect(g); g.connect(this.master); o.start(); l.start(); this.sir = g; }

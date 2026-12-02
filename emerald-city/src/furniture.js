@@ -119,7 +119,7 @@ function signAtlas() {
     g.fillStyle = '#f2f5f1'; g.font = '600 38px "Barlow Semi Condensed","Arial Narrow",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(n, 256, y + RH / 2 + 2, 470);
   });
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16;
   return { tex: t, rows, index: (name) => names.indexOf(name) };
 }
 function marketSign(lots) {
@@ -132,7 +132,7 @@ function marketSign(lots) {
   g.strokeStyle = '#ffd9a0'; g.lineWidth = 7; g.beginPath(); g.arc(760, 86, 62, 0, 6.283); g.stroke();
   g.lineWidth = 6; g.beginPath(); g.moveTo(760, 86); g.lineTo(760, 44); g.moveTo(760, 86); g.lineTo(792, 100); g.stroke();
   for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283; g.fillStyle = '#ffd9a0'; g.fillRect(760 + Math.cos(a) * 52 - 2, 86 + Math.sin(a) * 52 - 2, 4, 4); }
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 16;
   const x = 62, z = stZ(16) + 30;
   let top = H(x, z) + 14; for (const l of lots) if (x > l.x0 && x < l.x1 && z > l.z0 && z < l.z1) top = l.g + l.h;
   const grp = new THREE.Group();

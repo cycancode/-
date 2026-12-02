@@ -1,6 +1,7 @@
 // Sky, aerial perspective, time of day and the shared material patch.
 import * as THREE from 'three';
 import { NOISE_GLSL, clamp, lerp, smoothstep } from './util.js';
+import { makeDetailTexture } from './detail.js';
 
 export const U = {
   uTime: { value: 0 },
@@ -20,6 +21,7 @@ export const U = {
   uRain: { value: 0 },
   uCloud: { value: 0.40 },
   uSunDisc: { value: 1 },
+  tDetail: { value: makeDetailTexture() },   // micro-detail: R asphalt, G concrete, B grass, A grain
 };
 
 const UNIFORM_DECL = /* glsl */ `
@@ -106,6 +108,45 @@ function strHash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h
  * analytic height fog, plus optional injected code.
  *   frag: runs before lighting; may edit diffuseColor, roughnessFactor, metalnessFactor, normal, totalEmissiveRadiance
  */
+// ---------- two-cascade sun shadows ----------
+// A second, colourless directional light renders a tight shadow map around the focus point. The lighting loop is
+// patched so the sun reads that map near the camera and blends out to its own wide map farther away.
+THREE.ShaderChunk.shadowmap_pars_fragment += /* glsl */ `
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 1
+float cascadeShadow() {
+  vec3 pn = vDirectionalShadowCoord[ 1 ].xyz / vDirectionalShadowCoord[ 1 ].w;
+  vec2 e = abs( pn.xy - 0.5 ) * 2.0;
+  float w = 1.0 - smoothstep( 0.80, 0.97, max( e.x, e.y ) );
+  float far = getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, vDirectionalShadowCoord[ 0 ] );
+  if ( w <= 0.0 ) return far;
+  float near = getShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowIntensity, directionalLightShadows[ 1 ].shadowBias, directionalLightShadows[ 1 ].shadowRadius, vDirectionalShadowCoord[ 1 ] );
+  return mix( far, near, w );
+}
+#endif
+`;
+{
+  const before = THREE.ShaderChunk.lights_fragment_begin;
+  THREE.ShaderChunk.lights_fragment_begin = before.replace(
+    /directLight\.color \*= \( directLight\.visible && receiveShadow \) \? getShadow\( directionalShadowMap\[ i \][^;]*;/,
+    (m) => `#if NUM_DIR_LIGHT_SHADOWS > 1\n\t\t#if UNROLLED_LOOP_INDEX == 0\n\t\tdirectLight.color *= receiveShadow ? cascadeShadow() : 1.0;\n\t\t#endif\n\t\t#else\n\t\t${m}\n\t\t#endif`);
+  if (THREE.ShaderChunk.lights_fragment_begin === before) console.warn('shadow cascade patch did not apply');
+}
+
+// fragment-only helpers: the shared detail texture and derivative bump mapping
+const DETAIL_GLSL = /* glsl */ `
+uniform sampler2D tDetail;
+const mat2 DROT = mat2(0.8, -0.6, 0.6, 0.8);
+const float DTEX = 1.5 / 1024.0;      // finite-difference step for detail gradients, in texture space
+// two rotated scales of one channel, so the tile never reads as a repeat
+vec4 detail2(vec2 p, float s){ return texture2D(tDetail, p / s) * 0.68 + texture2D(tDetail, DROT * p / (s * 3.37) + 0.37) * 0.32; }
+// perturb a view-space normal by a height field (metres) using screen-space derivatives
+vec3 bumpN(vec3 n, vec3 p, float h, float k){
+  vec3 dpx = dFdx(p), dpy = dFdy(p); float hx = dFdx(h), hy = dFdy(h);
+  vec3 r1 = cross(dpy, n), r2 = cross(n, dpx); float det = dot(dpx, r1);
+  return normalize(abs(det) * n - k * sign(det) * (hx * r1 + hy * r2));
+}
+`;
+
 export function patch(mat, opt = {}) {
   const lit = !mat.isMeshBasicMaterial && !mat.isPointsMaterial && !mat.isLineBasicMaterial;
   mat.onBeforeCompile = (sh) => {
@@ -116,10 +157,12 @@ export function patch(mat, opt = {}) {
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = transpose(mat3(viewMatrix)) * mvPosition.xyz + cameraPosition;\n'
         + (lit ? 'vWNrm = transpose(mat3(viewMatrix)) * transformedNormal;\n' : '') + (opt.vert || ''));
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;\n' + ATM_GLSL + 'float gEnvOcc = 1.0; float gAmbOcc = 1.0;\n' + (opt.fragPars || ''))
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;\n' + ATM_GLSL + DETAIL_GLSL + 'float gEnvOcc = 1.0; float gAmbOcc = 1.0;\n' + (opt.fragPars || ''))
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + (opt.frag || ''))
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + (opt.mat || ''))
-      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nradiance *= gEnvOcc; iblIrradiance *= gAmbOcc;\n' + (opt.post || ''))
+      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nradiance *= gEnvOcc; iblIrradiance *= gAmbOcc;\n'
+        // sunlight bounced off the ground: warms and lifts everything that faces sideways or down
+        + 'iblIrradiance += uLightCol * vec3(1.0, 0.93, 0.84) * (0.11 * max(uLightDir.y, 0.0) * (1.0 - normalize(vWNrm).y)) * gAmbOcc * (1.0 - uNight);\n' + (opt.post || ''))
       .replace('#include <fog_fragment>', (opt.final || '') + '\ngl_FragColor.rgb = applyFog(gl_FragColor.rgb, vWPos);');
   };
   const key = strHash((opt.mat || '') + (opt.vertPars || '') + (opt.vertBegin || '') + (opt.vert || '') + (opt.fragPars || '') + (opt.frag || '') + (opt.post || '') + (opt.final || '') + (opt.key || ''));
@@ -174,12 +217,24 @@ export class Atmosphere {
     s.camera.near = 10; s.camera.far = 2600;
     this.shadowRange = 210;
     scene.add(this.sun); scene.add(this.sun.target);
+    // near cascade: no light of its own, only a fine shadow map close to the action
+    this.sunNear = new THREE.DirectionalLight(0x000000, 0);
+    this.sunNear.castShadow = true;
+    const sn = this.sunNear.shadow;
+    sn.mapSize.set(4096, 4096); sn.bias = -0.00006; sn.normalBias = 0.06;
+    sn.camera.near = 10; sn.camera.far = 2600;
+    this.nearRange = 56;
+    scene.add(this.sunNear); scene.add(this.sunNear.target);
     this.setTime(this.hour);
   }
 
-  setShadowQuality(size, range) {
+  setShadowQuality(size, range, nearSize = 0, nearRange = 56) {
     this.sun.shadow.mapSize.set(size, size); this.shadowRange = range;
     if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+    const n = this.sunNear;
+    n.castShadow = nearSize > 0; this.nearRange = nearRange;
+    if (nearSize > 0) n.shadow.mapSize.set(nearSize, nearSize);
+    if (n.shadow.map) { n.shadow.map.dispose(); n.shadow.map = null; }
   }
 
   setTime(hour) {
@@ -223,7 +278,7 @@ export class Atmosphere {
     U.uAmb.value.setRGB(zen[0] * 0.6 + hor[0] * 0.4, zen[1] * 0.6 + hor[1] * 0.4, zen[2] * 0.6 + hor[2] * 0.4);
     U.uFogCol.value.setRGB(hor[0] * 0.72 + zen[0] * 0.25, hor[1] * 0.72 + zen[1] * 0.25, hor[2] * 0.72 + zen[2] * 0.25);
     U.uFogSun.value.setRGB(hor[0] + glow[0] * 0.55, hor[1] + glow[1] * 0.55, hor[2] + glow[2] * 0.55);
-    U.uFogP.value.x = lerp(0.00015, 0.0011, rain) * lerp(1, 1.25, U.uNight.value);
+    U.uFogP.value.x = lerp(0.00012, 0.0010, rain) * lerp(1, 1.25, U.uNight.value);
     U.uFogP.value.w = lerp(7, 3, rain);
 
     this.sun.color.copy(U.uLightCol.value); this.sun.intensity = 1;
@@ -247,18 +302,22 @@ export class Atmosphere {
   update(camera, focus) {
     this.sky.position.copy(camera.position);
     // shadow frustum follows the focus point, snapped to texels to avoid shimmer
-    const L = this.sun, d = U.uLightDir.value, R = this.shadowRange;
-    const cam = L.shadow.camera;
-    if (cam.right !== R) { cam.left = -R; cam.right = R; cam.top = R; cam.bottom = -R; cam.updateProjectionMatrix(); }
-    const texel = (2 * R) / L.shadow.mapSize.x;
+    const d = U.uLightDir.value;
     _m.lookAt(_z.set(0, 0, 0), _t.copy(d).negate(), _up);
     _inv.copy(_m).invert();
-    _p.copy(focus).applyMatrix4(_inv);
-    _p.x = Math.round(_p.x / texel) * texel; _p.y = Math.round(_p.y / texel) * texel;
-    _p.applyMatrix4(_m);
-    L.target.position.copy(_p);
-    L.position.copy(_p).addScaledVector(d, 1300);
-    L.target.updateMatrixWorld();
+    const place = (L, R) => {
+      const cam = L.shadow.camera;
+      if (cam.right !== R) { cam.left = -R; cam.right = R; cam.top = R; cam.bottom = -R; cam.updateProjectionMatrix(); }
+      const texel = (2 * R) / L.shadow.mapSize.x;
+      _p.copy(focus).applyMatrix4(_inv);
+      _p.x = Math.round(_p.x / texel) * texel; _p.y = Math.round(_p.y / texel) * texel;
+      _p.applyMatrix4(_m);
+      L.target.position.copy(_p);
+      L.position.copy(_p).addScaledVector(d, 1300);
+      L.target.updateMatrixWorld();
+    };
+    place(this.sun, this.shadowRange);
+    if (this.sunNear.castShadow) place(this.sunNear, this.nearRange);
   }
 }
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _p = new THREE.Vector3(), _z = new THREE.Vector3(), _t = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);

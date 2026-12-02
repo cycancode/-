@@ -10,6 +10,7 @@ const FACADE_PARS = /* glsl */ `
 varying vec2 vFuv; flat varying vec4 vInfo; flat varying vec3 vTint; flat varying vec3 vGlass; flat varying float vTop;
 float aaStep(float e, float x){ float fw = fwidth(x) * 0.7 + 1e-5; return smoothstep(e - fw, e + fw, x); }
 float box2(vec2 p, vec2 lo, vec2 hi){ return aaStep(lo.x, p.x) * (1.0 - aaStep(hi.x, p.x)) * aaStep(lo.y, p.y) * (1.0 - aaStep(hi.y, p.y)); }
+
 `;
 
 const FACADE_FRAG = /* glsl */ `
@@ -19,12 +20,24 @@ const FACADE_FRAG = /* glsl */ `
   vec3 vdir = normalize(vWPos - cameraPosition);
   float camD = length(vWPos - cameraPosition);
   float near = smoothstep(260.0, 40.0, camD);
+  vec2 guv = vec2(vFuv.x + seed * 0.37, vFuv.y) / 1.7;
+  float g0a = texture2D(tDetail, guv).a;
+  float grainT = g0a * 0.68 + texture2D(tDetail, DROT * guv / 3.37 + 0.37).a * 0.32 - 0.5, roofT = detail2(vWPos.xz, 2.1).r - 0.5;
+  vec2 grainG = vec2(texture2D(tDetail, guv + vec2(DTEX, 0.0)).a, texture2D(tDetail, guv + vec2(0.0, DTEX)).a) - g0a;
   if (Nw.y > 0.2) {
     // ---------- roofs ----------
     float n = vnoise(vWPos.xz * 0.7), n2 = vnoise(vWPos.xz * 6.0);
     vec3 rc = style > 4.5 ? vGlass * (0.8 + 0.25 * step(0.5, fract(vWPos.y * 2.2 + n2 * 0.3)))
                           : mix(vec3(0.10, 0.10, 0.105), vec3(0.36, 0.35, 0.33), pow(hash11(seed * 7.3), 2.2));
     diffuseColor.rgb = rc * (0.75 + 0.4 * n) * (0.9 + 0.2 * n2);
+    if (style < 4.5) {
+      // membrane seams, ponding stains and ballast grain
+      float seam = 1.0 - aaStep(0.02, abs(fract(vWPos.x / 3.0 + 0.5 * step(0.5, fract(seed * 0.37))) - 0.5) * 3.0);
+      float nearR = smoothstep(180.0, 30.0, camD);
+      diffuseColor.rgb *= 1.0 - 0.22 * seam * nearR;
+      diffuseColor.rgb *= 1.0 - 0.30 * smoothstep(0.62, 0.8, vnoise(vWPos.xz * 0.16 + seed)) ;
+      diffuseColor.rgb *= 1.0 + roofT * 0.9 * nearR;
+    }
     roughnessFactor = 0.92; metalnessFactor = 0.0;
     gAmbOcc = 0.9;
   } else {
@@ -38,7 +51,9 @@ const FACADE_FRAG = /* glsl */ `
     vec2 wid = vec2(bay, fl) + seed * 17.0;
     float h1 = hash21(wid), h2 = hash21(wid + 31.7);
     // cells per pixel -> blend toward averages far away to avoid shimmer
-    float lod = smoothstep(0.30, 1.1, fwidth(u) / bw + fwidth(v) / floorH);
+    float lod = smoothstep(0.45, 1.3, fwidth(u) / bw + fwidth(v) / floorH);
+    float fine = near * (1.0 - smoothstep(0.004, 0.03, fwidth(u) + fwidth(v)));      // sub-centimetre detail is resolvable
+    float bumpH = 0.0;
 
     float glass = 0.0, spandrel = 0.0, recess = 0.0;
     vec2 lo = vec2(0.0), hi = vec2(1.0);
@@ -55,16 +70,26 @@ const FACADE_FRAG = /* glsl */ `
     } else if (style < 1.5) {            // ribbon windows
       lo = vec2(0.015, 0.36); hi = vec2(0.985, 0.88);
       wall *= 0.92 + 0.08 * panel;
+      // precast panel joints at every floor line and bay, and a drip stain under each sill
+      float jn = max(1.0 - aaStep(0.012, min(fy, 1.0 - fy) * floorH), 1.0 - aaStep(0.012, min(fx, 1.0 - fx) * bw));
+      wall *= 1.0 - 0.34 * jn * (1.0 - lod); bumpH -= jn * 0.006;
+      wall *= 1.0 - 0.10 * smoothstep(0.36, 0.20, fy) * smoothstep(0.0, 0.2, fy) * vnoise(vec2(u * 3.0, seed));
     } else if (style < 2.5) {            // punched masonry grid
       lo = vec2(0.17, 0.20); hi = vec2(0.83, 0.84);
       wall *= 0.90 + 0.10 * panel;
       wall *= 1.0 - 0.10 * (aaStep(0.97, fx) + 1.0 - aaStep(0.03, fx));       // pilaster joints
+      // coursed stone: ashlar blocks with tooled joints
+      vec2 sq = vec2(u / 1.2 + 0.5 * floor(v / 0.6), v / 0.6); vec2 sf = fract(sq);
+      float sj = 1.0 - box2(sf, vec2(0.012, 0.022), vec2(0.988, 0.978));
+      wall *= mix(1.0, 0.90 + 0.2 * hash21(floor(sq) + seed), near);
+      wall *= 1.0 - 0.30 * sj * near; bumpH -= sj * 0.008;
     } else if (style < 3.5) {            // brick
       lo = vec2(0.25, 0.20); hi = vec2(0.75, 0.82);
       vec2 bq = vec2(u / 0.30 + 0.5 * floor(v / 0.10), v / 0.10); vec2 bf = fract(bq);
       float mortar = 1.0 - box2(bf, vec2(0.05, 0.12), vec2(0.95, 0.88));
       wall *= mix(1.0, 0.72 + 0.5 * hash21(floor(bq) + seed), near * 0.8 + 0.2);
       wall = mix(wall, vec3(0.36, 0.34, 0.31), mortar * 0.5 * near);
+      bumpH -= mortar * 0.007; bumpH += (hash21(floor(bq) + seed * 2.0) - 0.5) * 0.004;
       // stone lintel + sill
       float lint = box2(vec2(fx, fy), vec2(0.21, 0.82), vec2(0.79, 0.90)) + box2(vec2(fx, fy), vec2(0.21, 0.14), vec2(0.79, 0.20));
       wall = mix(wall, vec3(0.50, 0.47, 0.42), clamp(lint, 0.0, 1.0));
@@ -86,6 +111,26 @@ const FACADE_FRAG = /* glsl */ `
       wall = mix(wall, vec3(0.66, 0.66, 0.63), trim);
       float sash = glass * max(1.0 - smoothstep(0.0, 0.03, abs(fy - mix(lo.y, hi.y, 0.5))), 1.0 - smoothstep(0.0, 0.02, abs(fx - 0.5)));
       wall = mix(wall, vec3(0.66, 0.66, 0.63), sash); glass *= 1.0 - sash;
+    }
+    // every pane sits in a metal frame: mullions, transoms and a dark gasket line
+    float frame = 0.0;
+    if (style < 4.5) {
+      float cellH = store ? g0 : floorH;
+      float ex = min(fx - lo.x, hi.x - fx) * bw, ey = min(fy - lo.y, hi.y - fy) * cellH;
+      bool cw = style < 0.5 || style > 3.5;
+      float fwid = store ? 0.075 : cw ? 0.05 : 0.065;
+      float fd = min(ex, ey);
+      if (cw && !store) fd = min(fd, abs(fy - (style < 0.5 ? 0.26 : 0.20)) * cellH + 0.02);     // transom at the spandrel line
+      if (!cw && !store && bw > 2.6) fd = min(fd, abs(fx - 0.5) * bw + 0.02);                    // centre mullion in wide openings
+      if (store) fd = min(fd, min(min(fract(fx * 3.0), 1.0 - fract(fx * 3.0)) * bw / 3.0 + 0.5 * step(0.5, h1), abs(fy - 0.62) * cellH) + 0.03);
+      frame = glass * (1.0 - aaStep(fwid, fd)) * (1.0 - lod);
+      float gasket = glass * (1.0 - aaStep(fwid + 0.018, fd)) * (1.0 - lod) - frame;
+      vec3 fcol = mix(vec3(0.045, 0.047, 0.05), vec3(0.50, 0.51, 0.53), step(0.62, hash11(seed * 5.3)));
+      if (style > 0.5 && style < 3.5) fcol = mix(fcol, vTint * 0.35, 0.5);
+      wall = mix(wall, fcol, frame); wall = mix(wall, vec3(0.012), max(gasket, 0.0));
+      wallRough = mix(wallRough, 0.36, frame); wallMetal = mix(wallMetal, 0.85, frame);
+      glass *= 1.0 - frame - max(gasket, 0.0);
+      bumpH += frame * 0.02;
     }
     vec2 wuv = clamp((vec2(fx, fy) - lo) / (hi - lo), 0.0, 1.0);
     recess = (smoothstep(0.86, 1.0, wuv.y) * 0.6 + smoothstep(0.10, 0.0, wuv.x) * 0.35) * step(1.5, style) * (1.0 - float(store));
@@ -154,6 +199,14 @@ const FACADE_FRAG = /* glsl */ `
     metalnessFactor = mix(wallMetal, 0.92, glass * (1.0 - blind));
     // every pane sits at a slightly different angle: breaks reflections up like real glazing
     normal = normalize(normal + (hash32(wid) - 0.5) * 0.045 * glass * (1.0 - lod));
+    // surface relief on the solid parts: joints, courses and the grain of concrete, stone and metal
+    {
+      float gt = grainT;
+      normal = bumpN(normal, -vViewPosition, bumpH * fine, 1.0);
+      vec3 gw = (T * grainG.x + vec3(0.0, 1.0, 0.0) * grainG.y) * (wallMetal > 0.5 ? 0.25 : 1.3) * (1.0 - glass) * near;
+      normal = normalize(normal - mat3(viewMatrix) * gw);
+      diffuseColor.rgb *= 1.0 + gt * 0.42 * near * (1.0 - glass) * (1.0 - wallMetal);
+    }
 
     // reflections: street-level occlusion + a fake skyline in the mirror
     vec3 R = reflect(vdir, Nw);
@@ -163,6 +216,11 @@ const FACADE_FRAG = /* glsl */ `
     gEnvOcc = mix(1.0, 0.16, occl) * mix(0.55, 1.0, smoothstep(0.0, 60.0, v));
     gAmbOcc = mix(0.42, 1.0, smoothstep(0.0, 45.0, v));
     // lit windows of the mirrored skyline at night
+    // by day the mirror shows the buildings across the street: sunlit stone and a grid of their windows
+    vec3 oppo = mix(vec3(0.44, 0.41, 0.37), vec3(0.22, 0.26, 0.31), step(0.5, fract(az * 3.0 + seed * 0.61))) * (uLightCol * 0.15 * smoothstep(-0.05, 0.25, uLightDir.y) + uAmb * 0.32);
+    float ogrid = 0.80 + 0.20 * smoothstep(0.25, 0.4, abs(fract(az * 61.0) - 0.5)) * smoothstep(0.2, 0.35, abs(fract(R.y * 47.0) - 0.5)) * (1.0 - lod);
+    oppo *= 0.55 + 0.9 * vnoise(vec2(az * 5.0 + seed, R.y * 2.0));
+    totalEmissiveRadiance += oppo * ogrid * occl * glass * (1.0 - blind) * (gcol * 1.4 + F) * smoothstep(-0.35, 0.0, R.y);
     totalEmissiveRadiance += vec3(1.0, 0.8, 0.55) * occl * glass * uNight * 0.05 * smoothstep(0.55, 0.7, vnoise(vec2(az * 40.0, R.y * 60.0))) * (1.0 - lod);
 
     // street-level light bounce after dark

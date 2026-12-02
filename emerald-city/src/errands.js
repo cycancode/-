@@ -13,7 +13,7 @@ const PLACES = [
 ];
 const ORDERS = ['三杯黑糖珍珠', '一杯芋泥冰沙，多加珍珠', '两杯燕麦抹茶', '一大杯芒果绿', '一打蛋挞', '四瓶荔枝苏打'];
 
-function beam(color) {
+export function beam(color) {
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     uniforms: { uCol: { value: new THREE.Color(color) }, uTime: { value: 0 } },

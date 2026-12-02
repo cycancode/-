@@ -254,9 +254,9 @@ export function createAircraftModel() {
   const discMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0 });
   const disc = new THREE.Mesh(new THREE.CircleGeometry(1.33, 48), discMat); disc.position.z = 3.50; disc.renderOrder = 4;
   const lights = makeGlows([
-    { p: [SPAN, WING_Y + SPAN * 0.022, WING_LE - 0.6], c: [5, 0.3, 0.2], s: 0.55, always: 1 }, { p: [-SPAN, WING_Y + SPAN * 0.022, WING_LE - 0.6], c: [0.2, 5, 0.9], s: 0.55, always: 1 },
-    { p: [0, 0.75, -6.0], c: [4, 4, 3.6], s: 0.45, always: 1 }, { p: [0, 2.56, -5.4], c: [9, 0.5, 0.4], s: 0.85, blink: 1 },
-    { p: [4.2, WING_Y + 0.09, WING_LE + 0.02], c: [8, 7.6, 6.6], s: 1.2 },
+    { p: [SPAN, WING_Y + SPAN * 0.022, WING_LE - 0.6], c: [5, 0.3, 0.2], s: 0.22, always: 1 }, { p: [-SPAN, WING_Y + SPAN * 0.022, WING_LE - 0.6], c: [0.2, 5, 0.9], s: 0.22, always: 1 },
+    { p: [0, 0.75, -6.0], c: [4, 4, 3.6], s: 0.2, always: 1 }, { p: [0, 2.56, -5.4], c: [9, 0.5, 0.4], s: 0.4, blink: 1 },
+    { p: [4.2, WING_Y + 0.09, WING_LE + 0.02], c: [8, 7.6, 6.6], s: 0.6 },
   ]);
   group.add(frame, bits, prop, disc, lights);
   return { group, prop, disc, discMat };

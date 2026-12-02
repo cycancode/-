@@ -14,7 +14,7 @@ export class Hud {
     this.hint = $('help'); this.hintT = 0; this.unit = $('unit'); this.sub = $('sub');
   }
   /** A line in the help box, top-left. */
-  say(text, secs = 4) { this.hint.textContent = text; this.hint.classList.add('on'); this.hintT = secs; }
+  say(text, secs = 4) { this.hint.textContent = String(text).split(' · ').join('\u00a0· '); this.hint.classList.add('on'); this.hintT = secs; }
   /** o: { x, z, heading, big, unit, chip, sub, air, range } */
   update(dt, o, atm, presetName) {
     const show = o.big !== null && o.big !== undefined;
@@ -43,7 +43,8 @@ export class Hud {
       if (o.air) st = o.label || '';
       if (st !== this.lastStreet) { this.lastStreet = st; this.street.textContent = st; }
       if (d !== this.lastDistrict) {
-        this.lastDistrict = d; this.distName.textContent = CN[d] || d; this.distEn.textContent = CN[d] ? d : ''; this.dist.classList.remove('on'); void this.dist.offsetWidth; this.dist.classList.add('on'); this.toastT = 4.5;
+        if (this.quiet) { this.quiet = false; this.lastDistrict = d; } else {
+        this.lastDistrict = d; this.distName.textContent = CN[d] || d; this.distEn.textContent = CN[d] ? d : ''; this.dist.classList.remove('on'); void this.dist.offsetWidth; this.dist.classList.add('on'); this.toastT = 3.5; }
       }
     }
     if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.dist.classList.remove('on'); }
@@ -76,6 +77,7 @@ export class Hud {
     const mark = (x, z, col, r) => { c.fillStyle = col; c.beginPath(); c.arc(x, z, r, 0, 6.2832); c.fill(); };
     mark(NEEDLE.x, NEEDLE.z, '#ffb454', 17 * k2); mark(NEEDLE.x, NEEDLE.z, '#1a1d20', 8 * k2);
     mark(WHEEL.x, WHEEL.z, '#8fd0e8', 13 * k2); mark(KERRY.x, KERRY.z, '#bfe3a0', 10 * k2);
+    if (o.car) { mark(o.car[0], o.car[1], '#1a1d20', 13 * k2); mark(o.car[0], o.car[1], '#d7263d', 9 * k2); }
     if (o.target) { c.strokeStyle = '#ff6a3d'; c.lineWidth = 4 * k2; c.beginPath(); c.arc(o.target[0], o.target[1], 14 * k2, 0, 6.2832); c.stroke(); mark(o.target[0], o.target[1], '#ff6a3d', 5 * k2); }
     if (range > 3000) { c.fillStyle = '#e8eef2'; c.beginPath(); c.moveTo(RAINIER.x, RAINIER.z - 900); c.lineTo(RAINIER.x + 800, RAINIER.z + 600); c.lineTo(RAINIER.x - 800, RAINIER.z + 600); c.closePath(); c.fill(); }
     c.setTransform(1, 0, 0, 1, 0, 0);

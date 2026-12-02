@@ -10,7 +10,7 @@ import { Player, CameraRig } from './vehicle.js';
 import { Aircraft, FlightCam, KEEL } from './aircraft.js';
 import { Skydiver, DiveCam } from './skydiver.js';
 import { Walker, WalkCam } from './hero.js';
-import { Errands } from './errands.js';
+import { Errands, beam } from './errands.js';
 import { ReflectionProbe } from './probe.js';
 import { Pearls } from './collect.js';
 import { Races } from './race.js';
@@ -82,6 +82,7 @@ function boot() {
   const props = createProps(city, needle); scene.add(props.group);
   const rain = createRain(); scene.add(rain);
   buildCityHeights();
+  const nightFill = new THREE.PointLight(0xffd2a0, 0, 11, 1.4); scene.add(nightFill);
   // groups of small-scale dressing that are hidden chunk by chunk beyond their useful distance
   const cullGroups = []; scene.traverse((o) => { if (o.userData.cullDist) cullGroups.push(o); });
   const player = new Player(scene);
@@ -96,6 +97,8 @@ function boot() {
   const races = new Races(scene);
   const fx = new Particles(scene);
   const story = new Story(TARGET, mtn.summit);
+  // the main objective stands in the world as an orange beam, so it can be found without the radar
+  const storyBeam = beam(0xff6a3d); storyBeam.scale.set(1.2, 2.2, 1.2); scene.add(storyBeam);
   const probe = new ReflectionProbe(renderer, scene); probe.attach(player.root);
   const rig = new CameraRig(camera), flyCam = new FlightCam(camera), diveCam = new DiveCam(camera);
   const post = new Post(renderer, scene, camera);
@@ -162,7 +165,7 @@ function boot() {
     $('photo').hidden = m !== 'photo';
     $('touch').hidden = !(playing(m) && touchDevice); state.touchKey = '';
     if (m !== 'walk' && m !== 'photo' && m !== 'title') walker.root.visible = false;
-    if (playing(m)) { sound.start(); canvas.focus(); hud.lastDistrict = ''; hud.tick = 0; }
+    if (playing(m)) { sound.start(); canvas.focus(); hud.lastDistrict = ''; hud.tick = 0; hud.quiet = true; }
     if (m === 'drive') rig.snap();
     if (m === 'photo') { fly.pos.copy(camera.position); const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ'); fly.yaw = e.y; fly.pitch = e.x; fly.fov = camera.fov; sound.start(); }
   }
@@ -171,6 +174,7 @@ function boot() {
     walk: { kb: 'WASD 移动 · 鼠标看四周 · Shift 冲刺 · 空格 跳，空中再按扇翅膀，按住滑翔 · F 上车', pad: '左摇杆 移动 · 右摇杆 看 · X 冲刺 · A 跳，按住滑翔 · Y 上车', touch: '左边拖动走路 · 右边拖动看四周 · 「跳」按住可以滑翔' },
     drive: { kb: 'W/S 油门和刹车 · A/D 转向 · 空格 手刹漂移 · Shift 氮气 · F 下车 · 找找橙色跳台', pad: 'RT/LT 油门刹车 · 左摇杆 转向 · A 手刹 · X 氮气 · Y 下车', touch: '左边摇杆：上推加速，下拉刹车，左右转向' },
     fly: { kb: 'W 推油门，到约 130 公里/时按住 ↓ 起飞 · ←→ 横滚 · A/D 方向舵 · J 跳伞', pad: 'RT 推油门，起速后左摇杆往后拉起飞 · 左摇杆 横滚 · RB 跳伞', touch: '「油门+」加速，起速后摇杆往下拉起飞 · 「跳伞」跳下去' },
+    flyAir: { kb: '↑↓ 俯仰 · ←→ 横滚 · A/D 方向舵 · W/S 油门 · J 跳伞', pad: '左摇杆 俯仰和横滚 · RT/LT 油门 · RB 跳伞', touch: '摇杆控制方向 · 「油门+/−」 · 「跳伞」' },
     dive: { kb: 'W 向前冲 · S 减速 · A/D 转向 · 空格 开伞', pad: '左摇杆 方向 · A 开伞', touch: '摇杆控制方向 · 「开伞」' },
   };
   function tipOnce(m) { state.tips = state.tips || {}; if (state.tips[m]) return; state.tips[m] = true; hud.say(TIPS[m][state.dev] || TIPS[m].kb, 9); }
@@ -178,7 +182,7 @@ function boot() {
   function startFly(i = 0) {
     const s = FLY_SPOTS[i]; plane.spawn(s.kind, s.o); flyCam.snap(); diver.root.visible = false; diver.state = 'idle'; state.inCar = false;
     setMode('fly');
-    if (state.tips && state.tips.fly) hud.say(s.name, 3); else tipOnce('fly');
+    const tk = s.kind === 'water' ? 'fly' : 'flyAir'; if (state.tips && state.tips[tk]) hud.say(s.name, 3); else tipOnce(tk);
   }
   const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _focus = new THREE.Vector3(), _sun = new THREE.Vector3(), _v2 = new THREE.Vector2();
   function startDive(i = -1) {
@@ -319,7 +323,7 @@ function boot() {
     if (!(playing(state.mode) || state.mode === 'photo')) return;
     state.paused = true; keys.clear(); $('pause').hidden = true; $('map').hidden = false;
     if (document.pointerLockElement) document.exitPointerLock?.();
-    drawMap(); if (state.dev !== 'touch') focusFirst($('map'));
+    mapView.reset = true; drawMap(); if (state.dev !== 'touch') focusFirst($('map'));
   }
   addEventListener('resize', () => { if (!$('map').hidden) drawMap(); });
   function travel(pl) {
@@ -612,6 +616,7 @@ function boot() {
       const who = mode === 'drive' ? player : mode === 'walk' ? walker : null;
       const ev = errands.update(sdt, t, who ? who.pos : null, who ? who.speed : 0);
       if (ev) { hud.say(ev.say, ev.secs); if (ev.paid) sound.chime?.(); else if (ev.failed) sound.thud(0.4); }
+      { const st = story.target(); storyBeam.visible = !!st && playing(mode); if (st) { storyBeam.position.set(st[0], Math.max(groundHeight(st[0], st[1]), 0), st[1]); storyBeam.userData.mat.uniforms.uTime.value = t; } }
       if (playing(mode)) { const sl = story.update({ mode, walker, player, plane, diver, needleBase: needle.base, dev: state.dev }); if (sl) { hud.say(sl, 9); sound.chime?.(); } }
       const rv = races.update(sdt, mode === 'drive' ? player : null);
       if (rv) { if (rv.say) hud.say(rv.say, rv.secs); if (rv.good) sound.chime?.(); }
@@ -649,6 +654,8 @@ function boot() {
     else if (mode === 'walk') _focus.copy(walker.pos);
     else { camera.getWorldDirection(_a); _focus.copy(camera.position).addScaledVector(_a, 90); _focus.y = Math.max(H(_focus.x, _focus.z), 0); }
     if (frames % 6 === 0) for (const G of cullGroups) { const D = G.userData.cullDist; for (const m of G.children) { const bs = m.boundingSphere || (m.geometry && m.geometry.boundingSphere); if (!bs) continue; m.visible = camera.position.distanceTo(bs.center) < D + bs.radius; } }
+    nightFill.intensity = 6 * smoothstep(0.2, 0.8, U.uNight.value) * (mode === 'walk' || mode === 'drive' ? 1 : 0);
+    if (nightFill.intensity > 0) { camera.getWorldDirection(_b); nightFill.position.copy(_focus).addScaledVector(_b, -2.5); nightFill.position.y += 2.6; }
     updateShopLight(_focus);
     atm.updateEnv(); atm.update(camera, _focus);
     // the car's own view of the street, for its paint, glass and chrome
@@ -708,6 +715,7 @@ function boot() {
     }
 
     // ---------- HUD ----------
+    hudO.car = mode !== 'drive' && state.inCar === false ? [player.pos.x, player.pos.z] : null;
     if (playing(mode)) {
       const stats = [['cash', `$${errands.cash}`]];
       if (police.stars && mode === 'drive') stats.push(['stars', '★'.repeat(police.stars) + '☆'.repeat(3 - police.stars)]);

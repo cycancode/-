@@ -16,6 +16,9 @@ const SHOPS = [
 ];
 export const SHOP_COLS = 4, SHOP_ROWS = 2;
 
+let ATLAS = null;
+/** The one shared atlas. */
+export const shopAtlas = () => ATLAS || (ATLAS = makeShopAtlas());
 export function makeShopAtlas() {
   const CW = 512, CH = 512, SH = 112, c = document.createElement('canvas'); c.width = CW * SHOP_COLS; c.height = CH * SHOP_ROWS;
   const g = c.getContext('2d'), R = rng(7713);

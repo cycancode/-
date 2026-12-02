@@ -38,7 +38,7 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
 #title{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;justify-content:flex-end;gap:20px;
   padding-block:28px max(30px,env(safe-area-inset-bottom,0px));
   padding-left:max(clamp(16px,4vw,56px),env(safe-area-inset-left,0px));padding-right:max(clamp(16px,4vw,56px),env(safe-area-inset-right,0px));
-  background:linear-gradient(180deg,rgba(7,10,14,0) 34%,rgba(7,10,14,.5) 66%,rgba(7,10,14,.9) 100%);
+  background:linear-gradient(90deg,rgba(7,10,14,.72) 0%,rgba(7,10,14,.35) 38%,rgba(7,10,14,0) 62%),linear-gradient(180deg,rgba(7,10,14,0) 34%,rgba(7,10,14,.5) 66%,rgba(7,10,14,.9) 100%);
   transition:opacity .6s ease}
 #title.gone{opacity:0;pointer-events:none}
 .coords{font-size:13px;letter-spacing:.2em;color:var(--dim)}
@@ -66,11 +66,11 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
 #help.on{opacity:1;transform:none}
 #area{left:50%;top:calc(22px + env(safe-area-inset-top,0px));transform:translateX(-50%);text-align:center;opacity:0;transition:opacity .7s ease}
 #area.on{opacity:1}
-#area b{display:block;font:900 clamp(30px,4.4vw,54px)/1 var(--display);letter-spacing:.06em;white-space:nowrap}
+#area b{display:block;font:900 clamp(24px,3.2vw,40px)/1 var(--display);letter-spacing:.06em;white-space:nowrap}
 #area small{display:block;font:600 12px/1 var(--text);letter-spacing:.34em;color:var(--amber);margin-top:7px;text-transform:uppercase}
 #tr{right:max(18px,env(safe-area-inset-right,0px));top:calc(18px + env(safe-area-inset-top,0px));text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:7px}
 #clock{font:700 28px/1 "Big Shoulders Display",var(--cjk),sans-serif;letter-spacing:.04em;font-variant-numeric:tabular-nums}
-#sky{font-size:13px;letter-spacing:.14em;color:var(--dim);margin-top:-2px}
+#sky{font-size:12.5px;letter-spacing:.12em;color:var(--ink);background:var(--glass);padding:2px 8px;border-radius:4px;margin-top:-2px}
 #stats{display:flex;flex-direction:column;align-items:flex-end;gap:5px;margin-top:4px}
 #stats span{background:var(--glass);padding:4px 10px;border-radius:5px;font-size:14px;font-weight:500;letter-spacing:.04em;font-variant-numeric:tabular-nums}
 #stats .cash{font:700 19px/1.1 "Big Shoulders Display",sans-serif;letter-spacing:.06em;color:#9be07a}
@@ -247,7 +247,7 @@ body.touch #tl{width:min(360px,calc(100vw - 360px))}
   <canvas id="map-cv" aria-label="城市地图"></canvas>
   <div class="list">
     <h2>地图</h2>
-    <div class="note">点击地点快速前往。也可以直接点地图上的街道。<br>按 <span class="key">M</span> 或 <span class="key">Esc</span> 关闭。</div>
+    <div class="note">点击地点快速前往，或直接点地图上的街道。滚轮缩放，拖动平移。<br>按 <span class="key">M</span> 或 <span class="key">Esc</span> 关闭。</div>
     <div id="map-places"></div>
     <div class="legend"><div><i style="background:#f3efe6"></i>你的位置</div><div><i style="background:#ff6a3d"></i>当前目标</div><div><i style="background:#ffb326"></i>奶茶订单</div><div><i style="background:#9fe8ff"></i>计时赛起点</div><div><i style="background:#d7263d"></i>你的车</div></div>
   </div>

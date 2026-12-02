@@ -105,8 +105,17 @@ export const PLACES = [
 export class MapView {
   constructor(canvas, onTravel) {
     this.cv = canvas; this.ctx = canvas.getContext('2d'); this.onTravel = onTravel; this.st = null;
-    this.box = { x0: -420, x1: 1020, z0: -1100, z1: 1790 };
-    canvas.addEventListener('click', (e) => {
+    this.box = { x0: -420, x1: 1020, z0: -1100, z1: 1790 }; this.zoom = 2.2; this.cx = 400; this.cz = 300; this.reset = true;
+    // wheel to zoom, drag to pan, a click that did not drag travels there
+    let down = null;
+    canvas.addEventListener('wheel', (e) => { e.preventDefault(); this.zoom = Math.min(7, Math.max(1, this.zoom * (e.deltaY > 0 ? 0.88 : 1.14))); this.draw(this.st); }, { passive: false });
+    canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, moved: 0 }; canvas.setPointerCapture?.(e.pointerId); });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!down) return; const dx = e.clientX - down.x, dy = e.clientY - down.y; down.x = e.clientX; down.y = e.clientY; down.moved += Math.abs(dx) + Math.abs(dy);
+      this.cx -= dx * this.d / this.s; this.cz -= dy * this.d / this.s; this.draw(this.st);
+    });
+    canvas.addEventListener('pointerup', (e) => {
+      const d = down; down = null; if (!d || d.moved > 6) return;
       const r = canvas.getBoundingClientRect(), [x, z] = this.toWorld(e.clientX - r.left, e.clientY - r.top);
       if (x > -40 && x < 860 && z > -1000 && z < 1720) this.onTravel({ name: '地图上的这个位置', x, z, street: true });
     });
@@ -114,14 +123,15 @@ export class MapView {
   fit() {
     const r = this.cv.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
     this.cv.width = Math.max(2, Math.round(r.width * d)); this.cv.height = Math.max(2, Math.round(r.height * d)); this.d = d;
-    const b = this.box, W = this.cv.width, H = this.cv.height, s = Math.min(W / (b.x1 - b.x0), H / (b.z1 - b.z0)) * 0.94;
-    this.s = s; this.ox = W / 2 - (b.x0 + b.x1) / 2 * s; this.oz = H / 2 - (b.z0 + b.z1) / 2 * s;
+    const b = this.box, W = this.cv.width, H = this.cv.height, s = Math.min(W / (b.x1 - b.x0), H / (b.z1 - b.z0)) * 0.94 * this.zoom;
+    this.cx = Math.min(b.x1, Math.max(b.x0, this.cx)); this.cz = Math.min(b.z1, Math.max(b.z0, this.cz));
+    this.s = s; this.ox = W / 2 - this.cx * s; this.oz = H / 2 - this.cz * s;
   }
   toScreen(x, z) { return [this.ox + x * this.s, this.oz + z * this.s]; }
   toWorld(px, py) { return [(px * this.d - this.ox) / this.s, (py * this.d - this.oz) / this.s]; }
   /** st: { me: [x, z, heading], car: [x, z], target, errand, races: [[x, z], ...] } */
   draw(st) {
-    this.st = st; this.fit();
+    this.st = st; if (this.reset && st.me) { this.reset = false; this.zoom = 2.4; this.cx = Math.min(900, Math.max(-100, st.me[0])); this.cz = Math.min(1700, Math.max(-1000, st.me[1])); } this.fit();
     const c = this.ctx, s = this.s, W = this.cv.width, Hh = this.cv.height, P = (x, z) => this.toScreen(x, z);
     c.fillStyle = '#1a2127'; c.fillRect(0, 0, W, Hh);
     // water west of the seawall

@@ -1,7 +1,7 @@
 // Procedural city: massing generator + one facade shader (curtain wall, ribbon, punched,
 // brick, fins, houses) with interior mapping, lit rooms, storefronts and fake skyline reflections.
 import * as THREE from 'three';
-import { makeShopAtlas } from './shopatlas.js';
+import { shopAtlas } from './shopatlas.js';
 import { hasBlockAssets, BLOCK } from './blocks.js';
 import { hasBaseKit, BASE } from './basekit.js';
 import { MB, rng, rectPts, chamferPts, ellipsePts, roundRectPts, smoothstep, lerp, clamp } from './util.js';
@@ -54,7 +54,7 @@ const FACADE_FRAG = /* glsl */ `
     vec2 wid = vec2(bay, fl) + seed * 17.0;
     float h1 = hash21(wid), h2 = hash21(wid + 31.7);
     // cells per pixel -> blend toward averages far away to avoid shimmer
-    float lod = smoothstep(0.32, 1.0, fwidth(u) / bw + fwidth(v) / floorH);
+    float lod = smoothstep(0.18, 0.62, fwidth(u) / bw + fwidth(v) / floorH);
     float fine = near * (1.0 - smoothstep(0.004, 0.03, fwidth(u) + fwidth(v)));      // sub-centimetre detail is resolvable
     float bumpH = 0.0;
 
@@ -187,15 +187,15 @@ const FACADE_FRAG = /* glsl */ `
     float officeHours = store ? 0.92 : mix(0.34, 0.62, hash11(seed * 1.7));
     // shops keep their lights on all day; offices do too, a little
     float dayLit = store ? 0.62 : 0.26;
-    float lit = step(rh, officeHours) * max(uNight, dayLit);
+    float lit = step(rh, officeHours) * max(uNight, dayLit) * mix(0.32, 1.0, hash21(rid + 7.0));
     float litAvg = officeHours * max(uNight, dayLit);
     float shop = 0.6 + 0.5 * step(0.5, fract(hp.x * 2.0 + rh)) * step(hp.y, 0.55) + 0.4 * step(0.72, hp.y);
-    vec3 interior = roomTint * shadeR * fit * (lit * (store ? 0.46 * shop : 0.60) + (uAmb.g * 0.9 + uLightCol.g * 0.04) * 0.35);
+    vec3 interior = roomTint * shadeR * fit * (lit * (store ? 0.40 * shop : 0.42) + (uAmb.g * 0.9 + uLightCol.g * 0.04) * 0.35);
     vec3 interiorAvg = roomTint * 0.5 * (litAvg * 1.5 + uAmb.g * 0.3);
     interior = mix(interior, interiorAvg, lod);
     float F = 0.06 + 0.94 * pow(1.0 - max(dot(-vdir, Nw), 0.0), 5.0);
     totalEmissiveRadiance += interior * see * (1.0 - blind) * (1.0 - F) * (1.0 - recess * 0.5);
-    totalEmissiveRadiance += vec3(1.0, 0.86, 0.66) * blind * lit * 0.55;
+    totalEmissiveRadiance += vec3(1.0, 0.86, 0.66) * blind * lit * 0.28;
 
     // ---------- storefront signage ----------
     if (store && style < 4.5) {
@@ -259,7 +259,7 @@ function facadeMaterial() {
     vertPars: /* glsl */ `attribute vec4 aInfo; attribute vec3 aTint; attribute vec3 aGlass; attribute float aTop;
       varying vec2 vFuv; flat varying vec4 vInfo; flat varying vec3 vTint; flat varying vec3 vGlass; flat varying float vTop;`,
     vert: /* glsl */ `vFuv = uv; vInfo = aInfo; vTint = aTint; vGlass = aGlass; vTop = aTop;`,
-    fragPars: FACADE_PARS + 'uniform sampler2D tShops;\n', frag: FACADE_FRAG, uniforms: { tShops: { value: makeShopAtlas() } },
+    fragPars: FACADE_PARS + 'uniform sampler2D tShops;\n', frag: FACADE_FRAG, uniforms: { tShops: { value: shopAtlas() } },
   });
 }
 

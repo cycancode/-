@@ -72,7 +72,7 @@ function createShop(glows, at, S) {
   // planters by the door
   for (const s of [-1, 1]) { K(0, 0.16, 0.15, 0.14); B(D / 2 + 0.55, 0.3, s * 1.75, 0.5, 0.6, 0.5); mb.set('aK', 7); mb.set('color', 0.06, 0.2, 0.05); mb.geo(new THREE.IcosahedronGeometry(0.42, 2), new THREE.Matrix4().makeScale(1, 1.25, 1).setPosition(CX + D / 2 + 0.55, y0 + 0.95, CZ + s * 1.75)); }
   // pendant lamps
-  const lamps = [[-2.3, -4.2], [-2.3, -1.6], [-2.3, 1.0], [1.2, 3.4], [1.2, 5.3], [1.4, -4.5]];
+  const lamps = [[-1.0, -4.2], [-1.0, -1.6], [-1.0, 1.0], [1.2, 3.4], [1.2, 5.3], [1.4, -4.5]];
   for (const [x, z] of lamps) {
     K(0, 0.05, 0.05, 0.055); B(x, 2.9, z, 0.02, 0.8, 0.02);
     mb.set('aK', 5); mb.set('color', 1.0, 0.82, 0.55); mb.geo(new THREE.SphereGeometry(0.14, 14, 10), new THREE.Matrix4().makeTranslation(CX + x, y0 + 2.42, CZ + z));

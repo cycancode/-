@@ -5,6 +5,7 @@ import ASSETS from './assets.gen.js';
 import { parseGLB, mergeByMaterial } from './glb.js';
 import { patch } from './atmosphere.js';
 import { splitInstanced } from './util.js';
+import { shopAtlas } from './shopatlas.js';
 
 export const BASE = { w: 6, h: 5.4, names: ['base_lobby', 'base_retail', 'base_glass', 'base_stone', 'base_garage', 'base_corner'] };
 export const hasBaseKit = () => !!ASSETS.base_kit;
@@ -24,10 +25,14 @@ export function createBaseKit(placements) {
       const mat = patch(base, glass ? {
         frag: /* glsl */ `
           diffuseColor.rgb = vec3(0.07, 0.10, 0.13);
-          // lobbies and shops stay lit: warm by night, a dim glow by day
-          float cell = hash21(floor(vWPos.xz / 6.0));
-          totalEmissiveRadiance += mix(vec3(1.0, 0.78, 0.50), vec3(0.85, 0.92, 1.0), step(0.7, cell)) * (0.17 * (0.6 + 0.8 * cell) + uNight * (0.7 + 0.9 * cell));
-          gEnvOcc = 0.6;`, key: 'baseglass',
+          // behind the glass, a shop: one of the painted interiors, picked per bay, lit warm
+          vec3 gn = normalize(vWNrm); float along = abs(gn.x) > abs(gn.z) ? vWPos.z * sign(gn.x) : -vWPos.x * sign(gn.z);
+          float bay = floor(along / 6.0), cell = hash21(vec2(bay, floor(vWPos.y / 50.0)) + 3.0), id = floor(cell * 7.999);
+          vec2 iuv = vec2((mod(id, 4.0) + clamp(fract(along / 6.0), 0.02, 0.98)) * 0.25, 0.5 - floor(id / 4.0) * 0.5 + clamp((vWPos.y - vBase) / 4.2, 0.01, 0.99) * 0.39);
+          vec3 shop = texture2D(tShops, iuv).rgb;
+          totalEmissiveRadiance += shop * (0.20 + 0.55 * uNight) * (0.75 + 0.5 * cell);
+          gEnvOcc = 0.6;`, key: 'baseglass', uniforms: { tShops: { value: shopAtlas() } },
+        vertPars: `flat varying float vBase;`, vert: `vBase = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;`, fragPars: `uniform sampler2D tShops; flat varying float vBase;`,
       } : { frag: `gAmbOcc = 0.8; gEnvOcc = 0.45; diffuseColor.rgb *= 0.9 + 0.2 * triDetail(vWPos, normalize(vWNrm), 1.1).a;`, key: 'basebody' });
       const m = new THREE.InstancedMesh(geometry, mat, list.length), mm = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
       list.forEach((p, i) => {

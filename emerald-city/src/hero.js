@@ -347,17 +347,17 @@ const _q = new THREE.Quaternion();
 
 /** Third-person camera: drag to orbit, drifts back behind the dragon while it moves, never goes through walls. */
 export class WalkCam {
-  constructor(camera) { this.camera = camera; this.yaw = Math.PI; this.pitch = 0.22; this.dist = 4.4; this.cur = 4.4; this.target = new THREE.Vector3(); this.idle = 9; this.fov = 52; }
+  constructor(camera) { this.camera = camera; this.yaw = Math.PI; this.pitch = 0.1; this.dist = 4.4; this.cur = 4.4; this.target = new THREE.Vector3(); this.idle = 9; this.fov = 52; }
   orbit(dx, dy) { this.yaw -= dx * 0.0055; this.pitch = clamp(this.pitch + dy * 0.004, -0.5, 1.25); this.idle = 0; }
   zoom(k) { this.dist = clamp(this.dist * k, 2.2, 11); }
-  snap(w) { this.yaw = w.heading + Math.PI; this.pitch = 0.22; this.target.copy(w.pos).y += 0.8; this.cur = this.dist; this.idle = 9; }
+  snap(w) { this.yaw = w.heading + Math.PI; this.pitch = 0.1; this.target.copy(w.pos).y += 1.15; this.cur = this.dist; this.idle = 9; }
   /** Direction the stick's "forward" maps to, on the ground plane. */
   forward(out) { return out.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); }
   update(dt, w) {
     this.idle += dt;
     // settle behind the dragon when it is going somewhere and the player is not steering the camera
     if (this.idle > 1.6 && w.speed > 1.2 && w.tumble <= 0) { let d = w.heading + Math.PI - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * 1.4); }
-    _t.copy(w.pos); _t.y += 0.78 + (w.tumble > 0 ? 0.3 : 0);
+    _t.copy(w.pos); _t.y += 1.15 + (w.tumble > 0 ? 0.3 : 0);
     this.target.x = damp(this.target.x, _t.x, 16, dt); this.target.z = damp(this.target.z, _t.z, 16, dt); this.target.y = damp(this.target.y, _t.y, w.onGround ? 9 : 14, dt);
     const cp = Math.cos(this.pitch), dx = Math.sin(this.yaw) * cp, dy = Math.sin(this.pitch), dz = Math.cos(this.yaw) * cp;
     // pull in when a wall or the ground is in the way

@@ -18,7 +18,7 @@ const near = (p, x, z, r) => Math.hypot(p.x - x, p.z - z) < r;
 export class Story {
   constructor(target, summit) {
     this.steps = [
-      { text: "走进海滨的 Pudding's Boba 奶茶店", hint: (m) => (m === 'drive' ? '跟着雷达上的标记走 · F 下车' : m === 'walk' ? '就在你身后的步道上，跟着雷达标记走' : '先回到街上：Esc 菜单里选「步行」'), at: [CAFE.x, CAFE.z],
+      { text: "走进海滨的 Pudding's Boba 奶茶店", hint: (m) => (m === 'drive' ? '跟着雷达上的标记走 · F 下车' : m === 'walk' ? '就在你面前的步道上，跟着橙色光柱走' : '先回到街上：Esc 菜单里选「步行」'), at: [CAFE.x, CAFE.z],
         done: (c) => c.mode === 'walk' && near(c.walker.pos, CAFE.x, CAFE.z, 5.5), say: '一杯黑糖珍珠，店家请客。龙免费喝。' },
       { text: '开车把订单送到 Kerry Park 观景台', hint: (m) => (m === 'walk' ? '走到车旁按 F 上车 · R 把车叫过来' : '跟着雷达往北开 · M 打开地图'), at: [KERRY.x - 50, KERRY.z + 22],
         done: (c) => (c.mode === 'drive' && near(c.player.pos, KERRY.x - 50, KERRY.z + 22, 26)) || (c.mode === 'walk' && near(c.walker.pos, KERRY.x, KERRY.z + 9, 30)), say: '送到了。风景就是小费。' },

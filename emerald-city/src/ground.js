@@ -304,12 +304,14 @@ float lampDist2(vec2 q){
     slope = mix(vec2(dgx.g, dgz.g) * 0.9, vec2(dgx.b, dgz.b) * 2.2, veg);
     rough = 0.95;
     // far-off neighbourhoods light up at night
-    float cs = 46.0;
+    // street lamps along the suburban grid: small warm pools, one every forty metres
     float fw = fwidth(p.x) + fwidth(p.y);
-    float spark = step(0.80, hash21(floor(p / cs))) * smoothstep(0.55, 0.25, length(fract(p / cs) - 0.5));
-    float avg = 0.06;
-    float lights = mix(spark, avg, smoothstep(cs * 0.25, cs * 1.2, fw)) * (0.12 + urban * 1.4) * smoothstep(1.0, 6.0, hgt);
-    emis += mix(vec3(1.0, 0.62, 0.28), vec3(0.8, 0.85, 1.0), hash21(floor(p / cs) + 3.0) * 0.5) * lights * uNight * 2.2;
+    float la = abs(fract(p.y / 40.0) - 0.5) * 40.0, lb = abs(fract(p.x / 40.0) - 0.5) * 40.0;
+    float spark = max(exp(-(ax2 * ax2 + la * la) / 80.0), exp(-(sz2 * sz2 + lb * lb) / 80.0));
+    // and a lit window or porch on some lots
+    spark = max(spark, 0.8 * step(0.55, hash21(lc + 9.0)) * exp(-dot(lf - 0.18, lf - 0.18) * lotS.x * lotS.x / 14.0) * step(9.0, rd2));
+    float lights = mix(spark, 0.042, smoothstep(5.0, 38.0, fw)) * (0.10 + urban * 1.3) * smoothstep(1.0, 6.0, hgt);
+    emis += mix(vec3(1.0, 0.64, 0.30), vec3(1.0, 0.82, 0.6), hash21(lc + 3.0) * 0.6) * lights * uNight * 1.5;
   }
 
   // ---------- wetness ----------

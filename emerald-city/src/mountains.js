@@ -39,7 +39,8 @@ const mountainMat = () => new THREE.ShaderMaterial({
       vec3 nn = normalize(n + vec3(qn(p * 0.006) - 0.5, 0.0, qn(p * 0.006 + 40.0) - 0.5) * 0.55 - vec3(gr.x, 0.0, gr.y));
       float slopeD = 1.0 - nn.y;
       float snowLine = 0.34 + (dn - 0.5) * 0.22;
-      float snow = smoothstep(snowLine - 0.03, snowLine + 0.06, h - slope * 0.20 + (fine - 0.5) * 0.08);
+      // snow holds by altitude and lets go on steep ground; the edge is ragged, not a contour line
+      float snow = smoothstep(snowLine - 0.07, snowLine + 0.11, h - slope * 0.34 + (fine - 0.5) * 0.10 + (d1 - 0.5) * 0.10);
       // dark cleavers and rock bands breaking through the ice
       float crag = smoothstep(0.46, 0.66, qn(p * 0.0042 + 2.0) * qn(p * 0.0125 + 7.0) * 2.4 + slope * 0.95) * (1.0 - smoothstep(0.52, 0.86, h));
       snow *= 1.0 - crag * 0.66;

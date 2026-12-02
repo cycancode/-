@@ -251,14 +251,24 @@ float lampDist2(vec2 q){
     forest = mix(forest, vec3(0.10, 0.085, 0.06), smoothstep(0.70, 0.74, fbm3(p * 0.004 + 40.0)) * 0.6);
     float lake = smoothstep(0.215, 0.20, fbm3(p * 0.0007 + 70.0)) * smoothstep(160.0, 60.0, hgt) * step(3000.0, length(p - vec2(400.0, 500.0)));
     forest = mix(forest, vec3(0.03, 0.07, 0.10), lake);
+    // farmland in the valleys: a quilt of pasture, crops and fallow, bent by the same drift
+    vec2 fq = (p + (vec2(fbm3(p * 0.0009 + 41.0), fbm3(p * 0.0009 + 57.0)) - 0.5) * 420.0) / vec2(210.0, 150.0);
+    float fh = hash21(floor(fq)), farm = smoothstep(0.50, 0.62, fbm3(p * 0.00028 + 23.0)) * smoothstep(210.0, 90.0, hgt) * (1.0 - lake);
+    vec3 fieldC = fh < 0.4 ? vec3(0.07, 0.115, 0.04) : fh < 0.65 ? vec3(0.115, 0.125, 0.05) : fh < 0.85 ? vec3(0.15, 0.125, 0.07) : vec3(0.05, 0.09, 0.045);
+    vec2 ff = abs(fract(fq) - 0.5);
+    fieldC *= (0.9 + 0.2 * step(0.5, fract((fq.x + fq.y * (fh - 0.5) * 3.0) * 9.0))) * (1.0 - 0.35 * smoothstep(0.47, 0.5, max(ff.x, ff.y)));
+    forest = mix(forest, fieldC, farm * 0.85);
     float mpp = fwidth(p.x) + fwidth(p.y);
-    float ax2 = abs(mod(p.x + 50.0, 100.0) - 50.0), sz2 = abs(mod(p.y - ST_Z0 + 60.0, 120.0) - 60.0);
+    // away from the playable streets the grid loosens: blocks bend and drift the way real neighbourhoods do
+    float outD = max(max(-20.0 - p.x, p.x - 815.0), max(ST_Z0 - 15.0 - p.y, p.y - 1695.0));
+    vec2 pw = p + (vec2(fbm3(p * 0.0016 + 3.0), fbm3(p * 0.0016 + 19.0)) - 0.5) * 150.0 * smoothstep(0.0, 500.0, outD);
+    float ax2 = abs(mod(pw.x + 50.0, 100.0) - 50.0), sz2 = abs(mod(pw.y - ST_Z0 + 60.0, 120.0) - 60.0);
     float rd2 = min(ax2, sz2);
     float roadM = 1.0 - smoothstep(5.0, 5.0 + mpp, rd2);
     float walkM = (1.0 - smoothstep(7.5, 7.5 + mpp, rd2)) * (1.0 - roadM);
     float indus = smoothstep(1740.0, 1900.0, p.y) * step(p.x, 950.0) * step(-20.0, p.x);          // warehouse flats south of downtown
     vec2 lotS = mix(vec2(20.0, 24.0), vec2(40.0, 48.0), step(0.5, indus));
-    vec2 lc = floor(p / lotS), lf = fract(p / lotS) - 0.5;
+    vec2 lc = floor(pw / lotS), lf = fract(pw / lotS) - 0.5;
     float lh = hash21(lc);
     vec2 hs = mix(vec2(0.24, 0.22) + 0.12 * hash22(lc + 5.0), vec2(0.42, 0.40), indus);
     float inRoof = 1.0 - smoothstep(0.0, mpp / lotS.x + 0.004, max(abs(lf.x) - hs.x, abs(lf.y) - hs.y));
@@ -268,7 +278,7 @@ float lampDist2(vec2 q){
     roofC *= 0.78 + 0.44 * step(0.0, (hash21(lc + 1.0) > 0.5 ? lf.x : lf.y));                      // two pitches, two tones
     vec3 yard = mix(vec3(0.04, 0.085, 0.028), vec3(0.085, 0.125, 0.04), vnoise(p * 0.07));
     yard = mix(yard, vec3(0.15, 0.145, 0.14), indus * 0.85);
-    vec2 tq = p / 9.0; float canopy = smoothstep(0.36, 0.24, length(fract(tq) - 0.5 - (hash22(floor(tq)) - 0.5) * 0.35)) * step(0.42, hash21(floor(tq) + 2.0)) * (1.0 - indus);
+    vec2 tq = pw / 9.0; float canopy = smoothstep(0.36, 0.24, length(fract(tq) - 0.5 - (hash22(floor(tq)) - 0.5) * 0.35)) * step(0.42, hash21(floor(tq) + 2.0)) * (1.0 - indus);
     vec3 sub = mix(yard, vec3(0.020, 0.048, 0.024) * (0.7 + 0.6 * hash21(floor(tq))), canopy * (1.0 - roofM));
     sub = mix(sub, roofC, roofM);
     sub = mix(sub, vec3(0.20, 0.195, 0.185), walkM);

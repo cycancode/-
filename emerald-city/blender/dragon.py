@@ -92,7 +92,7 @@ EYE_R = 0.105                                  # eyeball radius
 EYE_PROT = 0.024                               # how far the ball stands out of the skin
 EYE_CAP = 34.0                                 # angular radius of the glossy cap (deg): 59 mm disc
 EYE_PAD = 0.0035                               # the skin socket dome sits this far under the eyeball surface
-EYE_TURN = -0.10                               # 0 = eye axis along the skin normal, 1 = straight ahead
+EYE_TURN = -0.10                               # eye axis: 0 = along the skin normal, + toward straight ahead, - outward
 LID_GAP, LID_TH = 0.0017, 0.0024               # lid inner clearance over the eyeball, lid thickness
 GLINT_H = 0.0012                               # catch-light dome height over the eyeball
 
@@ -432,9 +432,9 @@ def grid_quads(R, C):
     return np.stack([a, a + 1, a + C + 1, a + C], 1)
 
 
-def tube(path, rad, sides, mat, cap0=True, cap1=True, capk=4, ref=Z, ell=1.0, tag=''):
-    """Round tube along a polyline with per-point radius and hemispherical end caps.
-    `ell` squashes the section along the transported `ref` axis' perpendicular."""
+def tube(path, rad, sides, mat, cap0=True, cap1=True, capk=4, ref=Z, tag=''):
+    """Round tube along a polyline with per-point radius and hemispherical end caps
+    (`ref` seeds the parallel-transported frame)."""
     path = np.asarray(path, float)
     rad = np.asarray(rad, float) * np.ones(len(path))
     T = unit(np.gradient(path, axis=0))
@@ -446,10 +446,9 @@ def tube(path, rad, sides, mat, cap0=True, cap1=True, capk=4, ref=Z, ell=1.0, ta
     U = np.array(U)
     W = np.cross(T, U)
     a = TAU * np.arange(sides) / sides
-    ca, sa = np.cos(a)[None, :, None], np.sin(a)[None, :, None]
 
     def ring(c, r, i):
-        return c[None, :] + r * (math.cos(0) * 0 + np.cos(a)[:, None] * U[i][None, :] + ell * np.sin(a)[:, None] * W[i][None, :])
+        return c[None, :] + r * (np.cos(a)[:, None] * U[i][None, :] + np.sin(a)[:, None] * W[i][None, :])
     rings = []
     pole0 = pole1 = None
     if cap0:
@@ -680,7 +679,19 @@ def build_lid(E, ax):
     edge = np.vstack([V[-1], V[3:, 0], V[3:, -1]])
     buried = head_sdf(edge).max()
     covered = (lam_cap.min() > l0) and (lam_cap.max() < l1) and (th_c.min() > th0) and (th_c.max() < th1)
-    open_deg = math.ceil(math.degrees(lam.max() - l0) + 4.0)
+    # sweep the lid open: its top / side edges must stay under the skin all the way, and the fully-open
+    # angle is the first one at which the whole lid (lash included) is at least 1.5 mm under the skin
+    allv = np.vstack([shell.V, lash.V]) - E
+
+    def rotx(deg):
+        r = math.radians(-deg)
+        return np.array([[1, 0, 0], [0, math.cos(r), -math.sin(r)], [0, math.sin(r), math.cos(r)]])
+    open_deg = int(math.ceil(math.degrees(lam.max() - l0)))
+    while head_sdf(E + allv @ rotx(open_deg).T).max() > -0.0015 and open_deg < 175:
+        open_deg += 1
+    worst_edge = max(head_sdf(E + (edge - E) @ rotx(d).T).max() for d in range(0, open_deg + 1, 5))
+    print(f'[lid] swept 0..-{open_deg} deg: hidden edges max sdf {worst_edge * 1e3:.2f} mm (must be < 0); '
+          f'fully open: whole lid max sdf {head_sdf(E + allv @ rotx(open_deg).T).max() * 1e3:.2f} mm')
     print(f'[lid] theta {math.degrees(th0):.0f}..{math.degrees(th1):.0f}  lam {math.degrees(l0):.0f}..{math.degrees(l1):.0f} deg; '
           f'cap covered: {covered}; hidden edges max sdf {buried * 1e3:.2f} mm (must be < 0); '
           f'fully open at rotation.x = -{open_deg:.0f} deg')
@@ -752,9 +763,9 @@ def build_head():
     fp, fn = pts[k], nn[k]
     fax = unit(-Z + 0.25 * fn)
     fu = np.linspace(0, 1, 9)
-    fpath = np.array([fp - fn * 0.0045 - fax * 0.006 + fax * 0.022 * t for t in fu])
-    frad = 0.0090 * (1 - 0.62 * fu ** 1.6)
-    pieces.append(tube(fpath, frad, 14, TOOTH, cap0=False, capk=4, ref=X, tag='fang'))
+    fpath = np.array([fp - fn * 0.0075 - fax * 0.002 + fax * 0.020 * t for t in fu])
+    frad = 0.0092 * (1 - 0.60 * fu ** 1.6)
+    pieces.append(tube(fpath, frad, 14, TOOTH, capk=4, ref=X, tag='fang'))
 
     # ---- horns --------------------------------------------------------------
     for s in (1, -1):
@@ -848,7 +859,7 @@ def belly_plate():
     gt = np.gradient(V, axis=0)
     N = unit(np.cross(gu, gt).reshape(-1, 3))
     N *= np.sign((N * Nb).sum(1))[:, None]
-    return Piece(V.reshape(-1, 3), grid_quads(len(ts), len(us)), [], BELLY, N=N, occluder=False, closed=False, tag='belly')
+    return Piece(V.reshape(-1, 3), grid_quads(len(ts), len(us)), [], BELLY, N=N, closed=False, tag='belly')
 
 
 def build_body():
@@ -948,7 +959,7 @@ def build_tail():
         pieces.append(spine_cone(path[i] + up * rad[i], up, t, L, H, sides=22, tag='spine_t'))
     # spade / leaf tip: its face is tilted up toward a camera behind and above
     A = T[-1]
-    Ls, Ws = 0.158, 0.071
+    Ls, Ws = 0.178, 0.083
     tt = np.linspace(0.0, 1.0, 60)
     w = Ws * np.sin(math.pi * tt ** 0.58) ** 0.85
     out = np.vstack([np.stack([tt * Ls, w], 1), np.stack([tt[::-1] * Ls, -w[::-1]], 1)[1:-1]])
@@ -976,20 +987,21 @@ def build_wing():
     def to3(p2):
         p2 = np.atleast_2d(p2)
         return root + p2[:, :1] * U + p2[:, 1:2] * V
+    k = 1.14
     O = np.array([0.0, 0.0])
-    Wp = np.array([0.070, 0.102])           # wrist
-    T1 = np.array([0.202, 0.108])
-    T2 = np.array([0.178, 0.012])
-    T3 = np.array([0.098, -0.036])
+    Wp = np.array([0.070, 0.102]) * k       # wrist
+    T1 = np.array([0.202, 0.108]) * k       # three finger tips
+    T2 = np.array([0.178, 0.012]) * k
+    T3 = np.array([0.098, -0.036]) * k
     R1 = np.array([0.016, -0.014])
 
     def scallop(a, b, n=12, depth=0.30):
         mid = 0.5 * (a + b)
         return bezier2(a, mid + depth * (Wp - mid), b, n)
-    lead = bezier2(Wp, 0.5 * (Wp + T1) + np.array([0.0, 0.014]), T1, 14)
+    lead = bezier2(Wp, 0.5 * (Wp + T1) + np.array([0.0, 0.016]), T1, 14)
     outline = np.vstack([np.linspace(O, Wp, 8, endpoint=False), lead, scallop(T1, T2), scallop(T2, T3),
                          scallop(T3, R1, depth=0.22), np.linspace(R1, O, 3, endpoint=False)])
-    pieces = [pillow(outline, (0.098, 0.050), (root, U, V), 0.0068, WING, sectors=72, K=4, p=2.2, tag='membrane')]
+    pieces = [pillow(outline, (0.110, 0.056), (root, U, V), 0.0068, WING, sectors=72, K=4, p=2.2, tag='membrane')]
 
     def bone(p2, r0, r1, n, cap0=True):
         p3 = to3(p2)
@@ -1011,7 +1023,7 @@ def sphere_dirs(n):
     return np.stack([np.cos(th) * np.sin(phi), np.sin(th) * np.sin(phi), np.cos(phi)], -1)
 
 
-def bvh_of(piece_list, ground=False):
+def bvh_of(piece_list):
     V, F = [], []
     b = 0
     for p in piece_list:
@@ -1022,17 +1034,14 @@ def bvh_of(piece_list, ground=False):
     F = np.vstack(F)
     verts = [tuple(v) for v in V]
     polys = [tuple(int(i) for i in f) for f in F]
-    if ground:
-        g = len(verts)
-        verts += [(-5, -5, -0.004), (5, -5, -0.004), (5, 5, -0.004), (-5, 5, -0.004)]
-        polys.append((g, g + 1, g + 2, g + 3))
     return BVHTree.FromPolygons(verts, polys, all_triangles=False, epsilon=0.0)
 
 
-def bake_ao(parts, pivots, ndirs=72, d_self=0.16, d_other=0.22, w_other=0.55):
-    """Soft per-vertex AO.  Self occlusion at full weight; other parts (and the ground) at reduced
-    weight, faded out near each part's own joint so a rotating limb never shows a baked dark ring,
-    and ignored for vertices that are buried inside another part (ball-in-socket roots)."""
+def bake_ao(parts, pivots, ndirs=96, d_self=0.25, d_other=0.40, w_other=0.80):
+    """Soft per-vertex AO.  Self occlusion at full weight; other parts at reduced weight, faded out
+    near each part's own joint so a rotating limb never shows a baked dark ring, and ignored for
+    vertices that are buried inside another part (ball-in-socket roots).  No ground: the feet leave
+    it all the time.  Lids only shade themselves and shade nothing else."""
     t0 = time.time()
     D = sphere_dirs(ndirs)
     Dv = [Vector(d) for d in D]
@@ -1044,7 +1053,7 @@ def bake_ao(parts, pivots, ndirs=72, d_self=0.16, d_other=0.22, w_other=0.55):
         lid = name.startswith('lid')
         if not lid:
             others = [p for m in names if m != name and not m.startswith('lid') for p in parts[m] if p.occluder]
-            ob = bvh_of(others, ground=True)
+            ob = bvh_of(others)
         sb = self_bvh[name]
         for pc in parts[name]:
             cosm = pc.N @ D.T
@@ -1064,14 +1073,14 @@ def bake_ao(parts, pivots, ndirs=72, d_self=0.16, d_other=0.22, w_other=0.55):
                 for j, k in enumerate(idx):
                     loc, nrm, fi, dist = sb.ray_cast(o, Dv[k], d_self)
                     if loc is not None:
-                        occ_s[j] = 1.0 - dist / d_self
+                        occ_s[j] = 1.0 - (dist / d_self) ** 2
                     if not lid:
                         loc, nrm, fi, dist = ob.ray_cast(o, Dv[k], d_other)
                         if loc is not None:
                             hits += 1
                             if nrm.dot(Dv[k]) > 0.0:
                                 back += 1
-                            occ_o[j] = 1.0 - dist / d_other
+                            occ_o[j] = 1.0 - (dist / d_other) ** 2
                 w = cosm[i][idx]
                 if hits >= 3 and back > 0.5 * hits:
                     occ_o[:] = 0.0                       # buried inside a neighbouring part
@@ -1083,7 +1092,7 @@ def bake_ao(parts, pivots, ndirs=72, d_self=0.16, d_other=0.22, w_other=0.55):
                 acc = np.bincount(E[:, 0], ao[E[:, 1]], len(ao)) + np.bincount(E[:, 1], ao[E[:, 0]], len(ao))
                 cnt = np.bincount(E[:, 0], None, len(ao)) + np.bincount(E[:, 1], None, len(ao))
                 ao = 0.5 * ao + 0.5 * acc / np.maximum(cnt, 1)
-            pc.ao = 0.40 + 0.60 * np.clip(ao, 0, 1) ** 0.9
+            pc.ao = 0.40 + 0.60 * np.clip(ao, 0, 1) ** 1.35
     print(f'[ao] baked {sum(len(p.V) for n in names for p in parts[n])} vertices in {time.time() - t0:.1f}s')
 
 
@@ -1222,6 +1231,47 @@ def validate(path):
           f'  draco: {"KHR_draco_mesh_compression" in J.get("extensionsUsed", [])}')
     print(f'[glb] triangles {tris}   bbox (Y up) min {np.round(lo, 4).tolist()} max {np.round(hi, 4).tolist()}'
           f'   height {hi[1] - lo[1]:.4f}')
+
+    # read the binary payload: real positions, unit normals, vertex colour range, index sanity
+    def arr(i):
+        a = acc[i]
+        bv = bvs[a['bufferView']]
+        dt = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}[a['componentType']]
+        nc = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}[a['type']]
+        off = bv.get('byteOffset', 0) + a.get('byteOffset', 0)
+        stride = bv.get('byteStride', 0)
+        if stride and stride != np.dtype(dt).itemsize * nc:
+            raw = np.frombuffer(B, np.uint8, stride * a['count'], off).reshape(a['count'], stride)
+            out = np.frombuffer(raw[:, :np.dtype(dt).itemsize * nc].tobytes(), dt).reshape(a['count'], nc)
+        else:
+            out = np.frombuffer(B, dt, a['count'] * nc, off).reshape(a['count'], nc)
+        if a.get('normalized'):
+            out = out.astype(np.float64) / np.iinfo(dt).max
+        return out
+    nl_min, nl_max, cmin, cmax, csum, cn, grey, nverts = 9.0, 0.0, 9.0, 0.0, 0.0, 0, 0.0, 0
+    blo, bhi = np.full(3, 1e9), np.full(3, -1e9)
+    for i in scene_nodes:
+        nd = J['nodes'][i]
+        tr = np.array(nd.get('translation', [0, 0, 0]), float)
+        for p in J['meshes'][nd['mesh']]['primitives']:
+            P = arr(p['attributes']['POSITION']).astype(np.float64) + tr
+            idx = arr(p['indices'])
+            ok &= int(idx.max()) < len(P) and p.get('mode', 4) == 4
+            nverts += len(P)
+            blo, bhi = np.minimum(blo, P.min(0)), np.maximum(bhi, P.max(0))
+            ln = np.linalg.norm(arr(p['attributes']['NORMAL']).astype(np.float64), axis=1)
+            nl_min, nl_max = min(nl_min, ln.min()), max(nl_max, ln.max())
+            if 'COLOR_0' in p['attributes']:
+                C = arr(p['attributes']['COLOR_0'])[:, :3].astype(np.float64)
+                cmin, cmax = min(cmin, C.min()), max(cmax, C.max())
+                csum += C[:, 0].sum()
+                cn += len(C)
+                grey = max(grey, np.abs(C - C[:, :1]).max())
+    print(f'[glb] buffer check: {nverts} vertices, bbox from data min {np.round(blo, 4).tolist()} max {np.round(bhi, 4).tolist()}, '
+          f'normal length {nl_min:.3f}..{nl_max:.3f}')
+    if cn:
+        print(f'[glb] COLOR_0 (baked AO): min {cmin:.3f} max {cmax:.3f} mean {csum / cn:.3f}, max channel spread {grey:.4f} (grey)')
+    ok &= abs(nl_min - 1) < 0.02 and abs(nl_max - 1) < 0.02 and np.allclose(blo, lo, atol=1e-4) and np.allclose(bhi, hi, atol=1e-4)
     # orientation: snout toward +Z, left parts at +X, soles at Y=0
     facing = info['head']['max'][2] > -info['head']['min'][2] + 0.03 and info['tail']['min'][2] < -0.25
     left = info['arm_L']['translation'][0] > 0.05 and info['leg_L']['translation'][0] > 0.05 \

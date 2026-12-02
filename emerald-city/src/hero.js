@@ -10,7 +10,7 @@ import { clamp, damp, lerp, smoothstep } from './util.js';
 
 const PART_NAMES = ['body', 'head', 'arm_L', 'arm_R', 'leg_L', 'leg_R', 'tail', 'wing_L', 'wing_R', 'lid_L', 'lid_R'];
 const LOOK = {
-  dragon_skin: { color: 0xf6c21c, roughness: 0.46, clearcoat: 0.35, clearcoatRoughness: 0.45, sheen: 0.5 },
+  dragon_skin: { color: 0xf4c230, roughness: 0.46, clearcoat: 0.35, clearcoatRoughness: 0.45, sheen: 0.5 },
   dragon_belly: { color: 0xfbeebf, roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.5, sheen: 0.4 },
   dragon_horn: { color: 0xf7ecd2, roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.3 },
   dragon_spine: { color: 0x1fa79a, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.4 },
@@ -30,7 +30,8 @@ function heroMaterial(name, src, hasColor) {
   const L = LOOK[name] || {};
   const m = new THREE.MeshPhysicalMaterial({ roughness: 0.5, metalness: 0, vertexColors: !!hasColor, ...L });
   // the GLB's own base colour wins when the asset provides one that is not plain white
-  if (src && src.color && (src.color[0] < 0.99 || src.color[1] < 0.99 || src.color[2] < 0.99)) m.color.setRGB(src.color[0], src.color[1], src.color[2]);
+  // colours are art-directed here; the asset's own base colour is only used for materials this table does not know
+  if (!L.color && src && src.color) m.color.setRGB(src.color[0], src.color[1], src.color[2]);
   m.envMapIntensity = 1.0;
   patch(m, { key: 'hero' });
   matCache.set(key, m); return m;
@@ -144,7 +145,7 @@ export function createHero() {
     legL.position.y += Math.max(0, cw) * 0.035 * amp; legR.position.y += Math.max(0, -cw) * 0.035 * amp;
 
     // ---- arms: counter-swing, flail in the air, reach for the wheel when seated ----
-    const armA = sw * 0.75 * amp, up = a.air * (1 - a.glide) * 1.25 + a.fall * 0.9 + a.glide * 0.55 + can * 1.75;
+    const armA = sw * 0.75 * amp, up = a.air * (1 - a.glide) * 1.25 + a.fall * 1.25 + a.glide * 0.55 + can * 1.75;
     const flail = Math.sin(T * 17) * 0.22 * a.air * (1 - a.glide) + Math.sin(T * 11) * 0.12 * a.fall;
     const paddle = Math.sin(T * 9.0 + 1.5) * 0.7 * a.swim;
     const wave = dn * (0.9 + 0.5 * Math.sin(beat));

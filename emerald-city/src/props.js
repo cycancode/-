@@ -349,7 +349,21 @@ function createKerryPark() {
   mb.box(172, y0 + 2.4, z - 5, 3.2, 4.2, 0.5); mb.box(172, y0 + 5.0, z - 5, 0.5, 2.4, 3.0);
   for (const bx of [128, 140, 160]) { mb.set('color', 0.22, 0.15, 0.10); mb.box(bx, y0 + 0.75, z - 3, 2.0, 0.1, 0.6); mb.box(bx, y0 + 1.1, z - 3.3, 2.0, 0.6, 0.08); mb.set('color', 0.1, 0.1, 0.1); mb.box(bx - 0.8, y0 + 0.5, z - 3, 0.1, 0.5, 0.5); mb.box(bx + 0.8, y0 + 0.5, z - 3, 0.1, 0.5, 0.5); }
   addCollider(113, z + 1.5, 187, z + 2.4, y0 + 1.4);
-  const mesh = new THREE.Mesh(mb.build(), patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.2 })));
+  const mesh = new THREE.Mesh(mb.build(), patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.2 }), {
+    // board-formed concrete on the terrace: grain, pour lines, panel joints, rain streaks under the coping
+    frag: /* glsl */ `
+      float conc = step(0.2, diffuseColor.r);
+      vec3 wn_ = normalize(vWNrm); float wall_ = 1.0 - abs(wn_.y);
+      vec4 dt_ = triDetail(vWPos, wn_, 1.4);
+      float along_ = abs(wn_.x) > abs(wn_.z) ? vWPos.z : vWPos.x;
+      float lineH = 1.0 - smoothstep(0.006, 0.006 + fwidth(vWPos.y) * 1.5, abs(fract(vWPos.y / 0.75 + 0.5) - 0.5) * 0.75);
+      float lineV = 1.0 - smoothstep(0.008, 0.008 + fwidth(along_) * 1.5, abs(fract(along_ / 2.4 + 0.5) - 0.5) * 2.4);
+      float streak_ = vnoise(vec2(along_ * 1.3, vWPos.y * 0.12)) * vnoise(vec2(along_ * 0.21, 3.0));
+      vec3 cc_ = diffuseColor.rgb * (0.66 + 0.68 * dt_.g) * (1.0 - 0.34 * max(lineH, lineV) * wall_) * (1.0 - 0.45 * streak_ * wall_);
+      cc_ *= 0.86 + 0.28 * vnoise(vec2(floor(along_ / 2.4), floor(vWPos.y / 0.75)) * 7.3);
+      diffuseColor.rgb = mix(diffuseColor.rgb, cc_, conc); roughnessFactor = mix(roughnessFactor, 0.9, conc); metalnessFactor *= 1.0 - conc;`,
+    key: 'kerry',
+  }));
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
 }

@@ -63,8 +63,10 @@ export function treeGeometries() {
   const R = rng(77);
   // ---------- broadleaf ----------
   const bark = new MB({ color: 3 }); bark.set('color', 0.085, 0.066, 0.052);
-  const limb = (a, b, r0, r1) => bark.tube(a, b, r0, 7, r1);
-  limb([0, -0.3, 0], [0.06, 1.6, 0.02], 0.27, 0.2); limb([0.06, 1.6, 0.02], [0.14, 3.5, -0.04], 0.2, 0.15);
+  // each limb starts a little inside its parent so no wedge of daylight shows at the joint
+  const limb = (a, b, r0, r1, seg = 7) => { const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], l = Math.hypot(dx, dy, dz) || 1, o = 0.06 / l; bark.tube([a[0] - dx * o, a[1] - dy * o, a[2] - dz * o], b, r0, seg, r1); };
+  // root flare, then a trunk round enough to stand next to
+  limb([0, -0.3, 0], [0.01, 0.28, 0], 0.40, 0.275, 16); limb([0.01, 0.28, 0], [0.06, 1.6, 0.02], 0.275, 0.2, 16); limb([0.06, 1.6, 0.02], [0.14, 3.5, -0.04], 0.2, 0.15, 14);
   const forks = [];
   for (let i = 0; i < 6; i++) {
     const a = i / 6 * 6.283 + R() * 0.6, len = 2.0 + R() * 1.2, lift = 0.75 + R() * 0.5;
@@ -93,7 +95,7 @@ export function treeGeometries() {
   for (const f of forks) putLeaf([f[0], f[1] + 0.3, f[2]], 1.2 + R() * 0.4);
   // ---------- fir ----------
   const fbark = new MB({ color: 3 }); fbark.set('color', 0.075, 0.055, 0.045);
-  fbark.tube([0, -0.4, 0], [0, 9, 0], 0.36, 7, 0.22); fbark.tube([0, 9, 0], [0, 21.5, 0], 0.22, 6, 0.03);
+  fbark.tube([0, -0.4, 0], [0, 0.5, 0], 0.50, 14, 0.36); fbark.tube([0, 0.5, 0], [0, 9, 0], 0.36, 14, 0.22); fbark.tube([0, 9, 0], [0, 21.5, 0], 0.22, 6, 0.03);
   const fir = new MB({ color: 3 });
   const TOP = 22.2;
   const firN = (q) => norm([q[0] * 1.0, 1.4 + (q[1] - 12) * 0.03, q[2] * 1.0]);
@@ -147,7 +149,17 @@ export function treeMaterials() {
   };
   const bark = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), {
     vertBegin: WIND,
-    frag: `float bk = vnoise(vec2(atan(vWNrm.z, vWNrm.x) * 5.0, vWPos.y * 1.6)); diffuseColor.rgb *= 0.6 + 0.8 * bk; normal = normalize(normal + vec3(bk - 0.5, 0.0, vnoise(vWPos.yx * 7.0) - 0.5) * 0.5); gAmbOcc = 0.7;`,
+    // furrowed bark: long vertical ridges, plates and grain, with relief
+    frag: /* glsl */ `
+      float ang = atan(vWNrm.z, vWNrm.x);
+      float fur = vnoise(vec2(ang * 7.0, vWPos.y * 3.2)) * 0.5 + vnoise(vec2(ang * 17.0 + 3.0, vWPos.y * 8.0)) * 0.32 + vnoise(vec2(ang * 40.0, vWPos.y * 21.0)) * 0.18;
+      float ridge = smoothstep(0.30, 0.66, fur);
+      float gr = triDetail(vWPos, normalize(vWNrm), 0.55).a;
+      float bk = vnoise(vec2(ang * 5.0, vWPos.y * 1.6));
+      diffuseColor.rgb *= (0.55 + 0.75 * ridge) * (0.62 + 0.76 * gr) * (0.8 + 0.4 * bk) * 1.8;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.13, 0.06), 0.35 * smoothstep(0.55, 0.8, vnoise(vec2(ang * 2.0, vWPos.y * 0.5 + 9.0))) * smoothstep(3.0, 0.0, length(vWPos - cameraPosition) * 0.0 + 1.0));
+      normal = bumpN(normal, -vViewPosition, (ridge * 0.014 + gr * 0.004) * smoothstep(60.0, 12.0, length(vWPos - cameraPosition)), 1.0);
+      gAmbOcc = 0.62 + 0.3 * ridge;`,
     key: 'bark',
   });
   return { leaf: mk(leafTexture(), 0.55), fir: mk(firTexture(), 0.30), bark };

@@ -286,6 +286,22 @@ float lampDist2(vec2 q){
     vec3 shore = mix(vec3(0.16, 0.15, 0.13), vec3(0.08, 0.085, 0.08), n1);
     col = mix(shore, col, smoothstep(1.0, 5.0, hgt));
     col = mix(vec3(0.02, 0.04, 0.045), col, smoothstep(-6.0, 0.5, hgt));
+    // the waterfront promenade: stone pavers in a running bond, darker bands every few metres
+    float prom = step(p.x, -11.4) * smoothstep(-36.5, -35.5, p.x) * step(-1012.0, p.y) * step(p.y, 1740.0) * smoothstep(1.0, 2.0, hgt);
+    if (prom > 0.0) {
+      vec2 pq = vec2(p.x + 0.45 * step(0.5, fract(p.y / 1.8)), p.y);
+      float pj = max(lineAA(abs(fract(pq.x / 0.9 + 0.5) - 0.5) * 0.9, 0.011, fwidth(p.x) + 1e-5), lineAA(abs(fract(pq.y / 0.9 + 0.5) - 0.5) * 0.9, 0.011, fwidth(p.y) + 1e-5));
+      float tone = hash21(floor(pq / 0.9));
+      float band = smoothstep(0.42, 0.46, abs(fract(p.y / 7.2) - 0.5));
+      vec3 pv = mix(vec3(0.30, 0.285, 0.265), vec3(0.19, 0.185, 0.18), band) * (0.86 + 0.24 * tone) * (0.66 + 0.68 * concT);
+      pv *= 1.0 - 0.5 * pj * smoothstep(140.0, 25.0, camD);
+      pv *= mix(0.7, 1.0, smoothstep(-35.5, -33.5, p.x));                 // damp edge at the seawall
+      col = mix(col, pv, prom); rough = mix(rough, 0.78, prom); wetAmt = max(wetAmt, 0.8 * prom);
+    }
+    // close up: turf where it is green, gravel and packed earth where it is not
+    float veg = smoothstep(0.0, 0.025, col.g - col.r) * smoothstep(0.5, 2.5, hgt) * (1.0 - prom);
+    col *= mix(0.55 + 0.9 * mix(concT, grassT, veg), 1.0, prom);
+    slope = mix(vec2(dgx.g, dgz.g) * 0.9, vec2(dgx.b, dgz.b) * 2.2, veg);
     rough = 0.95;
     // far-off neighbourhoods light up at night
     float cs = 46.0;

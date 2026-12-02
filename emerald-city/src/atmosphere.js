@@ -139,6 +139,8 @@ const mat2 DROT = mat2(0.8, -0.6, 0.6, 0.8);
 const float DTEX = 1.5 / 1024.0;      // finite-difference step for detail gradients, in texture space
 // two rotated scales of one channel, so the tile never reads as a repeat
 vec4 detail2(vec2 p, float s){ return texture2D(tDetail, p / s) * 0.68 + texture2D(tDetail, DROT * p / (s * 3.37) + 0.37) * 0.32; }
+// the same texture projected along the three world axes, for geometry without texture coordinates
+vec4 triDetail(vec3 p, vec3 n, float s){ vec3 w = n * n; w /= (w.x + w.y + w.z); return texture2D(tDetail, p.zy / s) * w.x + texture2D(tDetail, p.xz / s) * w.y + texture2D(tDetail, p.xy / s) * w.z; }
 // perturb a view-space normal by a height field (metres) using screen-space derivatives
 vec3 bumpN(vec3 n, vec3 p, float h, float k){
   vec3 dpx = dFdx(p), dpy = dFdy(p); float hx = dFdx(h), hy = dFdy(h);

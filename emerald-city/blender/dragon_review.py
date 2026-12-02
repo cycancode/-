@@ -54,7 +54,7 @@ VIEWS = {
     'side':  (90, 4, 4.6, (0, 0.05, 0.58), 17.5, 'bind', LID_OPEN),
     'back':  (180, 4, 4.6, (0, 0.05, 0.58), 17.5, 'bind', LID_OPEN),
     'b34':   (152, 32, 4.6, (0, 0.05, 0.52), 17.5, 'bind', LID_OPEN),
-    'game':  (180, 24, 6.0, (0, -0.4, 0.75), 30.0, 'walk', LID_OPEN),
+    'game':  (180, 22, 4.2, (0, -0.3, 0.80), 30.0, 'walk', LID_OPEN),
     'face':  (12, 2, 2.6, (0, 0, 0.86), 15.0, 'bind', LID_OPEN),
     'top':   (180, 68, 4.6, (0, 0.08, 0.55), 17.5, 'bind', LID_OPEN),
     'under': (25, -28, 4.6, (0, 0, 0.5), 17.5, 'bind', LID_OPEN),
@@ -101,7 +101,17 @@ def review_material(m, mode):
     elif mode == 'ao':
         nt.nodes.remove(b)
         e = nt.nodes.new('ShaderNodeEmission')
-        nt.links.new(vc.outputs['Color'], e.inputs['Color'])
+        mr = nt.nodes.new('ShaderNodeMapRange')          # stretch the baked range 0.4..1 to 0..1 for inspection
+        mr.inputs['From Min'].default_value = 0.4
+        mr.inputs['From Max'].default_value = 1.0
+        sep = nt.nodes.new('ShaderNodeSeparateColor')
+        nt.links.new(vc.outputs['Color'], sep.inputs[0])
+        nt.links.new(sep.outputs[0], mr.inputs['Value'])
+        gam = nt.nodes.new('ShaderNodeMath')
+        gam.operation = 'POWER'
+        gam.inputs[1].default_value = 2.2
+        nt.links.new(mr.outputs[0], gam.inputs[0])
+        nt.links.new(gam.outputs[0], e.inputs['Color'])
         surf = e.outputs[0]
     if mode == 'backface' or mode == 'beauty' or mode == 'noao' or mode == 'clay':
         # three.js draws front faces only: make back faces transparent (or magenta in --backface)
@@ -249,6 +259,7 @@ def main():
     for v in views:
         az, el, dist, tgt, fov, pose, lid = VIEWS[v]
         apply_pose(objs, bind, pose, lid)
+        bpy.data.objects['Plane'].hide_render = el < 0
         if sc.camera:
             bpy.data.objects.remove(sc.camera)
         camera(sc, az, el, dist, tgt, fov)

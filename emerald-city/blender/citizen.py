@@ -1,0 +1,2034 @@
+#!/usr/bin/env python
+"""Citizen (pedestrian) mesh for the Emerald City game - stylised adult in Pacific-Northwest clothes.
+
+Run end to end:   /home/user/.bpy/bin/python citizen.py [--no-ao] [--no-export] [--stats]
+
+Everything is generated procedurally (numpy lofts + small signed-distance-field sculpts that are
+sampled onto quad grids), deterministic and re-runnable.  One object / mesh / material `citizen`,
+exported to assets/citizen.glb with POSITION, NORMAL, COLOR_0 only.  Review renders: citizen_review.py.
+
+MODEL SPACE in this file is GAME space: metres, +Y up, +Z = facing direction, +X = the character's
+own LEFT, feet on Y=0, origin on the ground between the feet.  (Blender: (x, -z, y), the glTF
+exporter turns that back into game space.)
+
+RIG CONTRACT (rigid per-vertex limbs, the shader rotates each limb about the X axis through a pivot
+at height Y and depth Z=0):
+    COLOR_0.r = limb / 16      COLOR_0.g = zone / 16      COLOR_0.b = baked AO (1 = open)   a = 1
+    limbs: 0 torso/pelvis/neck/head  1 L upper arm  2 L forearm+hand  3 R upper arm  4 R forearm+hand
+           5 L thigh  6 L shin+foot  7 R thigh  8 R shin+foot
+    zones: 0 skin  1 jacket  2 trousers  3 near-black  4 short hair (+brows)  5 backpack  6 long hair
+           7 beanie  8 coffee cup (limb 4)  9 glasses  10 scarf  11 white (eye whites, soles, cup lid)
+    pivots: see SHOULDER_Y, ELBOW_Y, HIP_Y, KNEE_Y, ARM_X, LEG_X below.
+Every joint is a ball in a socket: both segments end in a spheroid of revolution about the pivot's
+X axis, so rotating the child never opens a gap.
+"""
+import json
+import math
+import os
+import struct
+import sys
+import time
+
+import numpy as np
+
+import bpy
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT_GLB = os.path.normpath(os.path.join(HERE, '..', 'assets', 'citizen.glb'))
+PI = math.pi
+TAU = 2 * math.pi
+RAD = PI / 180.0
+
+# =============================================================================
+# RIG / PROPORTION SHEET (game space, metres)
+# =============================================================================
+HEIGHT = 1.72
+SHOULDER_Y = 1.340          # upper-arm pivot height
+ELBOW_Y = 1.072             # forearm pivot height
+HIP_Y = 0.900               # thigh pivot height
+KNEE_Y = 0.490              # shin pivot height
+ARM_X = 0.178               # arm axis (vertical line x = +-ARM_X, z = 0)
+LEG_X = 0.079               # leg axis (vertical line x = +-LEG_X, z = 0)
+WRIST_Y = 0.832
+HEAD_C = np.array([0.0, 1.585, 0.010])      # ray centre of the head sculpt
+CHILD_CAP = 0.975           # the child's hidden joint cap is this much smaller than the parent's
+
+LIMB_NAMES = ['torso', 'L upper arm', 'L forearm', 'R upper arm', 'R forearm', 'L thigh', 'L shin', 'R thigh', 'R shin']
+ZONE_NAMES = ['skin', 'jacket', 'trousers', 'dark', 'hair', 'backpack', 'long hair', 'beanie', 'cup', 'glasses',
+              'scarf', 'white']
+KIT_ZONES = (5, 6, 7, 8, 9, 10)
+
+
+# =============================================================================
+# small numeric helpers
+# =============================================================================
+def unit(v):
+    v = np.asarray(v, float)
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+
+
+def smoothstep(a, b, x):
+    t = np.clip((np.asarray(x, float) - a) / (b - a), 0.0, 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def G(x, x0, s):
+    return np.exp(-((np.asarray(x, float) - x0) / s) ** 2)
+
+
+def wrap_pi(a):
+    return (np.asarray(a, float) + PI) % TAU - PI
+
+
+def pchip(xk, yk, x):
+    """Monotone cubic interpolation (Fritsch-Carlson), clamped outside the key range."""
+    xk = np.asarray(xk, float)
+    yk = np.asarray(yk, float)
+    x = np.clip(np.asarray(x, float), xk[0], xk[-1])
+    h = np.diff(xk)
+    d = np.diff(yk) / h
+    m = np.zeros_like(yk)
+    m[0], m[-1] = d[0], d[-1]
+    for k in range(1, len(xk) - 1):
+        if d[k - 1] * d[k] > 0:
+            w1 = 2 * h[k] + h[k - 1]
+            w2 = h[k] + 2 * h[k - 1]
+            m[k] = (w1 + w2) / (w1 / d[k - 1] + w2 / d[k])
+    i = np.clip(np.searchsorted(xk, x, side='right') - 1, 0, len(xk) - 2)
+    t = (x - xk[i]) / h[i]
+    t2, t3 = t * t, t * t * t
+    return ((2 * t3 - 3 * t2 + 1) * yk[i] + (t3 - 2 * t2 + t) * h[i] * m[i]
+            + (-2 * t3 + 3 * t2) * yk[i + 1] + (t3 - t2) * h[i] * m[i + 1])
+
+
+# ---- signed distance fields (p has shape (..., 3)) --------------------------
+def sd_sphere(p, c, r):
+    return np.linalg.norm(p - np.asarray(c, float), axis=-1) - r
+
+
+def sd_ellipsoid(p, c, r):
+    r = np.asarray(r, float)
+    q = (p - np.asarray(c, float)) / r
+    k0 = np.linalg.norm(q, axis=-1)
+    k1 = np.linalg.norm(q / r, axis=-1)
+    return k0 * (k0 - 1.0) / np.maximum(k1, 1e-9)
+
+
+def sd_capsule(p, a, b, ra, rb=None):
+    a = np.asarray(a, float)
+    b = np.asarray(b, float)
+    rb = ra if rb is None else rb
+    pa = p - a
+    ba = b - a
+    h = np.clip((pa @ ba) / (ba @ ba), 0.0, 1.0)
+    return np.linalg.norm(pa - ba * h[..., None], axis=-1) - (ra + (rb - ra) * h)
+
+
+def sd_rbox(p, c, half, r):
+    q = np.abs(p - np.asarray(c, float)) - (np.asarray(half, float) - r)
+    return np.linalg.norm(np.maximum(q, 0.0), axis=-1) + np.minimum(q.max(-1), 0.0) - r
+
+
+def smin(a, b, k):
+    h = np.clip(0.5 + 0.5 * (b - a) / k, 0.0, 1.0)
+    return b * (1 - h) + a * h - k * h * (1 - h)
+
+
+def smax(a, b, k):
+    return -smin(-a, -b, k)
+
+
+def cast(sdf, O, D, tmax, n=72, outward=True, iters=22):
+    """First surface crossing along O + t D, t in [0, tmax].
+    outward=True: O is inside, find the first exit.  outward=False: O is outside, find the first entry.
+    Returns (t, hit).  Rays without a crossing return tmax."""
+    O = np.asarray(O, float)
+    D = np.asarray(D, float)
+    shp = np.broadcast_shapes(O.shape, D.shape)[:-1]
+    O = np.broadcast_to(O, shp + (3,)).reshape(-1, 3)
+    D = np.broadcast_to(D, shp + (3,)).reshape(-1, 3)
+    tm = np.broadcast_to(np.asarray(tmax, float), shp).reshape(-1)
+    ts = np.linspace(0.0, 1.0, n)
+    P = O[:, None, :] + D[:, None, :] * (tm[:, None] * ts[None, :])[..., None]
+    ins = sdf(P) < 0
+    cross = (ins[:, :-1] & ~ins[:, 1:]) if outward else (~ins[:, :-1] & ins[:, 1:])
+    has = cross.any(1)
+    i = cross.argmax(1)
+    lo = ts[i] * tm
+    hi = ts[i + 1] * tm
+    for _ in range(iters):
+        mid = 0.5 * (lo + hi)
+        im = sdf(O + D * mid[:, None]) < 0
+        if outward:
+            lo = np.where(im, mid, lo)
+            hi = np.where(im, hi, mid)
+        else:
+            lo = np.where(im, lo, mid)
+            hi = np.where(im, mid, hi)
+    t = np.where(has, 0.5 * (lo + hi), tm)
+    return t.reshape(shp), has.reshape(shp)
+
+
+def sdf_normal(sdf, P, e=4e-4):
+    P = np.asarray(P, float)
+    g = np.stack([sdf(P + np.array(d) * e) - sdf(P - np.array(d) * e) for d in ((1, 0, 0), (0, 1, 0), (0, 0, 1))], -1)
+    return unit(g)
+
+
+# =============================================================================
+# mesh assembly
+# =============================================================================
+class SB:
+    """Shell builder: vertices + polygon faces (quads / triangles)."""
+
+    def __init__(self):
+        self.V = []
+        self.F = []
+        self.n = 0
+
+    def verts(self, P):
+        P = np.asarray(P, float).reshape(-1, 3)
+        idx = np.arange(self.n, self.n + len(P))
+        self.V.append(P)
+        self.n += len(P)
+        return idx
+
+    def quads(self, idx, wrap=True, wrap_rows=False):
+        nr, nc = idx.shape
+        for r in range(nr if wrap_rows else nr - 1):
+            r2 = (r + 1) % nr
+            for c in range(nc if wrap else nc - 1):
+                c2 = (c + 1) % nc
+                self.F.append((int(idx[r, c]), int(idx[r, c2]), int(idx[r2, c2]), int(idx[r2, c])))
+
+    def grid(self, R, wrap=True, wrap_rows=False):
+        R = np.asarray(R, float)
+        idx = self.verts(R).reshape(R.shape[0], R.shape[1])
+        self.quads(idx, wrap, wrap_rows)
+        return idx
+
+    def fan(self, ring, p, wrap=True):
+        c = int(self.verts([p])[0])
+        n = len(ring)
+        for k in range(n if wrap else n - 1):
+            self.F.append((c, int(ring[k]), int(ring[(k + 1) % n])))
+        return c
+
+    def strip(self, a, b):
+        for k in range(len(a) - 1):
+            self.F.append((int(a[k]), int(a[k + 1]), int(b[k + 1]), int(b[k])))
+
+    def out(self):
+        return np.concatenate(self.V), list(self.F)
+
+
+def tri_list(F):
+    T = []
+    for f in F:
+        for k in range(1, len(f) - 1):
+            T.append((f[0], f[k], f[k + 1]))
+    return np.array(T, dtype=np.int64).reshape(-1, 3)
+
+
+def clean(V, F):
+    """Drop degenerate faces and unused vertices."""
+    F2 = []
+    for f in F:
+        g = []
+        for i in f:
+            if i not in g:
+                g.append(i)
+        if len(g) < 3:
+            continue
+        P = V[list(g)]
+        if len(g) == 3:
+            if np.linalg.norm(np.cross(P[1] - P[0], P[2] - P[0])) < 1e-12:
+                continue
+        F2.append(tuple(g))
+    used = np.zeros(len(V), bool)
+    for f in F2:
+        used[list(f)] = True
+    remap = np.cumsum(used) - 1
+    return V[used], [tuple(int(remap[i]) for i in f) for f in F2]
+
+
+def orient(V, F, hint=None):
+    """Make every connected component face outward (signed volume about its centroid, or a hint direction)."""
+    parent = list(range(len(V)))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    for f in F:
+        r = find(f[0])
+        for i in f[1:]:
+            parent[find(i)] = r
+    comp = {}
+    for k, f in enumerate(F):
+        comp.setdefault(find(f[0]), []).append(k)
+    out = list(F)
+    for ks in comp.values():
+        T = tri_list([F[k] for k in ks])
+        P = V[T]
+        if hint is not None:
+            nsum = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]).sum(0)
+            flip = nsum @ np.asarray(hint, float) < 0
+        else:
+            c = V[np.unique(T)].mean(0)
+            Q = P - c
+            vol = np.einsum('ij,ij->i', Q[:, 0], np.cross(Q[:, 1], Q[:, 2])).sum()
+            flip = vol < 0
+        if flip:
+            for k in ks:
+                out[k] = tuple(reversed(F[k]))
+    return out
+
+
+def split_sharp(V, F, angle_deg):
+    """Duplicate vertices along edges whose dihedral angle exceeds angle_deg (hard edges)."""
+    if angle_deg is None or angle_deg >= 180:
+        return V, F
+    cosl = math.cos(angle_deg * RAD)
+    FN = []
+    for f in F:
+        P = V[list(f)]
+        n = np.zeros(3)
+        for k in range(len(f)):
+            n += np.cross(P[k], P[(k + 1) % len(f)])
+        FN.append(n / max(np.linalg.norm(n), 1e-20))
+    edge = {}
+    for fi, f in enumerate(F):
+        for k in range(len(f)):
+            a, b = f[k], f[(k + 1) % len(f)]
+            edge.setdefault((min(a, b), max(a, b)), []).append(fi)
+    # union-find over face corners around each vertex
+    corner = {}
+    cid = 0
+    for fi, f in enumerate(F):
+        for i in f:
+            corner[(fi, i)] = cid
+            cid += 1
+    parent = list(range(cid))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    for (a, b), fs in edge.items():
+        if len(fs) == 2 and FN[fs[0]] @ FN[fs[1]] >= cosl:
+            for v in (a, b):
+                parent[find(corner[(fs[0], v)])] = find(corner[(fs[1], v)])
+    newV = []
+    remap = {}
+    F2 = []
+    for fi, f in enumerate(F):
+        g = []
+        for i in f:
+            key = (i, find(corner[(fi, i)]))
+            if key not in remap:
+                remap[key] = len(newV)
+                newV.append(V[i])
+            g.append(remap[key])
+        F2.append(tuple(g))
+    return np.array(newV), F2
+
+
+PARTS = []
+
+
+def vertex_normals(V, F):
+    """Angle-weighted smooth vertex normals."""
+    N = np.zeros_like(V)
+    for f in F:
+        P = V[list(f)]
+        k = len(f)
+        n = np.zeros(3)
+        for j in range(k):
+            n += np.cross(P[j], P[(j + 1) % k])
+        ln = np.linalg.norm(n)
+        if ln < 1e-20:
+            continue
+        n /= ln
+        for j in range(k):
+            a = P[j - 1] - P[j]
+            b = P[(j + 1) % k] - P[j]
+            la, lb = np.linalg.norm(a), np.linalg.norm(b)
+            if la < 1e-12 or lb < 1e-12:
+                continue
+            N[f[j]] += n * math.acos(max(-1.0, min(1.0, float(a @ b) / (la * lb))))
+    return unit(N)
+
+
+def add(name, V, F, limb, zone, sharp=None, hint=None, nfix=None, mirror=False):
+    V = np.asarray(V, float)
+    V, F = clean(V, F)
+    F = orient(V, F, hint)
+    V, F = split_sharp(V, F, sharp)
+    N = vertex_normals(V, F)
+    if nfix is not None:
+        nfix(V, N)
+    if mirror:
+        V = V * np.array([-1.0, 1.0, 1.0])
+        N = N * np.array([-1.0, 1.0, 1.0])
+        F = [tuple(reversed(f)) for f in F]
+    PARTS.append(dict(name=name, V=V, F=F, N=N, limb=limb, zone=zone))
+
+
+def joint_nfix(cx, py, rx, R):
+    """Vertices on a joint ring get the purely radial normal of the limb tube, so parent and child shade as one."""
+    def f(V, N):
+        m = np.abs(V[:, 1] - py) < 1e-7
+        if m.any():
+            N[m] = unit(np.stack([(V[m, 0] - cx) / rx ** 2, np.zeros(int(m.sum())), V[m, 2] / R ** 2], -1))
+    return f
+
+
+def mirrored(V, F):
+    V = np.asarray(V, float) * np.array([-1.0, 1.0, 1.0])
+    return V, [tuple(reversed(f)) for f in F]
+
+
+def tube(P, r, sides=6, closed=False, up=(0, 0, 1), section=None, phase=0.0):
+    """Sweep a section along the polyline P (parallel-transport frame).  r: scalar or per-point radius.
+    section: optional (k, 2) offsets (normal, binormal) scaled by r."""
+    P = np.asarray(P, float)
+    m = len(P)
+    if closed:
+        T = unit(np.roll(P, -1, 0) - np.roll(P, 1, 0))
+    else:
+        T = np.empty_like(P)
+        T[1:-1] = P[2:] - P[:-2]
+        T[0] = P[1] - P[0]
+        T[-1] = P[-1] - P[-2]
+        T = unit(T)
+    N = np.empty_like(P)
+    n0 = np.asarray(up, float)
+    n0 = n0 - T[0] * (n0 @ T[0])
+    if np.linalg.norm(n0) < 1e-6:
+        n0 = np.cross(T[0], (1.0, 0.0, 0.0))
+    N[0] = unit(n0)
+    for i in range(1, m):
+        n = N[i - 1] - T[i] * (N[i - 1] @ T[i])
+        N[i] = unit(n)
+    B = np.cross(T, N)
+    if closed:
+        # distribute the holonomy twist
+        n_end = N[-1] - T[0] * (N[-1] @ T[0])
+        n_end = unit(n_end)
+        ang = math.atan2(float(np.cross(n_end, N[0]) @ T[0]), float(n_end @ N[0]))
+        for i in range(m):
+            a = ang * i / m
+            N[i], B[i] = N[i] * math.cos(a) + B[i] * math.sin(a), B[i] * math.cos(a) - N[i] * math.sin(a)
+    if section is None:
+        a = phase + TAU * np.arange(sides) / sides
+        section = np.stack([np.cos(a), np.sin(a)], -1)
+    section = np.asarray(section, float)
+    rr = np.broadcast_to(np.asarray(r, float), (m,))
+    R = (P[:, None, :] + N[:, None, :] * (section[None, :, 0] * rr[:, None])[..., None]
+         + B[:, None, :] * (section[None, :, 1] * rr[:, None])[..., None])
+    sb = SB()
+    idx = sb.grid(R, wrap=True, wrap_rows=closed)
+    if not closed:
+        sb.fan(idx[0], P[0] - T[0] * rr[0] * 0.3)
+        sb.fan(idx[-1], P[-1] + T[-1] * rr[-1] * 0.3)
+    return sb.out()
+
+
+def strip(P, N, half_w, top, bury=0.003, round_top=False, side=None):
+    """A raised band that lies on a surface: P (m,3) points on the surface, N (m,3) surface normals.
+    half_w / top may be per-point arrays.  The band is a closed tube whose underside is buried."""
+    P = np.asarray(P, float)
+    N = unit(N)
+    m = len(P)
+    T = np.empty_like(P)
+    T[1:-1] = P[2:] - P[:-2]
+    T[0] = P[1] - P[0]
+    T[-1] = P[-1] - P[-2]
+    T = unit(T)
+    S = unit(np.cross(N, T)) if side is None else unit(side)
+    w = np.broadcast_to(np.asarray(half_w, float), (m,))[:, None]
+    t = np.broadcast_to(np.asarray(top, float), (m,))[:, None]
+    rows = [P - S * w - N * bury, P - S * w + N * t * (0.55 if round_top else 1.0)]
+    if round_top:
+        rows.append(P - S * w * 0.5 + N * t * 0.92)
+        rows.append(P + N * t)
+        rows.append(P + S * w * 0.5 + N * t * 0.92)
+    rows += [P + S * w + N * t * (0.55 if round_top else 1.0), P + S * w - N * bury]
+    R = np.stack(rows, 1)                                   # (m, k, 3)
+    sb = SB()
+    idx = sb.grid(R, wrap=True)
+    sb.fan(idx[0], R[0].mean(0) - T[0] * float(w[0, 0]) * 0.4)
+    sb.fan(idx[-1], R[-1].mean(0) + T[-1] * float(w[-1, 0]) * 0.4)
+    return sb.out()
+
+
+# =============================================================================
+# TORSO (jacket) and PELVIS (trousers): superellipse ring stacks
+# =============================================================================
+#                 y      a      bf     bb     n     cz
+TORSO_KEYS = np.array([
+    [0.875, 0.1560, 0.1120, 0.1170, 2.30, 0.000],
+    [0.903, 0.1560, 0.1120, 0.1170, 2.30, 0.000],
+    [0.910, 0.1535, 0.1095, 0.1145, 2.30, 0.000],
+    [0.938, 0.1640, 0.1195, 0.1230, 2.30, 0.000],
+    [0.980, 0.1610, 0.1165, 0.1185, 2.30, 0.000],
+    [1.030, 0.1515, 0.1100, 0.1100, 2.30, 0.000],
+    [1.080, 0.1465, 0.1060, 0.1040, 2.30, 0.000],
+    [1.130, 0.1475, 0.1080, 0.1030, 2.30, 0.000],
+    [1.180, 0.1505, 0.1115, 0.1045, 2.30, 0.000],
+    [1.230, 0.1550, 0.1150, 0.1070, 2.30, 0.000],
+    [1.270, 0.1595, 0.1160, 0.1095, 2.30, 0.000],
+    [1.305, 0.1670, 0.1130, 0.1105, 2.30, 0.000],
+    [1.340, 0.1780, 0.1055, 0.1085, 2.28, 0.000],
+    [1.362, 0.1840, 0.0960, 0.1035, 2.24, -0.001],
+    [1.378, 0.1830, 0.0875, 0.0980, 2.20, -0.002],
+    [1.389, 0.1740, 0.0800, 0.0925, 2.15, -0.003],
+    [1.398, 0.1500, 0.0730, 0.0865, 2.10, -0.004],
+    [1.407, 0.1220, 0.0670, 0.0805, 2.05, -0.005],
+    [1.415, 0.0990, 0.0620, 0.0760, 2.00, -0.006],
+    [1.422, 0.0830, 0.0585, 0.0730, 2.00, -0.006],
+    [1.426, 0.0740, 0.0570, 0.0720, 2.00, -0.006]])
+TORSO_ROWS = [0.875, 0.903, 0.910, 0.938, 0.966, 0.992, 1.016, 1.040, 1.064, 1.092, 1.135, 1.185, 1.235, 1.275,
+              1.310, 1.340, 1.362, 1.378, 1.389, 1.398, 1.410, 1.426]
+TORSO_N = 32
+TORSO_Y0, TORSO_Y1 = 0.875, 1.426
+
+PELVIS_KEYS = np.array([
+    [0.790, 0.0100, 0.0100, 0.0100, 2.00, 0.000],
+    [0.800, 0.0400, 0.0390, 0.0430, 2.00, 0.000],
+    [0.818, 0.0780, 0.0600, 0.0640, 2.20, 0.000],
+    [0.842, 0.1170, 0.0745, 0.0780, 2.40, 0.000],
+    [0.868, 0.1450, 0.0845, 0.0900, 2.60, 0.000],
+    [0.893, 0.1495, 0.0945, 0.1040, 2.60, 0.000],
+    [0.920, 0.1465, 0.0960, 0.1070, 2.40, 0.000],
+    [0.955, 0.1440, 0.0960, 0.1050, 2.35, 0.000],
+    [0.986, 0.1445, 0.0980, 0.1030, 2.30, 0.000],
+    [1.015, 0.1410, 0.0970, 0.1000, 2.30, 0.000]])
+PELVIS_ROWS = [0.800, 0.818, 0.842, 0.868, 0.893, 0.920, 0.955, 0.986, 1.015]
+PELVIS_N = 28
+
+
+def _ring_pt(keys, theta, y):
+    theta, y = np.broadcast_arrays(np.asarray(theta, float), np.asarray(y, float))
+    a, bf, bb, n, cz = [pchip(keys[:, 0], keys[:, i], y) for i in range(1, 6)]
+    c, s = np.cos(theta), np.sin(theta)
+    e = 2.0 / n
+    x = a * np.sign(c) * np.abs(c) ** e
+    z = np.where(s >= 0, bf, bb) * np.sign(s) * np.abs(s) ** e
+    return x, z, cz
+
+
+def torso_fold(theta, y):
+    """Soft cloth folds of the jacket as a radial scale (theta: 0 = +X (left side), pi/2 = front)."""
+    def aw(t0, w):
+        return np.exp(-(wrap_pi(theta - t0) / w) ** 2)
+    s = np.sin(theta)
+    f = 0.046 * G(y, 1.000 + 0.014 * s, 0.017) * aw(0.05, 0.80)                    # left waist rolls
+    f = f - 0.030 * G(y, 1.030 + 0.010 * s, 0.012) * aw(0.10, 0.70)
+    f = f + 0.036 * G(y, 1.058 + 0.006 * s, 0.015) * aw(-0.10, 0.60)
+    f = f - 0.018 * G(y, 1.086, 0.012) * aw(0.0, 0.55)
+    f = f + 0.042 * G(y, 1.012 - 0.012 * s, 0.017) * aw(PI - 0.05, 0.80)            # right waist rolls
+    f = f - 0.030 * G(y, 0.984 - 0.008 * s, 0.012) * aw(PI, 0.70)
+    f = f + 0.034 * G(y, 1.066, 0.015) * aw(PI + 0.15, 0.60)
+    f = f - 0.018 * G(y, 1.040, 0.011) * aw(PI, 0.60)
+    f = f + 0.030 * G(y, 0.992, 0.016) * aw(1.5 * PI, 0.95)                         # lower back
+    f = f - 0.020 * G(y, 1.022, 0.012) * aw(1.5 * PI, 0.85)
+    f = f + 0.018 * G(y, 1.052, 0.016) * aw(1.5 * PI + 0.2, 0.70)
+    drag = G(y, 1.235 - 0.10 * np.abs(np.cos(theta)) ** 1.5, 0.020)                  # armpit drag folds
+    f = f + 0.022 * drag * (aw(0.80, 0.34) + aw(PI - 0.80, 0.34)) - 0.012 * G(y, 1.20, 0.02) * (aw(1.0, 0.25) + aw(PI - 1.0, 0.25))
+    f = f + 0.014 * G(y, 1.225, 0.022) * (aw(-0.85, 0.36) + aw(PI + 0.85, 0.36))
+    return 1.45 * f
+
+
+def torso_pt(theta, y, fold=True):
+    theta, y = np.broadcast_arrays(np.asarray(theta, float), np.asarray(y, float))
+    yc = np.clip(y, TORSO_Y0, TORSO_Y1)
+    x, z, cz = _ring_pt(TORSO_KEYS, theta, yc)
+    if fold:
+        k = 1.0 + torso_fold(theta, yc)
+        x, z = x * k, z * k
+    s = np.sin(theta)
+    yy = y - 0.016 * (0.5 - 0.5 * s) ** 2 * (1.0 - smoothstep(TORSO_Y0, TORSO_Y0 + 0.075, yc))   # hem longer at the back
+    return np.stack([x, yy, z + cz], -1)
+
+
+def pelvis_pt(theta, y):
+    theta, y = np.broadcast_arrays(np.asarray(theta, float), np.asarray(y, float))
+    x, z, cz = _ring_pt(PELVIS_KEYS, theta, y)
+    return np.stack([x, y, z + cz], -1)
+
+
+def param_normal(fn, theta, y, e=1e-3):
+    """Outward normal of a (theta, y) ring-stack surface."""
+    dt = fn(theta + e, y) - fn(theta - e, y)
+    dy = fn(theta, y + e) - fn(theta, y - e)
+    return unit(np.cross(dt, dy))
+
+
+def front_surface(fn, ymin, ymax):
+    """(x, y) -> point and normal on the FRONT of a ring-stack surface (theta in (0, pi))."""
+    def f(x, y):
+        x = np.atleast_1d(np.asarray(x, float))
+        y = np.atleast_1d(np.asarray(y, float))
+        th = np.linspace(0.02, PI - 0.02, 400)
+        P = np.empty((len(x), 3))
+        TH = np.empty(len(x))
+        for i in range(len(x)):
+            R = fn(th, np.full_like(th, np.clip(y[i], ymin, ymax)))
+            TH[i] = np.interp(x[i], R[::-1, 0], th[::-1])
+        P = fn(TH, np.clip(y, ymin, ymax))
+        return P, param_normal(fn, TH, np.clip(y, ymin, ymax)), TH
+    return f
+
+
+def build_torso():
+    th = TAU * np.arange(TORSO_N) / TORSO_N
+    rows = [torso_pt(th, np.full_like(th, y)) for y in TORSO_ROWS]
+    R = np.stack(rows)
+    sb = SB()
+    # hem: outer bottom -> lip -> recess (so nobody sees into the jacket)
+    lip = R[0].copy()
+    lip[:, [0, 2]] *= 0.945
+    lip[:, 1] -= 0.0015
+    rec = R[0].copy()
+    rec[:, [0, 2]] *= 0.90
+    rec[:, 1] += 0.022
+    top = R[-1].copy()
+    cz = TORSO_KEYS[-1, 5]
+    top[:, 0] *= 0.70
+    top[:, 2] = cz + (top[:, 2] - cz) * 0.70
+    top[:, 1] += 0.004
+    allr = np.concatenate([rec[None], lip[None], R, top[None]])
+    idx = sb.grid(allr)
+    sb.fan(idx[0], [0, rec[:, 1].mean(), 0])
+    sb.fan(idx[-1], [0, top[:, 1].mean() + 0.001, cz])
+    V, F = sb.out()
+    add('torso', V, F, 0, 1, sharp=62)
+
+    # collar: a stand-up band, taller at the back, notched where the zip ends
+    crx, czf, czb, ccz = 0.0690, 0.0550, 0.0705, -0.006
+    s = np.sin(th)
+    c = np.cos(th)
+    ytop = 1.4500 - 0.0125 * s - 0.022 * np.exp(-(wrap_pi(th - PI / 2) / 0.24) ** 2)
+
+    def cring(scale, y):
+        return np.stack([crx * scale * c, np.broadcast_to(y, th.shape), ccz + np.where(s >= 0, czf, czb) * scale * s], -1)
+    Cc = np.stack([cring(1.00, 1.408), cring(1.085, ytop - 0.003), cring(1.045, ytop), cring(0.955, 1.420)])
+    sb = SB()
+    sb.grid(Cc)
+    V, F = sb.out()
+    add('collar', V, F, 0, 1)
+
+    # hood, worn down: a soft crescent that hangs behind the neck and thins out toward the collar bones
+    az = np.array([40, 58, 78, 100, 124, 150, 180, 210, 236, 260, 282, 302, 320], float) * RAD
+    a = np.abs(wrap_pi(az)) / RAD
+    u = (a - 40.0) / 140.0
+    rho = pchip([0, 0.3, 0.6, 1.0], [0.0700, 0.0830, 0.0960, 0.1080], u)
+    ych = pchip([0, 0.3, 0.6, 0.85, 1.0], [1.4200, 1.4290, 1.4200, 1.3950, 1.3860], u)
+    hb = pchip([0, 0.3, 0.6, 0.85, 1.0], [0.0070, 0.0170, 0.0310, 0.0520, 0.0580], u)
+    ta = pchip([0, 0.3, 0.6, 1.0], [0.0060, 0.0140, 0.0250, 0.0340], u)
+    rs = np.random.RandomState(3)
+    ta = ta * (1.0 + 0.10 * (rs.rand(len(az)) - 0.5))
+    Ch = np.stack([rho * np.sin(az), ych, ccz + rho * np.cos(az)], -1)
+    rad = np.stack([np.sin(az), np.zeros_like(az), np.cos(az)], -1)
+    tsec = TAU * np.arange(8) / 8
+    rows = []
+    for i in range(len(az)):
+        ct, st = np.cos(tsec), np.sin(tsec)
+        # fuller toward the bottom / outside, with a soft crease where the hood's opening folds over
+        rr = ta[i] * ct * (1.0 + 0.25 * np.clip(-st, 0, 1)) - ta[i] * 0.35 * G(tsec, PI / 2 * 0.55, 0.45) * (u[i] > 0.4)
+        hh = hb[i] * st
+        rows.append(Ch[i] + rad[i] * rr[:, None] + np.array([0, 1.0, 0]) * hh[:, None])
+    Rh = np.stack(rows)
+    sb = SB()
+    idx = sb.grid(Rh)
+    sb.fan(idx[0], Rh[0].mean(0) + np.array([0.0, -0.002, 0.008]))
+    sb.fan(idx[-1], Rh[-1].mean(0) + np.array([0.0, -0.002, 0.008]))
+    V, F = sb.out()
+    add('hood', V, F, 0, 1)
+
+    # zip (near-black) from hem to collar notch, with a pull tab
+    tf = front_surface(torso_pt, TORSO_Y0, TORSO_Y1)
+    ys = np.array([0.878, 0.912, 0.940, 0.990, 1.060, 1.140, 1.230, 1.300, 1.350, 1.385, 1.410, 1.424])
+    P, N, _ = tf(np.zeros_like(ys), ys)
+    P[:, 0] = 0.0
+    N[:, 0] = 0.0
+    N = unit(N)
+    P[-1] = [0.0, 1.427, ccz + czf * 1.075]
+    N[-1] = unit([0.0, 0.25, 1.0])
+    V, F = strip(P, N, 0.0036, 0.0022, bury=0.004, side=np.tile([1.0, 0, 0], (len(P), 1)))
+    add('zip', V, F, 0, 3, sharp=50)
+    Pp, Np, _ = tf(np.zeros(2), np.array([1.408, 1.386]))
+    Pp[:, 0] = 0.0
+    Pp = Pp + np.array([0, 0, 0.0035])
+    V, F = strip(Pp, np.tile([0.0, 0.12, 1.0], (2, 1)), 0.0052, 0.0030, bury=0.002, side=np.tile([1.0, 0, 0], (2, 1)))
+    add('zip_pull', V, F, 0, 3, sharp=50)
+
+    # slanted zipped hand pockets (near-black)
+    for sgn in (1, -1):
+        t = np.linspace(0, 1, 4)
+        xs = sgn * (0.060 + 0.050 * t)
+        ys = 1.058 - 0.090 * t
+        P, N, _ = tf(xs, ys)
+        V, F = strip(P, N, 0.0034, 0.0022, bury=0.005)
+        add('pocket_zip', V, F, 0, 3, sharp=50)
+
+
+def build_pelvis():
+    th = TAU * np.arange(PELVIS_N) / PELVIS_N
+    R = np.stack([pelvis_pt(th, np.full_like(th, y)) for y in PELVIS_ROWS])
+    sb = SB()
+    idx = sb.grid(R)
+    sb.fan(idx[0], [0, 0.789, 0.0])
+    sb.fan(idx[-1], [0, 1.017, 0.0])
+    V, F = sb.out()
+    add('pelvis', V, F, 0, 2)
+    # fly: a raised J-stitched placket on the wearer's left of the centre seam
+    pf = front_surface(pelvis_pt, 0.800, 1.015)
+    ys = np.array([0.980, 0.940, 0.900, 0.872, 0.856, 0.848])
+    xs = np.array([0.010, 0.010, 0.010, 0.009, 0.006, 0.002])
+    P, N, _ = pf(xs, ys)
+    w = np.array([0.010, 0.010, 0.010, 0.009, 0.006, 0.003])
+    V, F = strip(P, N, w, 0.0016, bury=0.004)
+    add('fly', V, F, 0, 2, sharp=55)
+    # waistband button (under the jacket hem, there for completeness)
+    Pb, Nb, _ = pf(np.array([0.0]), np.array([1.000]))
+    V, F = tube(np.stack([Pb[0] - Nb[0] * 0.003, Pb[0] + Nb[0] * 0.0035]), 0.007, sides=6)
+    add('button', V, F, 0, 3, sharp=50)
+
+
+# =============================================================================
+# LIMBS: tubes with spheroid joint caps
+# =============================================================================
+def cap_rings(cx, py, rx, R, n, sign, psis, phase=0.0, scale=1.0):
+    """Rings of the spheroid of revolution about the X axis through (y=py, z=0); psi in degrees from the equator."""
+    th = phase + TAU * np.arange(n) / n
+    out = []
+    for psi in psis:
+        cp, sp = math.cos(psi * RAD), math.sin(psi * RAD)
+        out.append(np.stack([cx + rx * scale * np.cos(th) * cp, np.full(n, py + sign * R * scale * sp),
+                             R * scale * np.sin(th) * cp], -1))
+    return np.stack(out), np.array([cx, py + sign * R * scale, 0.0])
+
+
+def tube_rows(cx, rows, n, fold=None, phase=0.0):
+    th = phase + TAU * np.arange(n) / n
+    out = []
+    for row in rows:
+        y, rx, rz = row[:3]
+        dz = row[3] if len(row) > 3 else 0.0
+        dy = row[4] if len(row) > 4 else 0.0
+        k = 1.0 + (fold(th, y) if fold is not None else 0.0)
+        out.append(np.stack([cx + rx * k * np.cos(th), y + dy * np.sin(th) + 0 * th, dz + rz * k * np.sin(th)], -1))
+    return np.stack(out)
+
+
+def limb_shell(cx, rows, n, top=None, bottom=None, fold=None, end_rows=None, end_fan=None):
+    """top / bottom: (py, rx, R, psis, scale) spheroid caps.  end_rows: extra raw rings after the tube
+    (cuff lips) closed with a fan at end_fan."""
+    sb = SB()
+    stack = []
+    pole_top = pole_bot = None
+    if top is not None:
+        py, rx, R, psis, sc = top
+        Rr, pole_top = cap_rings(cx, py, rx, R, n, +1, sorted(psis, reverse=True), scale=sc)
+        stack.append(Rr)
+    stack.append(tube_rows(cx, rows, n, fold))
+    if bottom is not None:
+        py, rx, R, psis, sc = bottom
+        Rr, pole_bot = cap_rings(cx, py, rx, R, n, -1, sorted(psis), scale=sc)
+        stack.append(Rr)
+    if end_rows is not None:
+        stack.append(tube_rows(cx, end_rows, n))
+    idx = sb.grid(np.concatenate(stack))
+    if pole_top is not None:
+        sb.fan(idx[0], pole_top)
+    if pole_bot is not None:
+        sb.fan(idx[-1], pole_bot)
+    if end_fan is not None:
+        sb.fan(idx[-1], end_fan)
+    return sb.out()
+
+
+ARM_N = 12
+LEG_N = 16
+SH_RX, SH_R = 0.0450, 0.0490        # shoulder spheroid (x radius, y/z radius)
+EL_RX, EL_R = 0.0390, 0.0410        # elbow
+HP_RX, HP_R = 0.0710, 0.0850        # hip
+KN_RX, KN_R = 0.0580, 0.0620        # knee
+
+
+def arm_fold_upper(th, y):
+    wf = (0.5 + 0.5 * np.sin(th)) ** 2
+    win = 1.0 - np.exp(-((y - ELBOW_Y) / 0.012) ** 2)
+    return win * (0.075 * G(y, 1.110, 0.011) * wf - 0.035 * G(y, 1.092, 0.007) * wf
+                  + 0.040 * G(y, 1.150, 0.016) * (0.5 + 0.5 * np.sin(th - 0.9)) ** 2)
+
+
+def arm_fold_fore(th, y):
+    wf = (0.5 + 0.5 * np.sin(th)) ** 2
+    win = 1.0 - np.exp(-((y - ELBOW_Y) / 0.012) ** 2)
+    gather = 0.050 * G(y, 0.884, 0.012) * (0.6 + 0.4 * np.sin(3 * th + 1.0))
+    return win * (0.075 * G(y, 1.036, 0.011) * wf - 0.035 * G(y, 1.054, 0.007) * wf
+                  + 0.035 * G(y, 1.000, 0.015) * (0.5 + 0.5 * np.sin(th + 0.9)) ** 2) + gather
+
+
+def leg_fold_thigh(th, y):
+    wb = (0.5 - 0.5 * np.sin(th)) ** 2
+    wf = (0.5 + 0.5 * np.sin(th)) ** 2
+    win = 1.0 - np.exp(-((y - KNEE_Y) / 0.014) ** 2)
+    winh = 1.0 - np.exp(-((y - HIP_Y) / 0.03) ** 2)
+    return win * winh * (0.075 * G(y, 0.536, 0.013) * wb - 0.040 * G(y, 0.513, 0.008) * wb
+                         + 0.040 * G(y, 0.556, 0.026) * wf
+                         + 0.030 * G(y, 0.800 + 0.03 * np.cos(th), 0.016) * wf
+                         - 0.020 * G(y, 0.770 + 0.03 * np.cos(th), 0.012) * wf)
+
+
+def leg_fold_shin(th, y):
+    wb = (0.5 - 0.5 * np.sin(th)) ** 2
+    wf = (0.5 + 0.5 * np.sin(th)) ** 2
+    win = 1.0 - np.exp(-((y - KNEE_Y) / 0.014) ** 2)
+    stack = (0.085 * G(y, 0.152 + 0.006 * np.sin(th + 0.4), 0.011) * (0.70 + 0.30 * np.sin(th + 0.3))
+             - 0.040 * G(y, 0.131, 0.007)
+             + 0.095 * G(y, 0.110 + 0.005 * np.sin(th - 0.8), 0.010) * (0.70 + 0.30 * np.sin(th - 0.9))
+             - 0.035 * G(y, 0.091, 0.006))
+    return win * (0.075 * G(y, 0.448, 0.012) * wb - 0.040 * G(y, 0.468, 0.007) * wb
+                  + 0.030 * G(y, 0.385, 0.05) * wb + 0.020 * G(y, 0.300, 0.04) * wf) + stack
+
+
+def build_arms():
+    # upper arm: shoulder dome .. elbow cap
+    rows = [(SHOULDER_Y, SH_RX, SH_R), (1.270, 0.0442, 0.0478), (1.195, 0.0420, 0.0449),
+            (1.135, 0.0403, 0.0427), (1.110, 0.0397, 0.0419), (1.092, 0.0393, 0.0414), (ELBOW_Y, EL_RX, EL_R)]
+    Vu, Fu = limb_shell(ARM_X, rows, ARM_N, top=(SHOULDER_Y, SH_RX, SH_R, (20, 40, 60, 78), 1.0),
+                        bottom=(ELBOW_Y, EL_RX, EL_R, (30, 60), 1.0), fold=arm_fold_upper)
+    # forearm: elbow cap .. cuff with a recessed opening
+    rows = [(ELBOW_Y, EL_RX, EL_R), (1.054, 0.0388, 0.0408), (1.036, 0.0386, 0.0406), (1.000, 0.0380, 0.0399),
+            (0.930, 0.0368, 0.0384), (0.884, 0.0362, 0.0376), (0.870, 0.0350, 0.0364),
+            (0.8615, 0.0330, 0.0344), (0.8585, 0.0325, 0.0340), (0.8340, 0.0325, 0.0340)]
+    lips = [(0.8330, 0.0282, 0.0296), (0.8470, 0.0266, 0.0282)]
+    Vf, Ff = limb_shell(ARM_X, rows, ARM_N, top=(ELBOW_Y, EL_RX, EL_R, (30, 60), CHILD_CAP), fold=arm_fold_fore,
+                        end_rows=lips, end_fan=[ARM_X, 0.847, 0.0])
+    # a small cuff tab (adjuster) on the outside of the wrist
+    th = np.array([-0.55, -0.15, 0.25])
+    Pt = np.stack([ARM_X + 0.0325 * np.cos(th), np.full(3, 0.8465), 0.0340 * np.sin(th)], -1)
+    Nt = np.stack([np.cos(th), np.zeros(3), np.sin(th)], -1)
+    Vt, Ft = strip(Pt, Nt, 0.0085, 0.0022, bury=0.002)
+    nf = joint_nfix(ARM_X, ELBOW_Y, EL_RX, EL_R)
+    for sgn, lu, lf in ((1, 1, 2), (-1, 3, 4)):
+        sfx = '_L' if sgn > 0 else '_R'
+        add('upper_arm' + sfx, Vu, Fu, lu, 1, nfix=nf, mirror=sgn < 0)
+        add('forearm' + sfx, Vf, Ff, lf, 1, sharp=58, nfix=nf, mirror=sgn < 0)
+        add('cuff_tab' + sfx, Vt, Ft, lf, 1, sharp=50, mirror=sgn < 0)
+
+
+def build_legs():
+    rows = [(HIP_Y, HP_RX, HP_R), (0.800, 0.0700, 0.0822), (0.730, 0.0678, 0.0778),
+            (0.660, 0.0650, 0.0732), (0.595, 0.0620, 0.0690), (0.556, 0.0603, 0.0662), (0.535, 0.0594, 0.0646),
+            (0.513, 0.0586, 0.0632), (KNEE_Y, KN_RX, KN_R)]
+    Vt, Ft = limb_shell(LEG_X, rows, LEG_N, top=(HIP_Y, HP_RX, HP_R, (22.5, 45, 67.5), 1.0),
+                        bottom=(KNEE_Y, KN_RX, KN_R, (30, 60), 1.0), fold=leg_fold_thigh)
+    rows = [(KNEE_Y, KN_RX, KN_R), (0.468, 0.0577, 0.0619, -0.001), (0.448, 0.0573, 0.0619, -0.002),
+            (0.385, 0.0562, 0.0612, -0.005), (0.270, 0.0545, 0.0589, -0.003),
+            (0.152, 0.0534, 0.0584, 0.001), (0.131, 0.0532, 0.0586, 0.002), (0.110, 0.0534, 0.0592, 0.003),
+            (0.091, 0.0536, 0.0598, 0.004), (0.070, 0.0542, 0.0610, 0.004, 0.008)]
+    lips = [(0.0695, 0.0482, 0.0550, 0.004, 0.008), (0.088, 0.0452, 0.0520, 0.004, 0.006)]
+    Vs, Fs = limb_shell(LEG_X, rows, LEG_N, top=(KNEE_Y, KN_RX, KN_R, (30, 60), CHILD_CAP), fold=leg_fold_shin,
+                        end_rows=lips, end_fan=[LEG_X, 0.090, 0.004])
+    nf = joint_nfix(LEG_X, KNEE_Y, KN_RX, KN_R)
+    for sgn, lt, ls in ((1, 5, 6), (-1, 7, 8)):
+        sfx = '_L' if sgn > 0 else '_R'
+        add('thigh' + sfx, Vt, Ft, lt, 2, nfix=nf, mirror=sgn < 0)
+        add('shin' + sfx, Vs, Fs, ls, 2, sharp=58, nfix=nf, mirror=sgn < 0)
+
+
+# =============================================================================
+# SHOES
+# =============================================================================
+SHOE_Z0, SHOE_LEN = -0.088, 0.290
+SHOE_S = [0.006, 0.030, 0.075, 0.140, 0.200, 0.212, 0.320, 0.340, 0.460, 0.560, 0.660, 0.748, 0.760, 0.830, 0.890,
+          0.940, 0.975, 0.994]
+TOE_OUT = 6.0 * RAD
+
+
+def build_shoes():
+    s = np.array(SHOE_S)
+    z = SHOE_Z0 + SHOE_LEN * s
+    w = pchip([0, 0.12, 0.30, 0.45, 0.68, 0.85, 1.0], [0.0320, 0.0365, 0.0360, 0.0400, 0.0510, 0.0485, 0.0410], s)
+    w = w * np.where(s < 0.14, np.sqrt(np.clip(1 - (1 - s / 0.14) ** 2, 0, 1)), 1.0)
+    w = w * np.where(s > 0.80, np.sqrt(np.clip(1 - ((s - 0.80) / 0.20) ** 2, 0, 1)), 1.0)
+    cx = -0.006 * smoothstep(0.50, 1.0, s)                    # the toe swings toward the big-toe side
+    spring = 0.011 * np.clip((s - 0.72) / 0.28, 0, 1) ** 2
+    y_s = pchip([0, 0.30, 0.60, 1.0], [0.027, 0.026, 0.019, 0.019], s) + spring
+    y_b = pchip([0, 0.32, 0.34, 0.46, 0.56, 0.72, 1.0], [0, 0, 0.007, 0.007, 0, 0, 0], s) + spring
+    y_w = y_s + 0.003 + 0.009 * smoothstep(0.80, 0.94, s)     # foxing + toe bumper
+    h = pchip([0, 0.05, 0.20, 0.34, 0.50, 0.66, 0.80, 0.92, 1.0],
+              [0.058, 0.070, 0.080, 0.078, 0.060, 0.046, 0.040, 0.033, 0.014], s)
+    extra = np.where(s >= 0.755, 0.0026, 0.0) + np.where(s <= 0.205, 0.0022, 0.0)   # toe cap / heel counter overlays
+    na = 2.6 - 0.4 * smoothstep(0.55, 0.95, s)
+    NA = 8
+    t = PI * np.arange(NA) / (NA - 1)
+    ct, st = np.cos(t), np.sin(t)
+    sb = SB()
+    rows = []
+    for i in range(len(s)):
+        e = 2.0 / na[i]
+        wu = max(w[i] - 0.0032, 0.003) + extra[i]
+        hh = h[i] + extra[i]
+        x = cx[i] + wu * np.sign(ct) * np.abs(ct) ** e
+        y = y_s[i] + hh * np.abs(st) ** e
+        y[0] = y[-1] = y_s[i] - 0.004
+        rows.append(np.stack([x, y, np.full(NA, z[i])], -1))
+    R = np.stack(rows)
+    idx = sb.grid(R, wrap=False)
+    sb.fan(idx[0], [cx[0], y_s[0] + 0.5 * h[0], SHOE_Z0 - 0.001], wrap=False)
+    sb.fan(idx[-1], [cx[-1], y_s[-1] + 0.005, SHOE_Z0 + SHOE_LEN - 0.0005], wrap=False)
+    Vu, Fu = sb.out()
+
+    # lace bars (relief only, same near-black)
+    lace = []
+    tl = np.array([56, 90, 124]) * RAD
+    for sl in (0.455, 0.515, 0.575):
+        zl = SHOE_Z0 + SHOE_LEN * sl
+        e = 2.0 / float(pchip(s, na, sl))
+        wl = float(pchip(s, w, sl)) - 0.0032
+        hl = float(pchip(s, h, sl))
+        ysl = float(pchip(s, y_s, sl))
+        cxl = float(pchip(s, cx, sl))
+        Pl = np.stack([cxl + wl * np.sign(np.cos(tl)) * np.abs(np.cos(tl)) ** e, ysl + hl * np.abs(np.sin(tl)) ** e + 0.0006,
+                       np.full(len(tl), zl)], -1)
+        lace.append(tube(Pl, 0.0032, sides=3, up=(0, 0, 1), phase=PI / 6))
+
+    # sole: outline loop (outer side heel->toe, toe tip, inner side toe->heel, heel tip)
+    def loop(inset, yv):
+        ww = np.maximum(w + 0.0006 - inset, 0.0022)
+        right = np.stack([cx + ww, yv, z], -1)
+        left = np.stack([cx - ww, yv, z], -1)[::-1]
+        toe = np.array([[cx[-1], yv[-1], SHOE_Z0 + SHOE_LEN + 0.0012 - inset]])
+        heel = np.array([[cx[0], yv[0], SHOE_Z0 - 0.0012 + inset]])
+        return np.concatenate([right, toe, left, heel])
+    sb = SB()
+    ns = len(s)
+    idx = sb.grid(np.stack([loop(0.0008, y_b), loop(0.0, y_w), loop(0.0085, y_w + 0.0004)]))
+    b = idx[0]
+    for i in range(ns - 1):
+        sb.F.append((int(b[i]), int(b[i + 1]), int(b[2 * ns - 1 - i]), int(b[2 * ns - i])))
+    sb.F.append((int(b[ns - 1]), int(b[ns]), int(b[ns + 1])))
+    sb.F.append((int(b[2 * ns]), int(b[2 * ns + 1]), int(b[0])))
+    Vs, Fs = sb.out()
+
+    # sock / ankle column that disappears up the trouser leg
+    th = TAU * np.arange(8) / 8
+    ring = lambda y: np.stack([0.0360 * np.cos(th), np.full(8, y), -0.004 + 0.0410 * np.sin(th)], -1)
+    sb = SB()
+    idx = sb.grid(np.stack([ring(0.050), ring(0.150)]))
+    sb.fan(idx[-1], [0, 0.152, -0.004])
+    Vk, Fk = sb.out()
+
+    ca, sa = math.cos(TOE_OUT), math.sin(TOE_OUT)
+
+    def place(V):
+        V = np.asarray(V, float)
+        x = V[:, 0] * ca + V[:, 2] * sa
+        zz = -V[:, 0] * sa + V[:, 2] * ca
+        return np.stack([x + LEG_X, V[:, 1], zz], -1)
+    for sgn, limb in ((1, 6), (-1, 8)):
+        sfx = '_L' if sgn > 0 else '_R'
+        items = [('shoe_upper', Vu, Fu, 3, None), ('shoe_sole', Vs, Fs, 11, 40), ('sock', Vk, Fk, 3, None)]
+        items += [('lace', Vl, Fl, 3, None) for Vl, Fl in lace]
+        for name, V, F, zone, sharp in items:
+            add(name + sfx, place(V), F, limb, zone, sharp=sharp, mirror=sgn < 0)
+
+
+# =============================================================================
+# HEAD (skin sculpt as an SDF, sampled on a face-weighted grid), neck, ears, face details
+# =============================================================================
+def sdf_skull(p):
+    """Cranium + face mass + jaw; symmetric in x.  No nose, neck, ears."""
+    q = np.stack([np.abs(p[..., 0]), p[..., 1], p[..., 2]], -1)
+    d = sd_ellipsoid(q, (0, 1.612, -0.008), (0.0900, 0.0930, 0.1020))
+    d = smin(d, sd_ellipsoid(q, (0, 1.553, 0.021), (0.0715, 0.0880, 0.0735)), 0.030)
+    d = smin(d, sd_ellipsoid(q, (0, 1.489, 0.051), (0.0310, 0.0345, 0.0350)), 0.034)
+    d = smin(d, sd_sphere(q, (0.046, 1.522, 0.004), 0.0215), 0.030)
+    return d
+
+
+EYE_X, EYE_Y = 0.0385, 1.5800
+MOUTH_EL = -43.0 * RAD      # the lip crease lies near this cone of elevation around HEAD_C ...
+MOUTH_SMILE = 2.4 * RAD     # ... and its corners turn up by this much
+MOUTH_W = 0.0250
+MOUTH_AZW = math.atan2(MOUTH_W, 0.0765)
+
+
+def mouth_el(az):
+    a = np.abs(np.asarray(az, float)) / MOUTH_AZW
+    up = np.where(a < 1.15, a ** 2, 1.3225 * (1.0 - smoothstep(1.15, 2.6, a)))
+    return MOUTH_EL + MOUTH_SMILE * up
+
+
+def mouth_y(x, z):
+    az = np.arctan2(np.abs(x), z - HEAD_C[2])
+    return HEAD_C[1] + np.tan(mouth_el(az)) * np.sqrt(x ** 2 + (z - HEAD_C[2]) ** 2)
+
+
+def sdf_nose(q):
+    nose = sd_capsule(q, np.array([0, 1.5800, 0.0860]), np.array([0, 1.5440, 0.1040]), 0.0060, 0.0118)
+    return smin(nose, sd_ellipsoid(q, (0.0100, 1.5400, 0.0952), (0.0080, 0.0062, 0.0088)), 0.006)       # alae
+
+
+def sdf_face(p):
+    """The whole head and neck except the nose (which is its own, denser shell)."""
+    q = np.stack([np.abs(p[..., 0]), p[..., 1], p[..., 2]], -1)
+    d = sdf_skull(p)
+    d = smin(d, sd_capsule(q, np.array([0, 1.560, -0.022]), np.array([0, 1.350, -0.008]), 0.0435), 0.024)   # neck
+    d = smin(d, sd_sphere(q, (0.042, 1.545, 0.060), 0.0220), 0.036)                                         # cheeks
+    d = smin(d, sd_ellipsoid(q, (0.039, EYE_Y + 0.0300, 0.0765), (0.0340, 0.0100, 0.0140)), 0.022)          # brow ridge
+    d = smax(d, -sd_sphere(q, (EYE_X, EYE_Y + 0.0005, 0.1105), 0.0290), 0.016)                              # eye sockets
+    y0 = float(mouth_y(0.0, 0.0875))
+    d = smin(d, sd_ellipsoid(q, (0, y0 + 0.0063, 0.0855), (0.0240, 0.0060, 0.0085)), 0.008)                 # upper lip
+    d = smin(d, sd_ellipsoid(q, (0, y0 - 0.0064, 0.0842), (0.0200, 0.0066, 0.0085)), 0.008)                 # lower lip
+    yc = mouth_y(q[..., 0], q[..., 2])
+    crease = np.maximum(np.maximum(np.abs(q[..., 1] - yc) - 0.0013, q[..., 0] - MOUTH_W - 0.002), 0.0880 - q[..., 2])
+    d = smax(d, -crease, 0.0035)
+    return d
+
+
+def sdf_head(p):
+    q = np.stack([np.abs(p[..., 0]), p[..., 1], p[..., 2]], -1)
+    return smin(sdf_face(p), sdf_nose(q), 0.018)
+
+
+def sdf_nose_shell(p):
+    q = np.stack([np.abs(p[..., 0]), p[..., 1], p[..., 2]], -1)
+    return smin(sdf_face(p) + 0.0015, sdf_nose(q), 0.018)
+
+
+HEAD_AZ = [0, 5, 10, 15, 20, 26, 32, 39, 47, 56, 67, 80, 95, 115, 145]
+HEAD_EL = [46, 36, 28.5, 22, 16.5, 11.5, 6.5, 1.5, -3.5, -8.5, -13.5, -18.5, -23.5, -28.5, -33.5, None, None, None,
+           -50.5, -55, -60, -65, -71, -77]
+NECK_Y = [1.434, 1.398]
+
+
+def head_dirs(az, el_front):
+    """Ray direction for the head grid.  Below -40 deg the cone flattens toward the nape."""
+    el_back = np.where(el_front < -40.0, -40.0 + (el_front + 40.0) * 0.42, el_front)
+    k = 0.5 + 0.5 * np.cos(az)
+    el = (el_back + (el_front - el_back) * k) * RAD
+    return np.stack([np.cos(el) * np.sin(az), np.sin(el), np.cos(el) * np.cos(az)], -1)
+
+
+def neck_axis_z(y):
+    return -0.022 + (1.560 - y) / (1.560 - 1.350) * 0.014
+
+
+HEAD = {}
+
+
+def build_head():
+    az = np.array([-a for a in HEAD_AZ[:0:-1]] + HEAD_AZ + [180], float) * RAD
+    # three rows hug the lip crease so the mouth is really modelled
+    el_m = MOUTH_EL / RAD
+    el = list(HEAD_EL)
+    i0 = el.index(None)
+    el[i0:i0 + 3] = [el_m + 3.6, el_m, el_m - 3.4]
+    el = np.array(el, float)
+    assert (np.diff(el) < 0).all(), el
+    A, E = np.meshgrid(az, el)
+    smile = (mouth_el(az) - MOUTH_EL) / RAD
+    E[i0:i0 + 3] += smile[None, :] * np.array([0.75, 1.0, 0.75])[:, None]
+    Dr = head_dirs(A, E)
+    t, hit = cast(sdf_face, HEAD_C, Dr, 0.20, n=96)
+    assert hit.all(), 'head rays missed'
+    R = HEAD_C + Dr * t[..., None]
+    rows = [R]
+    for y in NECK_Y:
+        O = np.stack([np.zeros_like(az), np.full_like(az, y), np.full_like(az, neck_axis_z(y))], -1)
+        Dn = np.stack([np.sin(az), np.zeros_like(az), np.cos(az)], -1)
+        tn, hn = cast(sdf_face, O, Dn, 0.12, n=64)
+        assert hn.all()
+        rows.append((O + Dn * tn[:, None])[None])
+    R = np.concatenate(rows)
+    dy = np.diff(R[:, :, 1], axis=0)
+    if (dy > 1e-5).any():
+        print('[head] WARNING: non-monotone rows', np.argwhere(dy > 1e-5)[:6].tolist())
+    sb = SB()
+    idx = sb.grid(R)
+    tt, _ = cast(sdf_face, HEAD_C, np.array([0, 1.0, 0]), 0.2)
+    sb.fan(idx[0], HEAD_C + np.array([0, 1.0, 0]) * tt)
+    sb.fan(idx[-1], [0, NECK_Y[-1] - 0.002, neck_axis_z(NECK_Y[-1])])
+    V, F = sb.out()
+    add('head', V, F, 0, 0)
+    # nose: its own denser shell that fillets into the face
+    On = np.array([0.0, 1.5610, 0.0820])
+    ax = unit(np.array([0.0, 1.5440, 0.1150]) - On)
+    e1 = np.array([1.0, 0.0, 0.0])
+    e2 = np.cross(ax, e1)
+    nn = 12
+    al = TAU * (np.arange(nn) + 0.5) / nn
+    rows = []
+    for beta in (15, 31, 48, 65, 82, 99):
+        b = beta * RAD
+        Dn = math.cos(b) * ax + math.sin(b) * (np.cos(al)[:, None] * e1 + np.sin(al)[:, None] * e2)
+        tn, _ = cast(sdf_nose_shell, On, Dn, 0.060 if beta < 55 else 0.027, n=96)
+        rows.append(On + Dn * tn[:, None])
+    sbn = SB()
+    idn = sbn.grid(np.stack(rows))
+    tn, _ = cast(sdf_nose_shell, On, ax, 0.06)
+    sbn.fan(idn[0], On + ax * tn)
+    Vn, Fn = sbn.out()
+    add('nose', Vn, Fn, 0, 0, hint=(0, 0, 1))
+    T = tri_list(F)
+    Tn = tri_list(Fn) + len(V)
+    HEAD['bvh'] = BVHTree.FromPolygons([tuple(v) for v in np.concatenate([V, Vn])],
+                                       [tuple(int(i) for i in t3) for t3 in np.concatenate([T, Tn])])
+    HEAD['top'] = float(V[:, 1].max())
+    front = V[(np.abs(V[:, 0]) < 0.02) & (V[:, 2] > 0.055)]
+    HEAD['chin'] = float(front[:, 1].min())
+
+
+def face_pt(x, y):
+    """Point on the built head mesh in front of (x, y), and the sculpt's normal there."""
+    x = np.atleast_1d(np.asarray(x, float))
+    y = np.atleast_1d(np.asarray(y, float))
+    P = np.empty((len(x), 3))
+    for i in range(len(x)):
+        loc, nrm, fi, dist = HEAD['bvh'].ray_cast(Vector((x[i], y[i], 0.30)), Vector((0, 0, -1)), 0.4)
+        if loc is None:
+            raise RuntimeError('face_pt miss %r %r' % (x[i], y[i]))
+        P[i] = loc
+    return P, sdf_normal(sdf_head, P, e=1.5e-3)
+
+
+EYE_A, EYE_B, EYE_N, EYE_TILT = 0.0188, 0.0130, 2.40, 3.0 * RAD
+
+
+def eye_uv(rho, phi):
+    c, s = np.cos(phi), np.sin(phi)
+    e = 2.0 / EYE_N
+    u = rho * EYE_A * np.sign(c) * np.abs(c) ** e
+    v = rho * EYE_B * np.sign(s) * np.abs(s) ** e
+    ct, st = math.cos(EYE_TILT), math.sin(EYE_TILT)
+    return u * ct - v * st, u * st + v * ct
+
+
+def eye_rho(u, v):
+    ct, st = math.cos(EYE_TILT), math.sin(EYE_TILT)
+    uu, vv = u * ct + v * st, -u * st + v * ct
+    return ((np.abs(uu) / EYE_A) ** EYE_N + (np.abs(vv) / EYE_B) ** EYE_N) ** (1.0 / EYE_N)
+
+
+def eye_h(rho):
+    return 0.0028 * np.clip(1 - rho ** 2, 0, 1) ** 0.7 + 0.0006
+
+
+def eye_surface(u, v, lift=0.0):
+    P, N = face_pt(EYE_X + u, EYE_Y + v)
+    return P + N * (eye_h(eye_rho(u, v)) + lift)[:, None], N
+
+
+def disc_patch(center_uv, radius, rings, n, lift, skirt, surf):
+    """Small domed disc lying on `surf` (a function (u, v, lift) -> P, N)."""
+    sb = SB()
+    phi = TAU * np.arange(n) / n
+    rows = []
+    for k, rho in enumerate([1.0] + list(rings)):
+        u = center_uv[0] + radius * rho * np.cos(phi)
+        v = center_uv[1] + radius * rho * np.sin(phi)
+        P, N = surf(u, v, lift if k > 0 else -skirt)
+        rows.append(P)
+    idx = sb.grid(np.stack(rows))
+    Pc, _ = surf(np.array([center_uv[0]]), np.array([center_uv[1]]), lift)
+    sb.fan(idx[-1], Pc[0])
+    return sb.out()
+
+
+def build_face():
+    parts = []
+    # eye white: a domed almond lying in the socket
+    sb = SB()
+    n = 12
+    phi = TAU * np.arange(n) / n
+    rows = []
+    for k, rho in enumerate([1.0, 1.0, 0.62]):
+        u, v = eye_uv(rho, phi)
+        P, N = face_pt(EYE_X + u, EYE_Y + v)
+        hh = eye_h(np.full(n, rho)) if k > 0 else np.full(n, -0.0022)
+        rows.append(P + N * hh[:, None])
+    idx = sb.grid(np.stack(rows))
+    Pc, Nc = face_pt([EYE_X], [EYE_Y])
+    sb.fan(idx[-1], Pc[0] + Nc[0] * eye_h(0.0))
+    parts.append(('eye_white', sb.out(), 11, None))
+    # iris + pupil (near-black), tucked under the upper lid
+    ic = (-0.0010, 0.0018)
+    parts.append(('iris', disc_patch(ic, 0.0100, [1.0, 0.55], 10, 0.0007, 0.0012, eye_surface), 3, None))
+    # catch-light
+    parts.append(('glint', disc_patch((ic[0] + 0.0032, ic[1] + 0.0036), 0.0023, [1.0], 6, 0.0013, 0.0004, eye_surface), 11, None))
+    # upper lid line / lashes
+    ph = np.linspace(174, -4, 7) * RAD
+    u, v = eye_uv(1.0, ph)
+    u[-1] += 0.0026
+    v[-1] += 0.0016
+    P, N = face_pt(EYE_X + u, EYE_Y + v)
+    P = P + N * 0.0004
+    wl = 0.0017 * np.sin(np.linspace(0.25, PI - 0.35, 7)) ** 0.6 + 0.0003
+    parts.append(('lid', strip(P, N, wl, 0.0021, bury=0.0025), 3, None))
+    # brow (hair zone)
+    tb = np.linspace(0, 1, 6)
+    xb = 0.0140 + 0.0480 * tb
+    yb = EYE_Y + 0.0265 + 0.0050 * np.sin(PI * tb ** 0.75) - 0.0020 * tb
+    P, N = face_pt(xb, yb)
+    wb = 0.0036 - 0.0020 * tb ** 1.3
+    parts.append(('brow', strip(P, N, wb, 0.0022, bury=0.0025), 4, None))
+    for name, (V, F), zone, sharp in parts:
+        hint = (0, 0, 1) if name in ('eye_white', 'iris', 'glint') else None
+        add(name + '_L', V, F, 0, zone, sharp=sharp, hint=hint)
+        if name == 'glint':        # catch-lights sit on the same side of both eyes
+            Vg, Fg = disc_patch((-ic[0] + 0.0032 - 0.0014, ic[1] + 0.0036), 0.0023, [1.0], 6, 0.0013, 0.0004,
+                                _eye_surface_R)
+            add(name + '_R', Vg, Fg, 0, zone, hint=(0, 0, 1))
+            continue
+        add(name + '_R', V, F, 0, zone, sharp=sharp, hint=hint, mirror=True)
+    # mouth line (near-black) lying in the lip crease
+    azm = np.linspace(-1, 1, 9) * MOUTH_AZW
+    elm = mouth_el(azm)
+    Dm = np.stack([np.cos(elm) * np.sin(azm), np.sin(elm), np.cos(elm) * np.cos(azm)], -1)
+    tm, _ = cast(sdf_face, HEAD_C, Dm, 0.2, n=96)
+    P = HEAD_C + Dm * tm[:, None]
+    wm = 0.0012 * (1 - np.linspace(-1, 1, 9) ** 4) + 0.0005
+    V, F = strip(P, Dm, wm, 0.0010, bury=0.003)
+    add('mouth', V, F, 0, 3)
+
+
+def _eye_surface_R(u, v, lift):
+    P, N = face_pt(-EYE_X + u, EYE_Y + v)
+    return P + N * (eye_h(eye_rho(-u, v)) + lift)[:, None], N
+
+
+def build_ears():
+    c25, s25 = math.cos(24 * RAD), math.sin(24 * RAD)
+    l = np.array([c25, 0.0, s25])                  # lateral-and-forward: the concha faces this way
+    tb = 9 * RAD
+    uv = np.array([0.0, math.cos(tb), -math.sin(tb)])     # up, raked back
+    wv = unit(np.cross(uv, l))
+    E = np.array([0.0888, 1.5740, -0.0170])
+    ra, rb, rc = 0.0058, 0.0172, 0.0315
+
+    def sdf(p):
+        q = p - E
+        loc = np.stack([q @ l, q @ wv, q @ uv], -1)
+        d = sd_ellipsoid(loc, (0, 0, 0), (ra, rb, rc))
+        d = smin(d, sd_ellipsoid(loc, (-0.0030, 0.0050, -0.0190), (0.0052, 0.0105, 0.0120)), 0.006)       # lobe
+        d = smax(d, -sd_ellipsoid(loc, (0.0062, 0.0030, 0.0020), (0.0048, 0.0090, 0.0175)), 0.0035)       # concha
+        return d
+    n = 12
+    al = TAU * np.arange(n) / n
+    O = E - l * 0.0018
+    rows = []
+    for beta in (26, 52, 76, 98, 128):
+        b = beta * RAD
+        loc = np.stack([np.full(n, math.cos(b)) * ra, math.sin(b) * np.cos(al) * rb, math.sin(b) * np.sin(al) * rc], -1)
+        Dr = unit(loc[:, 0:1] * l + loc[:, 1:2] * wv + loc[:, 2:3] * uv)
+        t, hit = cast(sdf, O, Dr, 0.05, n=64)
+        rows.append(O + Dr * t[:, None])
+    sb = SB()
+    idx = sb.grid(np.stack(rows))
+    t0, _ = cast(sdf, O, l, 0.03)
+    sb.fan(idx[0], O + l * t0)
+    sb.fan(idx[-1], O - l * 0.010)
+    V, F = sb.out()
+    add('ear_L', V, F, 0, 0)
+    add('ear_R', V, F, 0, 0, mirror=True)
+
+
+# =============================================================================
+# HAIR, BEANIE, LONG HAIR (all ride on the skull)
+# =============================================================================
+def skull_r(D):
+    t, hit = cast(sdf_skull, HEAD_C, D, 0.20, n=64)
+    return t
+
+
+_HL_AZ = np.array([0, 22, 42, 58, 68, 76, 82, 88, 93, 97, 103, 110, 117, 124, 132, 142, 155, 180], float)
+_HL_EL = np.array([41, 42, 45, 44, 33, 12, -6, -10, -7, 10, 21, 23, 19, 4, -14, -27, -34, -37], float)
+
+
+def hairline_el(az):
+    """Elevation (rad) of the hairline seen from HEAD_C, az in rad (0 = front, + = left)."""
+    a = np.abs(wrap_pi(az)) / RAD
+    el = pchip(_HL_AZ, _HL_EL, a)
+    el = el + 3.0 * np.sin(wrap_pi(az)) * np.exp(-(a / 60.0) ** 2)        # a slightly side-swept fringe
+    return el * RAD
+
+
+def hair_T(az, el):
+    """Hair thickness over the scalp (m)."""
+    a = np.abs(wrap_pi(az)) / RAD
+    e = el / RAD
+    t = 0.0110 + 0.0050 * smoothstep(10, 55, e)
+    t = t + 0.0062 * np.exp(-(a / 55.0) ** 2) * G(e, 48.0, 20.0)
+    t = t + 0.0015 * np.sin(wrap_pi(az)) * np.exp(-(a / 80.0) ** 2) * smoothstep(20, 50, e)   # more volume on the left
+    return t
+
+
+HAIR_N = 46
+HAIR_S = [0.13, 0.32, 0.50, 0.67, 0.82, 0.93, 1.0]
+
+
+def build_hair():
+    tilt = 22 * RAD
+    a_ax = np.array([0.0, math.cos(tilt), -math.sin(tilt)])
+    f_ax = np.array([0.0, math.sin(tilt), math.cos(tilt)])
+    l_ax = np.array([1.0, 0.0, 0.0])
+    alpha = TAU * (np.arange(HAIR_N) + 0.5) / HAIR_N
+
+    def dirs(al, be):
+        return (a_ax * np.cos(be)[..., None]
+                + np.sin(be)[..., None] * (np.cos(al)[..., None] * f_ax + np.sin(al)[..., None] * l_ax))
+
+    def azel(D):
+        return np.arctan2(D[..., 0], D[..., 2]), np.arcsin(np.clip(D[..., 1], -1, 1))
+    lo = np.full(HAIR_N, 0.15)
+    hi = np.full(HAIR_N, 2.6)
+    for _ in range(40):
+        mid = 0.5 * (lo + hi)
+        az, el = azel(dirs(alpha, mid))
+        inside = el > hairline_el(az)
+        lo = np.where(inside, mid, lo)
+        hi = np.where(inside, hi, mid)
+    rs = np.random.RandomState(7)
+    b_edge = 0.5 * (lo + hi) * (1.0 + 0.022 * (rs.rand(HAIR_N) - 0.5))
+    # clump pattern: groove columns every 2-4 columns
+    groove = np.zeros(HAIR_N)
+    k = 0
+    while k < HAIR_N:
+        groove[k] = 1.0
+        k += int(rs.choice([2, 3, 3, 4]))
+    lift = 1.0 + 0.16 * (rs.rand(HAIR_N) - 0.5)
+    rows = []
+    for s in HAIR_S:
+        be = b_edge * s
+        D = dirs(alpha, be)
+        az, el = azel(D)
+        T = hair_T(az, el) * (1.0 + (lift - 1.0) * smoothstep(0.14, 0.45, s))
+        a = np.abs(wrap_pi(az)) / RAD
+        e_edge = 0.0060 + 0.0050 * np.exp(-(a / 50.0) ** 2)
+        tt = T + (e_edge - T) * smoothstep(0.55, 1.0, s)
+        tt = tt * (1.0 - (0.16 + 0.14 * s) * groove * smoothstep(0.14, 0.45, s))
+        rows.append(HEAD_C + D * (skull_r(D) + tt)[:, None])
+    be = b_edge * 0.975
+    D = dirs(alpha, be)
+    rows.append(HEAD_C + D * (skull_r(D) + 0.0006)[:, None])
+    be = b_edge * 0.94
+    D = dirs(alpha, be)
+    rows.append(HEAD_C + D * (skull_r(D) - 0.006)[:, None])
+    sb = SB()
+    idx = sb.grid(np.stack(rows))
+    az0, el0 = azel(a_ax)
+    sb.fan(idx[0], HEAD_C + a_ax * (float(skull_r(a_ax)) + float(hair_T(az0, el0))))
+    V, F = sb.out()
+    add('hair', V, F, 0, 4)
+    HEAD['hair_top'] = float(V[:, 1].max())
+
+
+BEANIE_N = 28
+
+
+def build_beanie():
+    az = TAU * np.arange(BEANIE_N) / BEANIE_N
+    e_b = (9.0 + 20.5 * np.cos(az)) * RAD                # bottom of the cuff
+    e_c = e_b + 21.0 * RAD                               # top of the cuff
+    rib = 0.0013 * np.where(np.arange(BEANIE_N) % 2 == 0, 1.0, -1.0)
+
+    def D_of(el):
+        return np.stack([np.cos(el) * np.sin(az), np.sin(el), np.cos(el) * np.cos(az)], -1)
+
+    def Rb(el):
+        D = D_of(el)
+        return D, skull_r(D) + hair_T(az, el) * 1.06 + 0.0045
+    rows = []
+    for u in (0.26, 0.52, 0.77, 1.0):
+        el = PI / 2 - (PI / 2 - e_c) * u
+        D, r = Rb(el)
+        slouch = 0.016 * (1 - u) ** 1.5
+        P = HEAD_C + D * (r + slouch + rib * min(1.0, u * 2.2))[:, None]
+        P[:, 2] -= 0.020 * (1 - u) ** 2                  # the crown slumps backwards
+        rows.append(P)
+    D, r = Rb(e_c)
+    rows.append(HEAD_C + D * (r + 0.0050 + rib)[:, None])
+    D, r = Rb(0.5 * (e_c + e_b))
+    rows.append(HEAD_C + D * (r + 0.0068 + rib)[:, None])
+    D, r = Rb(e_b + 0.02)
+    rows.append(HEAD_C + D * (r + 0.0052 + rib)[:, None])
+    D, r = Rb(e_b)
+    rows.append(HEAD_C + D * (r + 0.0015)[:, None])
+    D = D_of(e_b)
+    rows.append(HEAD_C + D * (skull_r(D) + 0.0008)[:, None])
+    D = D_of(e_b + 0.06)
+    rows.append(HEAD_C + D * (skull_r(D) - 0.006)[:, None])
+    sb = SB()
+    idx = sb.grid(np.stack(rows))
+    up = np.array([0.0, 1.0, 0.0])
+    sb.fan(idx[0], HEAD_C + up * (float(skull_r(up)) + 0.0150 * 1.06 + 0.0045 + 0.019) + np.array([0, 0, -0.022]))
+    V, F = sb.out()
+    add('beanie', V, F, 0, 7)
+    HEAD['beanie_top'] = float(V[:, 1].max())
+
+
+LONG_N = 13
+
+
+def build_long_hair():
+    ys = np.array([1.668, 1.625, 1.565, 1.505, 1.455, 1.418, 1.396])
+    ah = pchip([1.396, 1.418, 1.455, 1.505, 1.565, 1.625, 1.668], [0.0980, 0.1080, 0.1120, 0.1110, 0.1090, 0.1045, 0.0820], ys)
+    bh = pchip([1.396, 1.418, 1.455, 1.505, 1.565, 1.625, 1.668], [0.0900, 0.1010, 0.1070, 0.1110, 0.1140, 0.1130, 0.0880], ys)
+    z0 = -0.012
+    az = np.linspace(78, 282, LONG_N) * RAD
+    a_fold = np.abs(wrap_pi(az)) / RAD                     # 78 .. 180
+    rs = np.random.RandomState(11)
+    grv = np.where(np.arange(LONG_N) % 2 == 1, -0.0028, 0.0012) * (0.7 + 0.6 * rs.rand(LONG_N))
+    grv[0] = grv[-1] = 0.0
+    th = 0.0045 + 0.0235 * smoothstep(78, 112, a_fold)
+    outer, inner = [], []
+    for k, y in enumerate(ys):
+        rho = 1.0 / np.sqrt((np.sin(az) / ah[k]) ** 2 + (np.cos(az) / bh[k]) ** 2)
+        g = grv * (0.25 if k == 0 else 1.0)
+        ro = rho + g
+        ri = rho - th * (0.55 if k == len(ys) - 1 else 1.0)
+        yo = np.full(LONG_N, y)
+        if k == len(ys) - 1:
+            yo = yo + 0.004 * rs.rand(LONG_N)
+        outer.append(np.stack([ro * np.sin(az), yo, z0 + ro * np.cos(az)], -1))
+        inner.append(np.stack([ri * np.sin(az), yo + (0.010 if k == len(ys) - 1 else 0.0), z0 + ri * np.cos(az)], -1))
+    outer = np.stack(outer)
+    inner = np.stack(inner)[:, ::-1]
+    loop = np.concatenate([outer, inner], 1)
+    sb = SB()
+    idx = sb.grid(loop)
+    n = LONG_N
+    for row in (idx[0], idx[-1]):
+        sb.strip(row[:n], row[n:][::-1])
+    V, F = sb.out()
+    add('long_hair', V, F, 0, 6)
+
+
+# =============================================================================
+# HANDS
+# =============================================================================
+def build_hands():
+    W = np.array([ARM_X + 0.004, WRIST_Y, 0.0])
+    d0 = np.array([0.0, -1.0, 0.0])
+    n0 = np.array([-1.0, 0.0, 0.0])            # palm faces the thigh
+    ez = np.array([0.0, 0.0, 1.0])             # toward the thumb / index side (front)
+
+    def dvec(phi):
+        phi = np.asarray(phi, float)
+        return np.cos(phi)[..., None] * d0 + np.sin(phi)[..., None] * n0
+
+    def nvec(phi):
+        phi = np.asarray(phi, float)
+        return np.cos(phi)[..., None] * n0 - np.sin(phi)[..., None] * d0
+    #        z        r       Lk     l1     l2    phi1  phi2
+    FT = np.array([[-0.0268, 0.0088, 0.080, 0.028, 0.031, 26, 58],
+                   [-0.0090, 0.0096, 0.088, 0.035, 0.037, 22, 52],
+                   [0.0098, 0.0100, 0.092, 0.037, 0.040, 19, 47],
+                   [0.0288, 0.0097, 0.088, 0.034, 0.036, 17, 43]])
+    WEB_END = 0.86                              # the webbing stops here along the distal segment: free finger tips
+
+    def chain(z, web):
+        z = np.asarray(z, float)
+        r, Lk, l1, l2, p1, p2 = [np.interp(z, FT[:, 0], FT[:, i]) for i in range(1, 7)]
+        l2 = np.where(web, l2 * WEB_END, l2)
+        p1, p2 = p1 * RAD, p2 * RAD
+        K = W + Lk[..., None] * d0 + z[..., None] * ez - 0.001 * n0
+        A = K + l1[..., None] * dvec(p1)
+        B = A + l2[..., None] * dvec(p2)
+        return K, A, B, r, p1, p2, Lk, l1, l2
+    zf = FT[:, 0]
+    zweb = 0.5 * (zf[:-1] + zf[1:])
+    caps = []
+    for z in zf:
+        K, A, B, r, *_ = chain(z, False)
+        caps.append((K, A, float(r), float(r) * 0.97))
+        caps.append((A, B, float(r) * 0.97, float(r) * 0.86))
+    for z in zweb:
+        K, A, B, r, *_ = chain(z, True)
+        caps.append((K, A, float(r) * 0.86, float(r) * 0.78))
+        caps.append((A, B, float(r) * 0.78, float(r) * 0.66))
+    xs = 0.0250 / 0.0180
+
+    def palm_sdf(p):
+        d = sd_rbox(p, W + np.array([0.0, -0.048, 0.001]), (0.0125, 0.046, 0.0380), 0.0118)
+        q = np.stack([(p[..., 0] - W[0]) * xs, p[..., 1], p[..., 2]], -1)
+        wr = sd_capsule(q, np.array([0.0, W[1] + 0.040, 0.0]), np.array([0.0, W[1] - 0.012, 0.0]), 0.0250) / xs
+        d = smin(d, wr, 0.014)
+        th = sd_ellipsoid(p, W + 0.036 * d0 + 0.0235 * ez + 0.0045 * n0, (0.0125, 0.0320, 0.0165))      # thenar
+        return smin(d, th, 0.010)
+
+    def hand_sdf(p):
+        f = None
+        for a, b, ra, rb in caps:
+            c = sd_capsule(p, a, b, ra, rb)
+            f = c if f is None else smin(f, c, 0.0028)
+        return smin(palm_sdf(p), f, 0.010)
+
+    # columns: dorsal pinky->index, index edge, palmar index->pinky, pinky edge
+    zd = np.array([zf[0], zweb[0], zf[1], zweb[1], zf[2], zweb[2], zf[3]])
+    wd = np.array([0, 1, 0, 1, 0, 1, 0], bool)
+    col_z = np.concatenate([zd, [zf[3]] * 3, zd[::-1], [zf[0]] * 3])
+    col_web = np.concatenate([wd, [False] * 3, wd[::-1], [False] * 3])
+    col_w = np.concatenate([np.zeros(7), [45, 90, 135], np.full(7, 180.0), [225, 270, 315]]) * RAD
+    # w = 0: dorsal (-n), 90: +ez, 180: palmar (+n), 270: -ez
+    K, A, B, r, p1, p2, Lk, l1, l2 = chain(col_z, col_web)
+    zero = np.zeros_like(col_z)
+    rows = [  # (origin, curl phi, tilt)
+        (W[None] - 0.014 * d0 + (0.55 * col_z)[:, None] * ez, zero, 0.0),
+        (W[None] + 0.010 * d0 + (0.64 * col_z)[:, None] * ez, zero, 0.0),
+        (W[None] + 0.046 * d0 + (0.96 * col_z)[:, None] * ez, zero, 0.0),
+        (W[None] + (0.93 * Lk)[:, None] * d0 + col_z[:, None] * ez - 0.0005 * n0, 0.35 * p1, 0.0),
+        (K + (0.5 * l1)[:, None] * dvec(p1), p1, 0.0),
+        (A, 0.5 * (p1 + p2), 0.0),
+        (A + (0.5 * l2)[:, None] * dvec(p2), p2, 0.0),
+        (A + (0.88 * l2)[:, None] * dvec(p2), p2, 36 * RAD),
+        (B, p2, 68 * RAD)]
+    R = []
+    for O, phi, tilt in rows:
+        nn = nvec(phi)
+        dd = dvec(phi)
+        Dh = -np.cos(col_w)[:, None] * nn + np.sin(col_w)[:, None] * ez
+        Dh = unit(math.cos(tilt) * Dh + math.sin(tilt) * dd)
+        f0 = hand_sdf(O)
+        if (f0 >= 0).any():
+            print('[hand] WARNING: origin outside', int((f0 >= 0).sum()))
+        t, hit = cast(hand_sdf, O, Dh, 0.045, n=96)
+        if not hit.all():
+            print('[hand] WARNING: rays missed', int((~hit).sum()))
+        R.append(O + Dh * t[:, None])
+    R = np.stack(R)
+    sb = SB()
+    idx = sb.grid(R)
+    sb.fan(idx[0], R[0].mean(0) + np.array([0, 0.004, 0]))
+    last = idx[-1]
+    Dk = last[0:7]
+    Ek = last[7:10]
+    Pk = last[10:17][::-1]           # P_0 .. P_6 (pinky .. index)
+    Fk = last[17:20]
+    for k in range(6):
+        sb.F.append((int(Dk[k]), int(Dk[k + 1]), int(Pk[k + 1]), int(Pk[k])))
+    sb.F.append((int(Dk[6]), int(Ek[0]), int(Ek[1])))
+    sb.F.append((int(Dk[6]), int(Ek[1]), int(Pk[6])))
+    sb.F.append((int(Ek[1]), int(Ek[2]), int(Pk[6])))
+    sb.F.append((int(Pk[0]), int(Fk[0]), int(Fk[1])))
+    sb.F.append((int(Pk[0]), int(Fk[1]), int(Dk[0])))
+    sb.F.append((int(Fk[1]), int(Fk[2]), int(Dk[0])))
+    Vh, Fh = sb.out()
+
+    # thumb: its own shell that fillets into the (slightly shrunk) palm
+    T0 = W + 0.034 * d0 + 0.0225 * ez + 0.005 * n0
+    T1 = W + 0.068 * d0 + 0.0475 * ez + 0.010 * n0
+    T2 = W + 0.102 * d0 + 0.0520 * ez + 0.017 * n0
+
+    def thumb_sdf(p):
+        d = smin(sd_capsule(p, T0, T1, 0.0130, 0.0113), sd_capsule(p, T1, T2, 0.0113, 0.0093), 0.005)
+        return smin(d, palm_sdf(p) + 0.0012, 0.014)
+    us = [0.0, 0.24, 0.44, 0.64, 0.82, 0.95]
+    nt = 8
+    al = TAU * np.arange(nt) / nt
+    R = []
+    for u in us:
+        if u < 0.5:
+            O = T0 + (T1 - T0) * (u / 0.5)
+        else:
+            O = T1 + (T2 - T1) * ((u - 0.5) / 0.5)
+        tan = unit((T1 - T0) * (1 - smoothstep(0.3, 0.7, u)) + (T2 - T1) * smoothstep(0.3, 0.7, u))
+        e1 = unit(np.cross(tan, n0))
+        e2 = np.cross(tan, e1)
+        tilt = 35 * RAD if u > 0.9 else 0.0
+        Dt = unit(math.cos(tilt) * (np.cos(al)[:, None] * e1 + np.sin(al)[:, None] * e2) + math.sin(tilt) * tan)
+        t, hit = cast(thumb_sdf, O, Dt, 0.024, n=64)
+        if u == 0.0:
+            t = np.full(nt, 0.004)             # the root ring stays buried in the heel of the hand
+        R.append(O + Dt * t[:, None])
+    sb = SB()
+    idx = sb.grid(np.stack(R))
+    tan = unit(T2 - T1)
+    tt, _ = cast(thumb_sdf, T2, tan, 0.03)
+    sb.fan(idx[-1], T2 + tan * tt)
+    sb.fan(idx[0], T0 - unit(T1 - T0) * 0.006)
+    Vt, Ft = sb.out()
+    for sgn, limb in ((1, 2), (-1, 4)):
+        for name, V, F in (('hand', Vh, Fh), ('thumb', Vt, Ft)):
+            add(name + ('_L' if sgn > 0 else '_R'), V, F, limb, 0, mirror=sgn < 0)
+
+
+# =============================================================================
+# OPTIONAL KIT
+# =============================================================================
+def build_backpack():
+    zf = -0.103
+    yk = [0.985, 1.020, 1.080, 1.160, 1.240, 1.310, 1.355, 1.382]
+    wk = [0.088, 0.116, 0.123, 0.124, 0.120, 0.112, 0.098, 0.074]
+    dk = [0.058, 0.100, 0.118, 0.122, 0.116, 0.102, 0.078, 0.046]
+    ys = np.array(yk)
+    wd = pchip(yk, wk, ys)
+    dp = pchip(yk, dk, ys)
+    n = 16
+    th = TAU * np.arange(n) / n
+    c, s = np.cos(th), np.sin(th)
+    e = 2.0 / 3.6
+
+    def ring(y, w, d, k=1.0):
+        return np.stack([w * k * np.sign(c) * np.abs(c) ** e, np.full(n, y), zf - d / 2 + (d / 2) * k * np.sign(s) * np.abs(s) ** e], -1)
+    rows = [ring(ys[0] - 0.010, wd[0], dp[0], 0.55)]
+    for i in range(len(ys)):
+        rows.append(ring(ys[i], wd[i], dp[i]))
+    rows.append(ring(ys[-1] + 0.008, wd[-1], dp[-1], 0.55))
+    sb = SB()
+    idx = sb.grid(np.stack(rows))
+    sb.fan(idx[0], [0, ys[0] - 0.012, zf - dp[0] / 2])
+    sb.fan(idx[-1], [0, ys[-1] + 0.010, zf - dp[-1] / 2])
+    V, F = sb.out()
+    add('pack_body', V, F, 0, 5)
+    # front pocket: a soft pillow on the rear face
+    m = 12
+    ph = TAU * np.arange(m) / m
+    cp, sp = np.cos(ph), np.sin(ph)
+    ep = 2.0 / 3.4
+    yc, pw, phh = 1.105, 0.088, 0.080
+    zr = zf - float(pchip(yk, dk, yc))
+    rows = []
+    for k, zoff in ((1.00, 0.008), (0.99, -0.014), (0.86, -0.024), (0.52, -0.028)):
+        rows.append(np.stack([pw * k * np.sign(cp) * np.abs(cp) ** ep, yc + phh * k * np.sign(sp) * np.abs(sp) ** ep,
+                              np.full(m, zr + zoff)], -1))
+    sb = SB()
+    idx = sb.grid(np.stack(rows))
+    sb.fan(idx[-1], [0, yc, zr - 0.029])
+    V, F = sb.out()
+    add('pack_pocket', V, F, 0, 5, hint=(0, 0, -1))
+    # zip seam arching over the upper pack: a raised piping tube
+    tz = np.linspace(-1, 1, 9)
+    yz = 1.330 - 0.085 * tz ** 2
+    xz = 0.108 * np.sin(tz * 1.25) / math.sin(1.25)
+    dz = pchip(yk, dk, yz)
+    wz = pchip(yk, wk, yz)
+    zz = zf - dz / 2 - (dz / 2) * np.clip(1 - np.abs(xz / wz) ** 3.6, 0, 1) ** (1 / 3.6)
+    V, F = tube(np.stack([xz, yz, zz - 0.0005], -1), 0.0045, sides=4, up=(0, 0, -1))
+    add('pack_zip', V, F, 0, 5)
+    # grab handle
+    a = np.linspace(0, PI, 6)
+    V, F = tube(np.stack([0.030 * np.cos(a), 1.382 + 0.022 * np.sin(a), np.full(6, zf - 0.020)], -1), 0.0050, sides=4,
+                up=(0, 0, 1))
+    add('pack_handle', V, F, 0, 5)
+    # shoulder straps follow the jacket: over the shoulder, down the chest, round the ribs to the pack
+    kth = np.array([-62, -55, -40, -20, 0, 20, 42, 56, 62, 63, 58, 40, 5, -38, -62], float) * RAD
+    ky = np.array([1.335, 1.375, 1.398, 1.4065, 1.4080, 1.4065, 1.397, 1.372, 1.330, 1.265, 1.195, 1.130, 1.085, 1.045,
+                   1.015])
+    P = torso_pt(kth, ky)
+    N = param_normal(torso_pt, kth, ky)
+    V, F = strip(P + N * 0.0015, N, 0.0175, 0.0075, bury=0.004)
+    add('pack_strap_L', V, F, 0, 5, sharp=55)
+    add('pack_strap_R', V, F, 0, 5, sharp=55, mirror=True)
+
+
+def build_cup():
+    xc = -(ARM_X + 0.004) + 0.0125 + 0.0305
+    yc = WRIST_Y - 0.097
+    z0 = -0.048
+    n = 10
+    th = TAU * np.arange(n) / n
+
+    def rr(s):
+        return 0.0265 + (0.0372 - 0.0265) * s / 0.110
+
+    def ring(s, r):
+        return np.stack([xc + r * np.cos(th), yc + r * np.sin(th), np.full(n, z0 + s)], -1)
+    prof = [(0.004, rr(0) - 0.004), (0.0, rr(0) - 0.001), (0.002, rr(0.002)), (0.0300, rr(0.030)),
+            (0.0305, rr(0.030) + 0.0024), (0.0800, rr(0.080) + 0.0024), (0.0805, rr(0.080)), (0.110, rr(0.110)),
+            (0.110, rr(0.110) - 0.006)]
+    sb = SB()
+    idx = sb.grid(np.stack([ring(s, r) for s, r in prof]))
+    sb.fan(idx[0], [xc, yc, z0 + 0.004])
+    sb.fan(idx[-1], [xc, yc, z0 + 0.110])
+    V, F = sb.out()
+    add('cup', V, F, 4, 8, sharp=40)
+    prof = [(0.1065, 0.0372), (0.1065, 0.0396), (0.1135, 0.0396), (0.1170, 0.0372), (0.1205, 0.0350),
+            (0.1205, 0.0318), (0.1175, 0.0300)]
+    sb = SB()
+    idx = sb.grid(np.stack([ring(s, r) for s, r in prof]))
+    sb.fan(idx[0], [xc, yc, z0 + 0.1065])
+    sb.fan(idx[-1], [xc, yc, z0 + 0.1175])
+    V, F = sb.out()
+    add('cup_lid', V, F, 4, 11, sharp=40)
+
+
+def head_side_x(y, z):
+    """x of the head's left side at (y, z)."""
+    t, hit = cast(sdf_head, np.array([0.25, y, z]), np.array([-1.0, 0, 0]), 0.25, outward=False)
+    return 0.25 - float(t)
+
+
+def build_glasses():
+    n = 14
+    ph = TAU * np.arange(n) / n
+    c, s = np.cos(ph), np.sin(ph)
+    e = 2.0 / 3.0
+    a, b = 0.0238, 0.0190
+    sq = np.array([[1, 1], [-1, 1], [-1, -1], [1, -1]], float) * 0.75
+    Pb, _ = face_pt([0.0, EYE_X, EYE_X + 0.012], [EYE_Y + 0.006, EYE_Y + 0.0315, EYE_Y + 0.0315])
+    zr = float(Pb[:, 2].max()) + 0.0052
+
+    def zf(x):
+        return zr - 2.4 * np.clip(np.abs(x) - 0.020, 0, None) ** 2
+    xo = EYE_X + 0.0005 + a
+    for sgn in (1, -1):
+        x = sgn * (EYE_X + 0.0005) + a * np.sign(c) * np.abs(c) ** e
+        y = EYE_Y + 0.0005 + b * np.sign(s) * np.abs(s) ** e - 0.0015 * np.abs(c)
+        V, F = tube(np.stack([x, y, zf(x)], -1), 0.0020, closed=True, section=sq, up=(0, 0, 1))
+        add('glasses_rim', V, F, 0, 9, sharp=50)
+    yz = [(1.5910, 0.070), (1.5970, 0.036), (1.6030, 0.004), (1.6040, -0.022), (1.5950, -0.038), (1.5820, -0.043)]
+    P = [[xo, EYE_Y + 0.008, float(zf(xo)) - 0.001]] + [[head_side_x(y, z) + 0.0032, y, z] for y, z in yz]
+    P = np.array(P)
+    P[-2:, 0] -= 0.004
+    V, F = tube(P, 0.0018, section=sq, up=(0, 1, 0))
+    add('glasses_temple_L', V, F, 0, 9, sharp=50)
+    add('glasses_temple_R', V, F, 0, 9, sharp=50, mirror=True)
+    t = np.linspace(-1, 1, 5)
+    xb = EYE_X + 0.0005 - a
+    P = np.stack([xb * t, EYE_Y + 0.006 + 0.0024 * (1 - t ** 2), np.full(5, zr - 0.0003)], -1)
+    V, F = tube(P, 0.0018, section=sq, up=(0, 0, 1))
+    add('glasses_bridge', V, F, 0, 9, sharp=50)
+
+
+def build_scarf():
+    m = 20
+    az = TAU * np.arange(m) / m
+    cz = -0.006
+    rx, rzf, rzb = 0.0840, 0.0800, 0.0900
+    ca, sa = np.cos(az), np.sin(az)
+    yc = 1.4420 - 0.0065 * ca + 0.003 * np.sin(2 * az + 0.6)
+    Cs = np.stack([rx * sa, yc, cz + np.where(ca >= 0, rzf, rzb) * ca], -1)
+    radial = unit(np.stack([sa / rx, np.zeros(m), ca / np.where(ca >= 0, rzf, rzb)], -1))
+    up = np.array([0.0, 1.0, 0.0])
+    sect = np.array([[0.0185, 0.000], [0.0245, 0.0165], [0.0125, 0.0335], [-0.0120, 0.0300], [-0.0220, 0.000],
+                     [-0.0120, -0.0300], [0.0125, -0.0335], [0.0245, -0.0165]])
+    rows = []
+    for i in range(m):
+        sc = sect.copy()
+        sc[0, 1] += 0.007 * math.sin(2 * az[i] + 1.0)          # the wrap line wanders
+        sc[:, 0] *= 1.0 + 0.10 * math.sin(3 * az[i] + 0.5)
+        rows.append(Cs[i] + radial[i] * sc[:, 0:1] + up * sc[:, 1:2])
+    sb = SB()
+    sb.grid(np.stack(rows), wrap=True, wrap_rows=True)
+    V, F = sb.out()
+    add('scarf_loop', V, F, 0, 10)
+    # hanging end
+    tf = front_surface(torso_pt, TORSO_Y0, TORSO_Y1)
+    ys = np.array([1.395, 1.355, 1.305, 1.255, 1.210, 1.175])
+    xs = 0.030 + 0.016 * (1.395 - ys) / 0.22
+    P, N, _ = tf(xs, ys)
+    P[0] = [0.028, 1.440, 0.066]
+    N[0] = unit([0.1, 0.2, 1.0])
+    P[1] = P[1] + N[1] * 0.004
+    side = np.tile(unit([1.0, 0.10, 0.0]), (len(ys), 1))
+    V, F = strip(P + N * 0.002, N, 0.033, 0.0125, bury=0.002, round_top=True, side=side)
+    add('scarf_end', V, F, 0, 10)
+
+
+# =============================================================================
+# build everything
+# =============================================================================
+def build_all():
+    PARTS.clear()
+    HEAD.clear()
+    build_torso()
+    build_pelvis()
+    build_arms()
+    build_legs()
+    build_shoes()
+    build_head()
+    build_face()
+    build_ears()
+    build_hair()
+    build_hands()
+    build_backpack()
+    build_long_hair()
+    build_beanie()
+    build_cup()
+    build_glasses()
+    build_scarf()
+    V = np.concatenate([p['V'] for p in PARTS])
+    N = np.concatenate([p['N'] for p in PARTS])
+    F = []
+    limb = []
+    zone = []
+    off = 0
+    for k, p in enumerate(PARTS):
+        F += [tuple(i + off for i in f) for f in p['F']]
+        n = len(p['V'])
+        limb += [p['limb']] * n
+        zone += [p['zone']] * n
+        off += n
+    return V, F, N, np.array(limb), np.array(zone)
+
+
+def stats(V, F, limb, zone):
+    T = tri_list(F)
+    print('[parts]')
+    agg = {}
+    for p in PARTS:
+        nt = sum(len(f) - 2 for f in p['F'])
+        base = p['name'].replace('_L', '').replace('_R', '')
+        agg[base] = agg.get(base, 0) + nt
+    for k, v in agg.items():
+        print(f'   {k:16s} {v:6d}')
+    zt = zone[T[:, 0]]
+    lt = limb[T[:, 0]]
+    print('[tris] total', len(T), ' base', int((~np.isin(zt, KIT_ZONES) & ~((zt == 11) & (lt == 4))).sum()))
+    print('[tris] by zone', {ZONE_NAMES[z]: int((zt == z).sum()) for z in range(12)})
+    print('[tris] by limb', {LIMB_NAMES[l]: int((lt == l).sum()) for l in range(9)})
+    print('[bounds] min', V.min(0).round(4).tolist(), 'max', V.max(0).round(4).tolist())
+
+
+# =============================================================================
+# ambient occlusion (per vertex, into COLOR_0.b)
+# =============================================================================
+def sphere_dirs(n):
+    i = np.arange(n) + 0.5
+    phi = np.arccos(1 - 2 * i / n)
+    th = PI * (1 + 5 ** 0.5) * i
+    return np.stack([np.cos(th) * np.sin(phi), np.sin(th) * np.sin(phi), np.cos(phi)], -1)
+
+
+def bake_ao(V, F, N, limb, zone, ndirs=56, maxdist=0.30):
+    """AO that stays valid when limbs move and kit is hidden:
+       base vertices see their own limb (full weight) and the other limbs (half weight, and not at all
+       when the vertex is buried inside another limb, e.g. a joint cap); kit vertices see their piece
+       plus the body."""
+    t0 = time.time()
+    T = tri_list(F)
+    tz, tl = zone[T[:, 0]], limb[T[:, 0]]
+    is_kit_v = np.isin(zone, KIT_ZONES) | ((zone == 11) & (limb == 4))
+    is_kit_t = np.isin(tz, KIT_ZONES) | ((tz == 11) & (tl == 4))
+    vt = [tuple(v) for v in V]
+
+    def bvh(mask):
+        return BVHTree.FromPolygons(vt, [tuple(int(i) for i in t) for t in T[mask]], epsilon=0.0)
+    D = sphere_dirs(ndirs)
+    Dv = [Vector(d) for d in D]
+    cosm = N @ D.T
+    org = V + N * 0.0025
+
+    def occl(tree, vi, maxd, count_back=False):
+        c = cosm[vi]
+        idx = np.nonzero(c > 0.10)[0]
+        o = Vector(org[vi])
+        occ = wsum = 0.0
+        back = hits = 0
+        for k in idx:
+            w = c[k]
+            wsum += w
+            loc, nrm, fi, dist = tree.ray_cast(o, Dv[k], maxd)
+            if loc is not None:
+                hits += 1
+                if nrm.dot(Dv[k]) > 0.0:
+                    back += 1
+                occ += w * (1.0 - dist / maxd) ** 0.7
+        a = 1.0 - occ / wsum if wsum > 0 else 1.0
+        return a, (back > 0.45 * max(len(idx), 1))
+    ao = np.ones(len(V))
+    for L in range(9):
+        self_t = (~is_kit_t) & (tl == L)
+        other_t = (~is_kit_t) & (tl != L)
+        if not self_t.any():
+            continue
+        ts = bvh(self_t)
+        to = bvh(other_t)
+        for vi in np.nonzero((limb == L) & ~is_kit_v)[0]:
+            a, _ = occl(ts, vi, maxdist)
+            b, buried = occl(to, vi, 0.16)
+            if buried:
+                b = 1.0
+            ao[vi] = a * (0.5 + 0.5 * b)
+    # ground contact for the soles' side walls is pose dependent: skip.  Kit pieces:
+    for z in KIT_ZONES:
+        vsel = (zone == z) | ((z == 8) & (zone == 11) & (limb == 4))
+        if not vsel.any():
+            continue
+        L = 4 if z == 8 else 0
+        tsel = ((tz == z) | ((z == 8) & (tz == 11) & (tl == 4))) | ((~is_kit_t) & (tl == L))
+        tk = bvh(tsel)
+        for vi in np.nonzero(vsel)[0]:
+            ao[vi], _ = occl(tk, vi, maxdist)
+    ao = np.clip(ao, 0.0, 1.0)
+    print(f'[ao] {len(V)} verts, mean {ao.mean():.3f}, min {ao.min():.3f}, {time.time() - t0:.1f}s')
+    return ao
+
+
+# =============================================================================
+# Blender object, export, validation
+# =============================================================================
+def to_object(V, F, N, limb, zone, ao):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    Vb = np.stack([V[:, 0], -V[:, 2], V[:, 1]], -1)          # game (x, y, z) -> Blender (x, -z, y)
+    me = bpy.data.meshes.new('citizen')
+    me.from_pydata(Vb.tolist(), [], F)
+    me.polygons.foreach_set('use_smooth', np.ones(len(F), dtype=bool))
+    me.update()
+    if me.validate():
+        print('[mesh] validate() changed the mesh')
+    assert len(me.vertices) == len(V)
+    Nb = np.stack([N[:, 0], -N[:, 2], N[:, 1]], -1)
+    me.normals_split_custom_set_from_vertices(Nb.tolist())
+    mat = bpy.data.materials.new('citizen')
+    mat.use_nodes = True
+    b = mat.node_tree.nodes.get('Principled BSDF')
+    b.inputs['Base Color'].default_value = (1, 1, 1, 1)
+    b.inputs['Roughness'].default_value = 0.8
+    me.materials.append(mat)
+    attr = me.color_attributes.new(name='Color', type='FLOAT_COLOR', domain='POINT')
+    col = np.ones((len(V), 4), dtype=np.float32)
+    col[:, 0] = limb / 16.0
+    col[:, 1] = zone / 16.0
+    col[:, 2] = ao
+    attr.data.foreach_set('color', col.reshape(-1))
+    me.color_attributes.active_color = attr
+    try:
+        me.color_attributes.render_color_index = 0
+    except Exception:
+        pass
+    ob = bpy.data.objects.new('citizen', me)
+    bpy.context.scene.collection.objects.link(ob)
+    return ob
+
+
+def export_glb(ob, path):
+    for o in bpy.context.scene.objects:
+        o.select_set(False)
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_apply=True, export_yup=True,
+                              use_selection=True, export_vertex_color='ACTIVE', export_all_vertex_colors=False,
+                              export_active_vertex_color_when_no_material=True, export_normals=True,
+                              export_tangents=False, export_texcoords=False, export_cameras=False,
+                              export_lights=False, export_animations=False, export_skins=False,
+                              export_morph=False, export_draco_mesh_compression_enable=False)
+
+
+def read_glb(path):
+    """Parse the GLB without Blender: returns (json, dict of numpy arrays for the single primitive)."""
+    with open(path, 'rb') as f:
+        data = f.read()
+    magic, ver, total = struct.unpack('<III', data[:12])
+    assert magic == 0x46546C67
+    ln, typ = struct.unpack('<II', data[12:20])
+    J = json.loads(data[20:20 + ln])
+    off = 20 + ln
+    ln2, typ2 = struct.unpack('<II', data[off:off + 8])
+    binb = data[off + 8:off + 8 + ln2]
+    CT = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
+    NC = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}
+
+    def acc(i):
+        a = J['accessors'][i]
+        bv = J['bufferViews'][a['bufferView']]
+        dt = np.dtype(CT[a['componentType']])
+        nc = NC[a['type']]
+        start = bv.get('byteOffset', 0) + a.get('byteOffset', 0)
+        stride = bv.get('byteStride', 0)
+        if stride and stride != dt.itemsize * nc:
+            raw = np.frombuffer(binb, np.uint8, count=stride * a['count'], offset=start).reshape(a['count'], stride)
+            arr = raw[:, :dt.itemsize * nc].copy().view(dt).reshape(a['count'], nc)
+        else:
+            arr = np.frombuffer(binb, dt, count=a['count'] * nc, offset=start).reshape(a['count'], nc)
+        if a.get('normalized'):
+            arr = arr.astype(np.float64) / float(np.iinfo(dt).max)
+        return arr, a
+    prims = [p for m in J['meshes'] for p in m['primitives']]
+    out = {'nprims': len(prims)}
+    p = prims[0]
+    for k, i in p['attributes'].items():
+        out[k], out[k + '_acc'] = acc(i)
+    out['indices'], _ = acc(p['indices'])
+    out['attributes'] = sorted(p['attributes'].keys())
+    return J, out
+
+
+def validate(path):
+    J, A = read_glb(path)
+    size = os.path.getsize(path)
+    print(f'[glb] {path}  {size} bytes ({size / 1024:.1f} KiB)')
+    print('[glb] nodes', [n.get('name') for n in J['nodes']], ' meshes', [m.get('name') for m in J['meshes']],
+          ' materials', [m.get('name') for m in J.get('materials', [])], ' primitives', A['nprims'])
+    node = J['nodes'][0]
+    print('[glb] node transform keys', [k for k in node if k in ('translation', 'rotation', 'scale', 'matrix')],
+          ' animations', len(J.get('animations', [])), ' skins', len(J.get('skins', [])),
+          ' textures', len(J.get('textures', [])), ' extensions', J.get('extensionsUsed', []))
+    print('[glb] attributes', A['attributes'], ' COLOR_0 componentType', A['COLOR_0_acc']['componentType'],
+          A['COLOR_0_acc']['type'], 'normalized', A['COLOR_0_acc'].get('normalized', False))
+    P = A['POSITION'].astype(np.float64)
+    C = np.asarray(A['COLOR_0'], np.float64)
+    I = A['indices'].reshape(-1, 3).astype(np.int64)
+    limb_f = C[:, 0] * 16.0
+    zone_f = C[:, 1] * 16.0
+    limb = np.rint(limb_f).astype(int)
+    zone = np.rint(zone_f).astype(int)
+    err = max(np.abs(limb_f - limb).max(), np.abs(zone_f - zone).max())
+    print(f'[glb] verts {len(P)}  tris {len(I)}  max |decode - integer| = {err:.2e}')
+    ok = err < 0.02
+    same = (limb[I] == limb[I[:, :1]]).all() and (zone[I] == zone[I[:, :1]]).all()
+    print('[glb] every triangle has one limb and one zone:', bool(same))
+    print('[glb] limbs present', sorted(set(limb.tolist())), ' zones present', sorted(set(zone.tolist())))
+    kit = np.isin(zone, KIT_ZONES) | ((zone == 11) & (limb == 4))
+    print('[glb] bounds all   min', P.min(0).round(4).tolist(), 'max', P.max(0).round(4).tolist())
+    print('[glb] bounds bare  min', P[~kit].min(0).round(4).tolist(), 'max', P[~kit].max(0).round(4).tolist())
+    head = (limb == 0) & np.isin(zone, (0, 4)) & (P[:, 1] > 1.44)
+    print('[glb] head (skin+hair above the collar) Y range', round(float(P[(zone == 0) & (limb == 0)][:, 1].min()), 4),
+          '..', round(float(P[head][:, 1].max()), 4), ' beanie top', round(float(P[zone == 7][:, 1].max()), 4))
+    # facing: the nose (skin, limb 0) is the most forward skin point of the head; toes forward of heels
+    skin0 = (zone == 0) & (limb == 0)
+    print('[glb] facing: head skin z range', P[skin0][:, 2].min().round(4), P[skin0][:, 2].max().round(4),
+          ' shoe z range', P[zone == 11][:, 2].min().round(4), P[(zone == 11) & (limb != 4)][:, 2].max().round(4))
+    for L in (1, 2, 5, 6):
+        print(f'[glb] limb {L} ({LIMB_NAMES[L]}) mean x = {P[limb == L][:, 0].mean():+.4f}', end='; ')
+    print()
+    print('[glb] cup (zone 8) mean x', P[zone == 8][:, 0].mean().round(4), ' AO range', C[:, 2].min().round(3),
+          C[:, 2].max().round(3), ' alpha min', C[:, 3].min() if C.shape[1] > 3 else 'n/a')
+    tz = zone[I[:, 0]]
+    tl = limb[I[:, 0]]
+    print('[glb] tris by zone', {ZONE_NAMES[z]: int((tz == z).sum()) for z in range(12)})
+    print('[glb] tris by limb', {LIMB_NAMES[l]: int((tl == l).sum()) for l in range(9)})
+    Nn = np.linalg.norm(A['NORMAL'].astype(np.float64), axis=1)
+    print('[glb] normals length range', Nn.min().round(4), Nn.max().round(4))
+    return ok and bool(same)
+
+
+def rig_report():
+    return dict(shoulder_y=SHOULDER_Y, elbow_y=ELBOW_Y, hip_y=HIP_Y, knee_y=KNEE_Y, arm_x=ARM_X, leg_x=LEG_X,
+                wrist_y=WRIST_Y, head_top_skin=HEAD.get('top'), hair_top=HEAD.get('hair_top'),
+                beanie_top=HEAD.get('beanie_top'), chin=HEAD.get('chin'))
+
+
+def main():
+    args = sys.argv[1:]
+    t0 = time.time()
+    V, F, N, limb, zone = build_all()
+    print(f'[build] {len(PARTS)} parts, {len(V)} verts, {sum(len(f) - 2 for f in F)} tris, {time.time() - t0:.1f}s')
+    stats(V, F, limb, zone)
+    print('[rig]', json.dumps(rig_report()))
+    ao = np.ones(len(V)) if '--no-ao' in args else bake_ao(V, F, N, limb, zone)
+    ob = to_object(V, F, N, limb, zone, ao)
+    if '--no-export' not in args:
+        export_glb(ob, OUT_GLB)
+        ok = validate(OUT_GLB)
+        print('[done] ok' if ok else '[done] VALIDATION FAILED', f'{time.time() - t0:.1f}s')
+
+
+if __name__ == '__main__':
+    main()

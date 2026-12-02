@@ -206,7 +206,7 @@ function boot() {
   const touch = { l: 0, r: 0, gas: 0, brk: 0 };
   let deployEdge = false;
   function teleport(i) { const s = SPOTS[i]; player.place(s.x, s.z, s.h); rig.snap(); hud.say('Fast travel · ' + s.name); }
-  function action() { if (state.mode === 'fly') startDive(-1); else if (state.mode === 'dive') { if (diver.state === 'landed') walkFromLanding(); else deployEdge = true; } else if (state.mode === 'walk') walker.input.jump = true; else if (state.mode === 'drive') useKey(); }
+  function action() { if (state.mode === 'fly') startDive(-1); else if (state.mode === 'dive') { if (diver.state === 'landed') walkFromLanding(); else deployEdge = true; } else if (state.mode === 'walk') { if (nearCar() && walker.onGround) useKey(); else walker.input.jump = true; } else if (state.mode === 'drive') useKey(); }
   addEventListener('keydown', (e) => {
     if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
     if (e.target && e.target.tagName === 'BUTTON' && (e.code === 'Enter' || e.code === 'Space')) return;   // let the button act
@@ -383,6 +383,7 @@ function boot() {
       walker.input.run = kb('ShiftLeft', 'ShiftRight') ? 1 : 0.52; walker.input.hold = keys.has('Space') || touch.gas > 0 && !walker.onGround;
     }
     walker.active = mode === 'walk';
+    if (touchDevice && mode === 'walk') { const lab = nearCar() && walker.onGround ? 'DRIVE' : 'JUMP'; if (state.actLab !== lab) { state.actLab = lab; $('t-act').textContent = lab; } }
     if (mode === 'dive') {
       diver.input.fwd = clamp(kb('KeyW', 'ArrowUp') - kb('KeyS', 'ArrowDown') + touch.gas - touch.brk, -1, 1);
       diver.input.turn = clamp(kb('KeyA', 'ArrowLeft') - kb('KeyD', 'ArrowRight') + touch.l - touch.r, -1, 1);
@@ -476,6 +477,7 @@ function boot() {
     u.uShafts.value = facing > 0.2 ? smoothstep(0.2, 0.6, facing) * smoothstep(-3, 2, atm.sunEl) * smoothstep(40, 12, atm.sunEl) * 0.42 * (1 - state.rain) : 0;
     u.uShaftCol.value.copy(U.uGlow.value).multiplyScalar(0.6).addScalar(0.25);
     post.bloom.strength = lerp(0.16, 0.42, U.uNight.value) + state.rain * 0.08;
+    u.uSharp.value = mode === 'fly' || mode === 'dive' ? 0.32 : 0.6;        // from the air the city is all fine detail: sharpen less
     post.render(dt);
 
     // ---------- HUD ----------

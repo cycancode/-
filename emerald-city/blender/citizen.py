@@ -398,7 +398,7 @@ def vertex_normals(V, F):
 
 
 DECALS = ('eye_white', 'iris', 'glint', 'lid', 'brow', 'mouth', 'zip', 'zip_pull', 'pocket_zip', 'drawcord', 'fly',
-          'cuff_tab', 'lace')      # small overlays: they neither cast nor receive baked AO from each other
+          'cuff_tab', 'lace', 'sleeve_seam', 'pocket_edge')      # small overlays: they neither cast nor receive baked AO from each other
 
 
 def add(name, V, F, limb, zone, sharp=None, hint=None, nfix=None, mirror=False, head=False):
@@ -703,6 +703,22 @@ def build_torso():
     V, F = strip(Pp, np.tile([0.0, 0.12, 1.0], (2, 1)), 0.0052, 0.0030, bury=0.002, side=np.tile([1.0, 0, 0], (2, 1)))
     add('zip_pull', V, F, 0, 3, sharp=50)
 
+    # sleeve seam (armscye): piping on the body, a circle about the shoulder pivot's axis so the arm turns inside it
+    thd = np.linspace(-PI / 2, PI / 2, 600)
+    psi = np.linspace(-58, 238, 15) * RAD
+    Ps, Ns = [], []
+    for a in psi:
+        ysm = SHOULDER_Y + 0.0500 * math.sin(a)
+        zsm = 0.0500 * math.cos(a)
+        Rr = torso_pt(thd, np.full_like(thd, ysm))
+        tsm = float(np.interp(zsm, Rr[:, 2], thd))
+        Ps.append(torso_pt(tsm, ysm))
+        Ns.append(param_normal(torso_pt, np.array([tsm]), np.array([ysm]))[0])
+    Ps, Ns = np.array(Ps), np.array(Ns)
+    Vs, Fs = tube(Ps + Ns * 0.0006, 0.0027, sides=3, up=Ns[0], phase=0.0)
+    add('sleeve_seam_L', Vs, Fs, 0, 1)
+    add('sleeve_seam_R', Vs, Fs, 0, 1, mirror=True)
+
     # hood drawcords (white), one a little longer than the other
     for sgn, ylo in ((1, 1.318), (-1, 1.334)):
         ys = np.array([1.398, 1.372, 1.345, ylo])
@@ -879,10 +895,20 @@ def build_legs():
     lips = [(0.0695, 0.0482, 0.0550, 0.004, 0.008), (0.088, 0.0452, 0.0520, 0.004, 0.006)]
     Vs, Fs = limb_shell(LEG_X, rows, LEG_N, top=(KNEE_Y, KN_RX, KN_R, (30, 60), CHILD_CAP), fold=leg_fold_shin,
                         end_rows=lips, end_fan=[LEG_X, 0.090, 0.004])
+    # front-pocket edge: a stitched curve from under the jacket hem round to the side seam, riding on the thigh
+    tp = np.linspace(0, 1, 5)
+    thp = (64 - 60 * tp ** 1.3) * RAD
+    yp = 0.898 - 0.050 * tp ** 0.8
+    rxp = np.interp(yp, [0.800, 0.855, HIP_Y], [0.0700, 0.0728, HP_RX])
+    rzp = np.interp(yp, [0.800, 0.855, HIP_Y], [0.0822, 0.0845, HP_R])
+    Pp = np.stack([LEG_X + rxp * np.cos(thp), yp, 0.003 * (HIP_Y - yp) / 0.1 + rzp * np.sin(thp)], -1)
+    Np = unit(np.stack([np.cos(thp) / rxp, np.zeros(5), np.sin(thp) / rzp], -1))
+    Vp, Fp = strip(Pp, Np, 0.0030, 0.0020, bury=0.003)
     nf = joint_nfix(LEG_X, KNEE_Y, KN_RX, KN_R)
     for sgn, lt, ls in ((1, 5, 6), (-1, 7, 8)):
         sfx = '_L' if sgn > 0 else '_R'
         add('thigh' + sfx, Vt, Ft, lt, 2, nfix=nf, mirror=sgn < 0)
+        add('pocket_edge' + sfx, Vp, Fp, lt, 2, sharp=55, mirror=sgn < 0)
         add('shin' + sfx, Vs, Fs, ls, 2, sharp=58, nfix=nf, mirror=sgn < 0)
 
 
@@ -1048,7 +1074,7 @@ def sdf_nose_shell(p):
 
 
 HEAD_AZ = [0, 5, 10, 15, 20, 26, 32, 39, 47, 56, 67, 80, 95, 115, 145]
-HEAD_EL = [46, 36, 28.5, 22, 16.5, 11.5, 6.5, 1.5, -3.5, -8.5, -13.5, -18.5, -23.5, -28.5, -33.5, None, None, None,
+HEAD_EL = [60, 46, 36, 28.5, 22, 16.5, 11.5, 6.5, 1.5, -3.5, -8.5, -13.5, -18.5, -23.5, -28.5, -33.5, None, None, None,
            -50.5, -55, -60, -65, -71, -77]
 NECK_Y = [1.434, 1.398]
 
@@ -1249,36 +1275,41 @@ def _eye_surface_R(u, v, lift):
 
 
 def build_ears():
-    c25, s25 = math.cos(24 * RAD), math.sin(24 * RAD)
-    l = np.array([c25, 0.0, s25])                  # lateral-and-forward: the concha faces this way
+    """Ear as a relief over an egg-shaped plate: rolled helix round the top and back, antihelix ridge, deep concha
+    opening forward to a small tragus, soft lobe.  phi: 0 = forward, 90 = up, 180 = back, 270 = down."""
+    c24, s24 = math.cos(26 * RAD), math.sin(26 * RAD)
+    l = np.array([c24, 0.0, s24])                  # out of the ear: sideways and a little forward
     tb = 9 * RAD
     uv = np.array([0.0, math.cos(tb), -math.sin(tb)])     # up, raked back
-    wv = unit(np.cross(uv, l))
-    E = np.array([0.0888, 1.5740, -0.0170])
-    ra, rb, rc = 0.0072, 0.0172, 0.0290
+    wv = unit(np.cross(l, uv))                     # forward along the ear
+    uv = np.cross(wv, l)
+    E = np.array([0.0862, 1.5745, -0.0185])
+    n = 16
+    ph = TAU * np.arange(n) / n
+    cph, sph = np.cos(ph), np.sin(ph)
+    rw = np.where(cph >= 0, 0.0125, 0.0185)        # short to the front (where it joins the head), long to the back
+    ru = np.where(sph >= 0, 0.0320, 0.0275)
 
-    def sdf(p):
-        q = p - E
-        loc = np.stack([q @ l, q @ wv, q @ uv], -1)
-        d = sd_ellipsoid(loc, (0, 0, 0), (ra, rb, rc))
-        d = smin(d, sd_ellipsoid(loc, (-0.0030, 0.0050, -0.0170), (0.0052, 0.0105, 0.0120)), 0.006)       # lobe
-        d = smax(d, -sd_ellipsoid(loc, (0.0084, 0.0034, 0.0015), (0.0072, 0.0078, 0.0150)), 0.0030)       # concha
-        return d
-    n = 12
-    al = TAU * np.arange(n) / n
-    O = E - l * 0.0030
-    rows = []
-    for beta in (22, 46, 72, 98, 128):
-        b = beta * RAD
-        loc = np.stack([np.full(n, math.cos(b)) * ra, math.sin(b) * np.cos(al) * rb, math.sin(b) * np.sin(al) * rc], -1)
-        Dr = unit(loc[:, 0:1] * l + loc[:, 1:2] * wv + loc[:, 2:3] * uv)
-        t, hit = cast(sdf, O, Dr, 0.05, n=64)
-        rows.append(O + Dr * t[:, None])
+    def ang(c, wdt):                               # weight of the sector centred on angle c (deg)
+        return np.exp(-(wrap_pi(ph - c * RAD) / (wdt * RAD)) ** 2)
+    rear = np.clip(1.25 * (ang(95, 60) + ang(180, 55) + ang(240, 40)), 0, 1)      # where the rolled rim runs
+    lobe = ang(275, 34)
+    front = ang(0, 42)
+    #  ring radius, height of the relief above the plate
+    rings = [(0.26, 0.0010 + 0.0006 * front),                                                   # concha floor
+             (0.48, 0.0016 + 0.0032 * np.clip(ang(125, 45) + ang(200, 45), 0, 1) + 0.0030 * lobe),   # antihelix
+             (0.68, 0.0022 + 0.0006 * rear + 0.0040 * lobe + 0.0034 * ang(-8, 15)),              # inner wall / tragus
+             (0.86, 0.0030 + 0.0064 * rear + 0.0030 * lobe - 0.0010 * front),                    # helix crest
+             (1.00, 0.0028 + 0.0042 * rear + 0.0016 * lobe - 0.0012 * front),                    # rim
+             (0.97, -0.0022 + 0.0006 * rear),                                                    # back of the rim
+             (0.62, -0.0058)]                                                                    # back, into the head
+    R = []
+    for rho, h in rings:
+        R.append(E + wv * (rho * rw * cph)[:, None] + uv * (rho * ru * sph)[:, None] + l * np.broadcast_to(h, (n,))[:, None])
     sb = SB()
-    idx = sb.grid(np.stack(rows))
-    t0, _ = cast(sdf, O, l, 0.03)
-    sb.fan(idx[0], O + l * t0)
-    sb.fan(idx[-1], O - l * 0.010)
+    idx = sb.grid(np.stack(R))
+    sb.fan(idx[0], E + wv * 0.0015 - uv * 0.002 + l * 0.0004)
+    sb.fan(idx[-1], E - l * 0.0085)
     V, F = sb.out()
     add('ear_L', V, F, 0, 0, head=True)
     add('ear_R', V, F, 0, 0, mirror=True, head=True)
@@ -1314,12 +1345,109 @@ def hair_T(az, el):
     return t
 
 
-HAIR_N = 46
-HAIR_PART = 36 * RAD        # azimuth of the parting (on the character's left)
-HAIR_S = [0.13, 0.32, 0.50, 0.67, 0.82, 0.93, 1.0]
+HAIR_N = 36                 # columns of the main mass
+HAIR_PART = 36.0            # azimuth of the parting at the front hairline (deg, on the character's left)
+HAIR_S = [0.16, 0.36, 0.56, 0.74, 0.88, 0.955]
+# The haircut is one smooth mass (parting on the left, a little more volume on the swept side) with locks growing
+# out of it wherever the hair ends or changes direction: a fringe swept to the right, flat layers across the top,
+# short locks to the left of the parting, pointed ends at the temples, in front of and behind the ears, a shelf of
+# longer locks down the back and a row of short ones along the nape.
+# (root az, el) -> (tip az, el) in degrees seen from HEAD_C (az 0 = front, + = the character's left), half width,
+# lift over the mass at root / tip, sideways bow, outward flick of the tip, style (s = shingle, h = hanging).
+HAIR_LOCKS = [
+    # fringe, swept to the right across the forehead (first = lowest)
+    ((30, 52), (9, 38), 0.0125, 0.0004, 0.0018, -0.05, 0.0020, 's'),
+    ((27, 56), (-13, 36), 0.0150, 0.0008, 0.0026, -0.07, 0.0030, 's'),
+    ((31, 60), (-35, 34), 0.0165, 0.0012, 0.0032, -0.09, 0.0035, 's'),
+    ((41, 63), (-56, 35), 0.0170, 0.0012, 0.0028, -0.08, 0.0030, 's'),
+    # upper layer on the swept (right) side
+    ((-38, 60), (-58, 37), 0.0150, -0.0015, 0.0022, -0.06, 0.0028, 'h'),
+    ((-66, 63), (-84, 38), 0.0160, -0.0015, 0.0022, -0.03, 0.0025, 'h'),
+    ((-97, 63), (-111, 37), 0.0160, -0.0015, 0.0022, 0.02, 0.0025, 'h'),
+    ((-126, 59), (-138, 33), 0.0155, -0.0015, 0.0022, 0.04, 0.0025, 'h'),
+    # left of the parting
+    ((42, 47), (62, 38), 0.0120, -0.0015, 0.0020, 0.10, 0.0030, 'h'),
+    ((52, 55), (80, 35), 0.0140, -0.0015, 0.0020, 0.08, 0.0025, 'h'),
+    ((77, 60), (100, 36), 0.0150, -0.0015, 0.0020, 0.05, 0.0025, 'h'),
+    ((105, 61), (122, 33), 0.0150, -0.0015, 0.0020, 0.02, 0.0025, 'h'),
+    ((134, 57), (145, 30), 0.0150, -0.0015, 0.0020, 0.00, 0.0025, 'h'),
+    # right side: temple, in front of the ear, over the ear, behind the ear
+    ((-50, 42), (-63, 27), 0.0120, -0.0020, 0.0015, -0.10, 0.0030, 'h'),
+    ((-70, 42), (-84, -7), 0.0090, -0.0020, 0.0010, 0.05, 0.0020, 'h'),
+    ((-91, 42), (-104, 21), 0.0125, -0.0020, 0.0015, 0.00, 0.0035, 'h'),
+    ((-113, 40), (-124, 5), 0.0125, -0.0020, 0.0015, -0.06, 0.0035, 'h'),
+    # left side
+    ((72, 40), (84, -7), 0.0090, -0.0020, 0.0010, -0.05, 0.0020, 'h'),
+    ((93, 39), (104, 21), 0.0120, -0.0020, 0.0015, 0.00, 0.0035, 'h'),
+    ((115, 37), (125, 5), 0.0125, -0.0020, 0.0015, 0.06, 0.0035, 'h'),
+    # back: a shelf of longer locks
+    ((150, 43), (141, 5), 0.0180, -0.0020, 0.0030, 0.05, 0.0040, 'h'),
+    ((165, 46), (161, 1), 0.0190, -0.0020, 0.0032, 0.03, 0.0040, 'h'),
+    ((181, 47), (181, -1), 0.0190, -0.0020, 0.0034, -0.02, 0.0045, 'h'),
+    ((-164, 45), (-159, 1), 0.0190, -0.0020, 0.0032, -0.03, 0.0040, 'h'),
+    ((-149, 42), (-141, 5), 0.0180, -0.0020, 0.0030, -0.05, 0.0040, 'h'),
+    # nape: short pointed locks along the neckline
+    ((133, 12), (130, -17), 0.0115, -0.0015, 0.0010, 0.05, 0.0030, 'h'),
+    ((148, 11), (147, -31), 0.0125, -0.0015, 0.0010, 0.03, 0.0040, 'h'),
+    ((164, 10), (166, -36), 0.0130, -0.0015, 0.0010, 0.04, 0.0045, 'h'),
+    ((180, 10), (179, -40), 0.0130, -0.0015, 0.0010, -0.03, 0.0050, 'h'),
+    ((-164, 10), (-165, -35), 0.0130, -0.0015, 0.0010, -0.04, 0.0045, 'h'),
+    ((-148, 11), (-146, -32), 0.0125, -0.0015, 0.0010, -0.03, 0.0040, 'h'),
+    ((-133, 12), (-130, -17), 0.0115, -0.0015, 0.0010, -0.05, 0.0030, 'h')]
+
+
+def dir_azel(az, el):
+    a, e = np.asarray(az, float) * RAD, np.asarray(el, float) * RAD
+    return np.stack([np.cos(e) * np.sin(a), np.sin(e), np.cos(e) * np.cos(a)], -1)
+
+
+def azel_of(D):
+    return np.arctan2(D[..., 0], D[..., 2]), np.arcsin(np.clip(D[..., 1], -1, 1))
+
+
+def cap_T(D):
+    """Thickness of the main hair mass that the locks grow out of."""
+    az, el = azel_of(D)
+    return 0.86 * hair_T(az, el)
+
+
+def hair_lock(root, tip, half_w, lift0, lift1, bow=0.0, flick=0.0, style='h', n=None):
+    """A leaf-shaped lock lying on the hair: root sunk into the mass, widest a third of the way along, pointed tip.
+    'h' (hanging) is a shallow tent; 's' (shingle) shows its leading edge and tucks the trailing one under."""
+    D0, D1 = dir_azel(*root), dir_azel(*tip)
+    om = math.acos(float(np.clip(D0 @ D1, -1, 1)))
+    side0 = unit(np.cross(D0, D1))
+    n = n or (6 if om > 0.80 else 5)                              # long locks get one more station
+    t = np.linspace(0.0, 1.0, n) ** 0.9
+    Dp = unit((np.sin((1 - t) * om)[:, None] * D0 + np.sin(t * om)[:, None] * D1) / math.sin(om)
+              + side0 * (bow * np.sin(PI * t))[:, None])
+    past = smoothstep(-0.03, 0.05, hairline_el(azel_of(Dp)[0]) - azel_of(Dp)[1])       # 1 where the lock is past the hairline
+    under = cap_T(Dp) * (1.0 - 0.55 * past)                                           # there it hangs closer to the skin
+    r = skull_r(Dp) + under + lift0 + (lift1 - lift0) * smoothstep(0.0, 0.45, t) + 0.0012 * np.sin(PI * t) + flick * t ** 3
+    P = HEAD_C + Dp * r[:, None]
+    T = np.empty_like(P)
+    T[1:-1] = P[2:] - P[:-2]
+    T[0] = P[1] - P[0]
+    T[-1] = P[-1] - P[-2]
+    T = unit(T)
+    S = unit(np.cross(Dp, T))
+    w = 1.25 * half_w * (0.40 + 0.60 * smoothstep(0.0, 0.40, t)) * (1.0 - 0.90 * t ** 2.3)
+    fade = (1.0 - 0.6 * t ** 2) * (0.12 + 0.88 * smoothstep(0.0, 0.34, t))       # the root grows out of the mass
+    if style == 's':
+        th, ridge, dl, dr = 0.0022, 0.55, 0.0042, 0.0012
+    else:
+        th, ridge, dl, dr = 0.0026, 0.0, 0.0034, 0.0034
+    rows = np.stack([P - S * w[:, None] - Dp * (dl * fade)[:, None], P + Dp * (th * fade)[:, None] + S * (ridge * w)[:, None],
+                     P + S * w[:, None] - Dp * (dr * fade)[:, None], P - Dp * (0.0055 * fade)[:, None]], 1)
+    sb = SB()
+    idx = sb.grid(rows)
+    sb.fan(idx[0], P[0] - T[0] * 0.006 - Dp[0] * 0.004)
+    sb.fan(idx[-1], P[-1] + T[-1] * max(2.2 * float(w[-1]), 0.004) + Dp[-1] * 0.4 * flick)
+    return sb.out()
 
 
 def build_hair():
+    # ---- the main mass: a cap that stops a little short of the hairline (the locks finish it), with the parting
     tilt = 22 * RAD
     a_ax = np.array([0.0, math.cos(tilt), -math.sin(tilt)])
     f_ax = np.array([0.0, math.sin(tilt), math.cos(tilt)])
@@ -1329,58 +1457,70 @@ def build_hair():
     def dirs(al, be):
         return (a_ax * np.cos(be)[..., None]
                 + np.sin(be)[..., None] * (np.cos(al)[..., None] * f_ax + np.sin(al)[..., None] * l_ax))
-
-    def azel(D):
-        return np.arctan2(D[..., 0], D[..., 2]), np.arcsin(np.clip(D[..., 1], -1, 1))
     lo = np.full(HAIR_N, 0.15)
     hi = np.full(HAIR_N, 2.6)
     for _ in range(40):
         mid = 0.5 * (lo + hi)
-        az, el = azel(dirs(alpha, mid))
+        az, el = azel_of(dirs(alpha, mid))
         inside = el > hairline_el(az)
         lo = np.where(inside, mid, lo)
         hi = np.where(inside, hi, mid)
-    rs = np.random.RandomState(7)
     b_edge = 0.5 * (lo + hi)
-    # clump pattern: groove columns every 2-4 columns
-    groove = np.zeros(HAIR_N)
-    k = 0
-    while k < HAIR_N:
-        groove[k] = 1.0
-        k += int(rs.choice([2, 3, 3, 4]))
-    clump = np.cumsum(groove).astype(int)                   # columns between two grooves form one lock of hair
-    lift = (1.0 + 0.26 * (rs.rand(int(clump.max()) + 1) - 0.5))[clump]
-    b_edge = b_edge * (1.0 + 0.05 * (rs.rand(int(clump.max()) + 1) - 0.5))[clump]      # locks end at slightly different lengths
-    az_e, _ = azel(dirs(alpha, b_edge))
-    dpart = wrap_pi(az_e - HAIR_PART) / RAD                 # < 0: the side the fringe is swept to
+    az_e, _ = azel_of(dirs(alpha, b_edge))
+    dpart = wrap_pi(az_e - HAIR_PART * RAD) / RAD                 # < 0: the side the hair is swept to
     part = int(np.argmin(np.abs(dpart)))
-    groove[part] = 2.1
-    groove[(part + 1) % HAIR_N] = groove[(part - 1) % HAIR_N] = 0.0
-    lift = lift + 0.24 * np.exp(-((dpart + 20.0) / 24.0) ** 2) - 0.12 * np.exp(-((dpart - 13.0) / 13.0) ** 2)
+    lift = 1.0 + 0.16 * np.exp(-((dpart + 22.0) / 26.0) ** 2) - 0.10 * np.exp(-((dpart - 13.0) / 13.0) ** 2)
     rows = []
     for s in HAIR_S:
-        be = b_edge * s
-        D = dirs(alpha, be)
-        az, el = azel(D)
-        T = hair_T(az, el) * (1.0 + (lift - 1.0) * smoothstep(0.14, 0.45, s))
-        a = np.abs(wrap_pi(az)) / RAD
-        e_edge = (0.0060 + 0.0050 * np.exp(-(a / 50.0) ** 2)) * lift
-        tt = T + (e_edge - T) * smoothstep(0.55, 1.0, s)
-        tt = tt * (1.0 - (0.20 + 0.18 * s) * groove * smoothstep(0.14, 0.45, s))
+        D = dirs(alpha, b_edge * s)
+        tt = cap_T(D) * (1.0 + (lift - 1.0) * smoothstep(0.12, 0.45, s))
+        tt = tt + (0.0045 - tt) * smoothstep(0.62, 1.0, s)
+        groove = np.zeros(HAIR_N)
+        groove[part] = 0.50
+        tt = tt * (1.0 - groove * smoothstep(0.10, 0.40, s))
         rows.append(HEAD_C + D * (skull_r(D) + tt)[:, None])
-    be = b_edge * 0.975
-    D = dirs(alpha, be)
-    rows.append(HEAD_C + D * (skull_r(D) + 0.0006)[:, None])
-    be = b_edge * 0.94
-    D = dirs(alpha, be)
+    D = dirs(alpha, b_edge * 0.94)
+    rows.append(HEAD_C + D * (skull_r(D) + 0.0005)[:, None])
+    D = dirs(alpha, b_edge * 0.90)
     rows.append(HEAD_C + D * (skull_r(D) - 0.006)[:, None])
     sb = SB()
     idx = sb.grid(np.stack(rows))
-    az0, el0 = azel(a_ax)
-    sb.fan(idx[0], HEAD_C + a_ax * (float(skull_r(a_ax)) + float(hair_T(az0, el0))))
+    sb.fan(idx[0], HEAD_C + a_ax * (float(skull_r(a_ax)) + float(cap_T(a_ax))))
     V, F = sb.out()
-    add('hair', V, F, 0, 4, head=True)
-    HEAD['hair_top'] = float(V[:, 1].max())
+    add('hair_cap', V, F, 0, 4, head=True)
+    allV, allF = [V], [F]
+    # ---- the locks
+    for root, tip, hw, l0, l1, bow, flick, style in HAIR_LOCKS:
+        V, F = hair_lock(root, tip, hw, l0, l1, bow, flick, style)
+        add('hair_lock', V, F, 0, 4, head=True)
+        allV.append(V)
+        allF.append(F)
+    # envelope of the whole haircut, for anything that has to sit over it (the beanie)
+    off = 0
+    tris = []
+    for V, F in zip(allV, allF):
+        tris += [tuple(int(i) + off for i in t3) for t3 in tri_list(F)]
+        off += len(V)
+    HEAD['hair_bvh'] = BVHTree.FromPolygons([tuple(v) for v in np.concatenate(allV)], tris)
+    HEAD['hair_mesh'] = (np.concatenate(allV), tris)
+    HEAD['hair_top'] = float(max(V[:, 1].max() for V in allV))
+
+
+def hair_envelope(D, spread=0.12):
+    """Largest distance from HEAD_C at which the haircut is met in a cone around each direction D (n, 3)."""
+    D = np.asarray(D, float).reshape(-1, 3)
+    out = np.zeros(len(D))
+    g = np.linspace(-1.0, 1.0, 5)
+    for i, d in enumerate(D):
+        a = unit(np.cross(d, (0.3, 0.2, 0.93)))
+        b = np.cross(d, a)
+        for da in g:
+            for db in g:
+                dd = unit(d + spread * (da * a + db * b))
+                loc, nrm, fi, dist = HEAD.get('all_hair_bvh', HEAD['hair_bvh']).ray_cast(Vector(HEAD_C + dd * 0.30), Vector(-dd), 0.30)
+                if loc is not None:
+                    out[i] = max(out[i], 0.30 - dist)
+    return out
 
 
 BEANIE_N = 28
@@ -1397,7 +1537,7 @@ def build_beanie():
 
     def Rb(el):
         D = D_of(el)
-        return D, skull_r(D) + hair_T(az, el) * 1.06 + 0.0045
+        return D, np.maximum(skull_r(D) + hair_T(az, el) * 1.06, hair_envelope(D) + 0.0015) + 0.0045
     rows = []
     for u in (0.26, 0.52, 0.77, 1.0):
         el = PI / 2 - (PI / 2 - e_c) * u
@@ -1421,48 +1561,111 @@ def build_beanie():
     sb = SB()
     idx = sb.grid(np.stack(rows))
     up = np.array([0.0, 1.0, 0.0])
-    sb.fan(idx[0], HEAD_C + up * (float(skull_r(up)) + 0.0150 * 1.06 + 0.0045 + 0.019) + np.array([0, 0, -0.022]))
+    top_r = max(float(skull_r(up)) + 0.0150 * 1.06, float(hair_envelope(up)[0]), float(hair_envelope(unit([0, 1.0, -0.2]))[0]))
+    sb.fan(idx[0], HEAD_C + up * (top_r + 0.0045 + 0.019) + np.array([0, 0, -0.022]))
     sb.fan(idx[-1], HEAD_C + np.array([0.0, 0.035, -0.005]))        # closes the shell inside the skull
     V, F = sb.out()
     add('beanie', V, F, 0, 7, head=True)
     HEAD['beanie_top'] = float(V[:, 1].max())
 
 
-LONG_N = 13
+LONG_N = 11                 # columns of the long hair's inner curtain
+LONG_Z0 = -0.012            # the long hair hangs around this vertical axis (head space)
+_LK_Y = [1.396, 1.418, 1.455, 1.505, 1.565, 1.625, 1.668]
+_LK_A = [0.1100, 0.1170, 0.1180, 0.1140, 0.1100, 0.1045, 0.0820]
+_LK_B = [0.1150, 0.1230, 0.1240, 0.1190, 0.1150, 0.1130, 0.0880]
+# Long locks: azimuth at root -> tip (deg, 0 = front, 180 = back), tip height, half width, layer (0 under, 1 over).
+# Shorter locks lie over longer ones, so the hem is a row of pointed ends at different heights.
+LONG_LOCKS = [(86, 80, 1.432, 0.0160, 1), (101, 99, 1.398, 0.0190, 0), (117, 119, 1.452, 0.0185, 1),
+              (133, 133, 1.392, 0.0195, 0), (149, 151, 1.438, 0.0190, 1), (165, 164, 1.388, 0.0200, 0),
+              (181, 182, 1.462, 0.0195, 1), (197, 198, 1.390, 0.0200, 0), (213, 211, 1.441, 0.0190, 1),
+              (229, 229, 1.394, 0.0195, 0), (245, 243, 1.455, 0.0185, 1), (260, 262, 1.400, 0.0190, 0),
+              (275, 281, 1.428, 0.0160, 1)]
+
+
+def long_rho(az, y):
+    """Outer radius of the long hair about its axis: an A-line bob that always clears the short haircut."""
+    az = np.asarray(az, float)
+    y = np.asarray(y, float)
+    a = pchip(_LK_Y, _LK_A, y)
+    b = pchip(_LK_Y, _LK_B, y)
+    rho = 1.0 / np.sqrt((np.sin(az) / a) ** 2 + (np.cos(az) / b) ** 2)
+    out = np.array(np.broadcast_to(rho, np.broadcast(az, y).shape), float)
+    azf, yf = np.broadcast_arrays(az, y)
+    flat = out.reshape(-1)
+    for i, (aa, yy) in enumerate(zip(azf.reshape(-1), yf.reshape(-1))):
+        if yy < 1.47:
+            continue
+        best = 0.0
+        for da in (-0.09, 0.0, 0.09):
+            for dy in (-0.012, 0.0, 0.012):
+                d = np.array([math.sin(aa + da), 0.0, math.cos(aa + da)])
+                o = np.array([0.0, yy + dy, LONG_Z0]) + d * 0.25
+                loc, nrm, fi, dist = HEAD['hair_bvh'].ray_cast(Vector(o), Vector(-d), 0.25)
+                if loc is not None:
+                    best = max(best, 0.25 - dist)
+        flat[i] = max(flat[i], best + 0.0035)
+    return flat.reshape(out.shape)
+
+
+def long_pt(az, y, rho):
+    return np.stack([rho * np.sin(az), np.broadcast_to(y, np.shape(rho)), LONG_Z0 + rho * np.cos(az)], -1)
 
 
 def build_long_hair():
-    ys = np.array([1.668, 1.625, 1.565, 1.505, 1.455, 1.418, 1.396])
-    ah = pchip([1.396, 1.418, 1.455, 1.505, 1.565, 1.625, 1.668], [0.1100, 0.1170, 0.1180, 0.1140, 0.1100, 0.1045, 0.0820], ys)
-    bh = pchip([1.396, 1.418, 1.455, 1.505, 1.565, 1.625, 1.668], [0.1150, 0.1230, 0.1240, 0.1190, 0.1150, 0.1130, 0.0880], ys)
-    z0 = -0.012
-    az = np.linspace(78, 282, LONG_N) * RAD
-    a_fold = np.abs(wrap_pi(az)) / RAD                     # 78 .. 180
-    rs = np.random.RandomState(11)
-    grv = np.where(np.arange(LONG_N) % 2 == 1, -0.0028, 0.0012) * (0.7 + 0.6 * rs.rand(LONG_N))
-    grv[0] = grv[-1] = 0.0
-    th = 0.0045 + 0.0235 * smoothstep(78, 112, a_fold)
+    # ---- inner curtain: gives the hair its body and closes the gaps between the locks
+    ys = np.array([1.655, 1.600, 1.535, 1.470, 1.425])
+    az = np.linspace(82, 278, LONG_N) * RAD
+    a_fold = np.abs(wrap_pi(az)) / RAD
+    th = 0.0045 + 0.0200 * smoothstep(82, 114, a_fold)
     outer, inner = [], []
     for k, y in enumerate(ys):
-        rho = 1.0 / np.sqrt((np.sin(az) / ah[k]) ** 2 + (np.cos(az) / bh[k]) ** 2)
-        g = grv * (0.25 if k == 0 else 1.0)
-        ro = rho + g
-        ri = rho - th * (0.55 if k == len(ys) - 1 else 1.0)
-        yo = np.full(LONG_N, y)
-        if k == len(ys) - 1:
-            yo = yo + 0.004 * rs.rand(LONG_N)
-        outer.append(np.stack([ro * np.sin(az), yo, z0 + ro * np.cos(az)], -1))
-        inner.append(np.stack([ri * np.sin(az), yo + (0.010 if k == len(ys) - 1 else 0.0), z0 + ri * np.cos(az)], -1))
-    outer = np.stack(outer)
-    inner = np.stack(inner)[:, ::-1]
-    loop = np.concatenate([outer, inner], 1)
+        rho = long_rho(az, y) - 0.0030
+        if k == 0:
+            rho = rho - 0.016                               # the top hides inside the short hair
+        outer.append(long_pt(az, y, rho))
+        inner.append(long_pt(az, y + (0.008 if k == len(ys) - 1 else 0.0), rho - th * (0.6 if k == len(ys) - 1 else 1.0)))
+    loop = np.concatenate([np.stack(outer), np.stack(inner)[:, ::-1]], 1)
     sb = SB()
     idx = sb.grid(loop)
-    n = LONG_N
     for row in (idx[0], idx[-1]):
-        sb.strip(row[:n], row[n:][::-1])
+        sb.strip(row[:LONG_N], row[LONG_N:][::-1])
     V, F = sb.out()
     add('long_hair', V, F, 0, 6, head=True)
+    hv, ht = HEAD['hair_mesh']
+    allV, tris = [hv, V], list(ht) + [tuple(int(i) + len(hv) for i in t3) for t3 in tri_list(F)]
+    off = len(hv) + len(V)
+    # ---- the locks
+    for az0, az1, ytip, hw, layer in LONG_LOCKS:
+        n = 6
+        t = np.linspace(0.0, 1.0, n)
+        y = 1.662 + (ytip - 1.662) * t ** 0.92
+        a = (az0 + (az1 - az0) * t ** 1.5) * RAD
+        lift = (0.0060 if layer else 0.0012) * smoothstep(0.0, 0.25, t) - 0.014 * (1.0 - smoothstep(0.0, 0.16, t))
+        rho = long_rho(a, y) + lift - 0.010 * t ** 4 * (1.0 if layer == 0 else -0.4)       # under locks curl in, over locks flick out
+        P = long_pt(a, y, rho)
+        N = np.stack([np.sin(a), np.zeros(n), np.cos(a)], -1)
+        T = np.empty_like(P)
+        T[1:-1] = P[2:] - P[:-2]
+        T[0] = P[1] - P[0]
+        T[-1] = P[-1] - P[-2]
+        T = unit(T)
+        S = unit(np.cross(N, T))
+        w = hw * (0.55 + 0.45 * smoothstep(0.0, 0.30, t)) * (1.0 - 0.92 * t ** 2.6)
+        fade = 1.0 - 0.5 * t ** 2
+        rows = np.stack([P - S * w[:, None] - N * (0.0040 * fade)[:, None], P + N * (0.0034 * fade)[:, None] + S * (0.15 * w)[:, None],
+                         P + S * w[:, None] - N * (0.0040 * fade)[:, None], P - N * (0.0075 * fade)[:, None]], 1)
+        sb = SB()
+        idx = sb.grid(rows)
+        sb.fan(idx[0], P[0] - T[0] * 0.006 - N[0] * 0.004)
+        sb.fan(idx[-1], P[-1] + T[-1] * max(2.4 * float(w[-1]), 0.006))
+        V, F = sb.out()
+        add('long_lock', V, F, 0, 6, head=True)
+        allV.append(V)
+        tris += [tuple(int(i) + off for i in t3) for t3 in tri_list(F)]
+        off += len(V)
+    # short and long hair together: what a hat has to clear
+    HEAD['all_hair_bvh'] = BVHTree.FromPolygons([tuple(v) for v in np.concatenate(allV)], tris)
 
 
 # =============================================================================
@@ -1476,7 +1679,7 @@ FINGERS = [(0.0285, 3.0, 0.090, 0.038, 0.023, 0.019, 0.0088, 0.0073),     # inde
            (-0.0088, -2.0, 0.088, 0.039, 0.024, 0.019, 0.0086, 0.0071),   # ring
            (-0.0262, -5.0, 0.080, 0.031, 0.018, 0.017, 0.0077, 0.0064)]   # little
 #        hand-local (L along the hand, n toward the palm side, z toward the thumb side)
-THUMB = [(0.020, 0.005, 0.020), (0.050, 0.013, 0.042), (0.072, 0.024, 0.054), (0.087, 0.033, 0.060)]   # CMC, MCP, IP, tip centre
+THUMB = [(0.020, 0.003, 0.020), (0.050, 0.013, 0.042), (0.072, 0.024, 0.054), (0.087, 0.033, 0.060)]   # CMC, MCP, IP, tip centre
 THUMB_R = (0.0150, 0.0118, 0.0102, 0.0090)
 # The relaxed curl of the fingers is the curl that rests them on the take-away cup, so the same hand reads as
 # "hanging loose" without the cup and "holding" with it.  Cup axis in the hand's (L, n) plane, cup along +Z:
@@ -1590,8 +1793,8 @@ def build_hands():
         d = sd_rbox(q, (0.042, 0.0020, 0.0010), (0.0400, 0.0100, 0.0372), 0.0098)
         w = np.stack([q[..., 0], q[..., 1] * (0.0250 / 0.0180), q[..., 2]], -1)
         d = smin(d, sd_capsule(w, np.array([-0.040, 0.0, 0.0]), np.array([0.012, 0.0, 0.0]), 0.0250) * 0.72, 0.014)   # wrist
-        d = smin(d, sd_capsule(q, T0, T1, THUMB_R[0] - 0.0015, THUMB_R[1] - 0.0008), 0.010)        # thumb metacarpal
-        d = smin(d, sd_ellipsoid(q, (0.038, 0.0105, 0.0250), (0.0230, 0.0085, 0.0135)), 0.008)     # thenar pad
+        d = smin(d, sd_capsule(q, T0, T0 + 0.6 * (T1 - T0), 0.0105, 0.0085), 0.010)                # root of the thumb
+        d = smin(d, sd_ellipsoid(q, (0.038, 0.0100, 0.0260), (0.0250, 0.0095, 0.0150)), 0.008)     # thenar pad
         d = smin(d, sd_ellipsoid(q, (0.046, 0.0065, -0.0270), (0.0300, 0.0085, 0.0120)), 0.009)    # heel of the hand
         heads = [loc(c['K']) + np.array([0.002, 0.0, 0.0]) for c in chains]                           # index .. little
         lob = None
@@ -1668,7 +1871,7 @@ def build_hands():
         s1 = unit(np.cross(tan, n0))
         s2 = np.cross(tan, s1)
         return C + (r * np.cos(ph))[:, None] * s1 + (r * flat * np.sin(ph))[:, None] * s2
-    Rt = np.stack([tring(P0, e0, 0.0100), tring(P0 + 0.55 * (P1 - P0), e0, 0.0130),
+    Rt = np.stack([tring(P0, e0, 0.0110), tring(P0 + 0.55 * (P1 - P0), e0, 0.0134),
                    tring(P1, unit(e0 + e1), THUMB_R[1] * 1.04), tring(P1 + 0.50 * (P2 - P1), e1, 0.0107),
                    tring(P2, unit(e1 + e2), THUMB_R[2] * 1.05), tring(P3, e2, THUMB_R[3]),
                    tring(P3 + 0.66 * THUMB_R[3] * e2, e2, THUMB_R[3] * 0.76)])

@@ -43,32 +43,33 @@ export class Traffic {
     }
     // ---- instanced meshes per body type ----
     const multi = (parts) => ({ setMatrixAt: (i, m) => { for (const p of parts) p.setMatrixAt(i, m); }, instanceMatrix: { set needsUpdate(v) { for (const p of parts) p.instanceMatrix.needsUpdate = v; } } });
+    // Two levels of detail per body type: the light mesh for cars across town, a mid-detail mesh (when the asset
+    // exists) for the ones around the camera. Instances are re-packed every frame, so far-away cars cost nothing.
+    const white = new THREE.Color(1, 1, 1);
     this.sets = TYPES.map((t, ti) => {
       const car = buildCar(t, false);
       const n = Math.max(1, this.cars.filter((c) => c.type === ti).length + this.parked.filter((c) => c.type === ti).length);
       const own = { uBrake: { value: 0 }, uHead: { value: 1 } };
-      let paint, rest, all;
-      if (hasCarAsset(`car_${t}_lod`)) {
-        const I = instancedCarGLB(`car_${t}_lod`, n, own); paint = I.paint; all = I.parts; rest = multi(I.parts.filter((p) => p !== paint));
-      } else {
-        paint = new THREE.InstancedMesh(car.body, skinMaterial(car.skinU, 0xffffff, own), n);
-        const r = new THREE.InstancedMesh(car.rest, restMaterial(own, 0x0b0b0c), n); r.castShadow = true;
-        paint.castShadow = true; paint.receiveShadow = true; all = [paint, r]; rest = multi([r]);
-      }
-      const blob = new THREE.InstancedMesh(blobGeometry(car.spec), blobMaterial(), n); blob.renderOrder = 2; all.push(blob);
-      for (const m of all) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); }
-      return { paint, rest, blob, count: 0 };
+      const level = (name, cap) => {
+        let paint, all;
+        if (name && hasCarAsset(name)) { const I = instancedCarGLB(name, cap, own); paint = I.paint; all = I.parts; }
+        else if (name) return null;
+        else {
+          paint = new THREE.InstancedMesh(car.body, skinMaterial(car.skinU, 0xffffff, own), cap);
+          const r = new THREE.InstancedMesh(car.rest, restMaterial(own, 0x0b0b0c), cap); r.castShadow = true;
+          paint.castShadow = true; paint.receiveShadow = true; all = [paint, r];
+        }
+        paint.setColorAt(0, white);
+        for (const m of all) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.count = 0; scene.add(m); }
+        paint.instanceColor.setUsage(THREE.DynamicDrawUsage);
+        return { paint, rest: multi(all.filter((p) => p !== paint)), all, n: 0, cap };
+      };
+      const far = level(hasCarAsset(`car_${t}_lod`) ? `car_${t}_lod` : null, n), mid = level(`car_${t}_mid`, 40);
+      const blob = new THREE.InstancedMesh(blobGeometry(car.spec), blobMaterial(), n); blob.renderOrder = 2; blob.frustumCulled = false; blob.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(blob);
+      return { far, mid, blob, bn: 0 };
     });
-    for (const list of [this.parked, this.cars]) for (const c of list) {
-      const set = this.sets[c.type]; c.idx = set.count++;
-      set.paint.setColorAt(c.idx, _c.setHex(c.color));
-    }
-    for (const p of this.parked) {
-      const set = this.sets[p.type];
-      terrainPose(_m, p.x, p.z, p.heading);
-      set.paint.setMatrixAt(p.idx, _m); set.rest.setMatrixAt(p.idx, _m); set.blob.setMatrixAt(p.idx, _m);
-    }
-    for (const s of this.sets) { s.paint.instanceColor.needsUpdate = true; }
+    for (const list of [this.parked, this.cars]) for (const c of list) { c.m = new THREE.Matrix4(); c.col = new THREE.Color(c.color); }
+    for (const p of this.parked) terrainPose(p.m, p.x, p.z, p.heading);
     // headlight / taillight sprites for moving traffic
     const gl = [];
     for (let i = 0; i < this.cars.length; i++) gl.push({ p: [0, 0, 0], c: [4.5, 4.2, 3.6], s: 1.0 }, { p: [0, 0, 0], c: [4.0, 0.25, 0.12], s: 0.9 });
@@ -78,6 +79,7 @@ export class Traffic {
     this.grid = new Map();
     for (const p of this.parked) { const k = Math.floor(p.x / 12) * 8192 + Math.floor(p.z / 12); let a = this.grid.get(k); if (!a) this.grid.set(k, (a = [])); a.push(p); }
     this._near = [];
+    this.draw(null);
   }
 
   /** Vehicles (as circles) near a point, for player collision. */
@@ -98,7 +100,7 @@ export class Traffic {
     return out;
   }
 
-  update(dt, player) {
+  update(dt, player, cam) {
     this.time += dt;
     const T = 28, ph = this.time % T;
     const phase = ph < 12 ? 0 : ph < 14 ? 1 : ph < 26 ? 2 : 3;
@@ -134,14 +136,33 @@ export class Traffic {
         c.x = isZ ? lane.line : c.s; c.z = isZ ? c.s : lane.line;
         const heading = isZ ? (dir > 0 ? 0 : Math.PI) : (dir > 0 ? Math.PI / 2 : -Math.PI / 2);
         const y = terrainPose(_m, c.x, c.z, heading);
-        const set = this.sets[c.type];
-        set.paint.setMatrixAt(c.idx, _m); set.rest.setMatrixAt(c.idx, _m); set.blob.setMatrixAt(c.idx, _m);
+        c.m.copy(_m);
         const fx = Math.sin(heading), fz = Math.cos(heading);
         gp.setXYZ(gi++, c.x + fx * 2.3, y + 0.72, c.z + fz * 2.3);
         gp.setXYZ(gi++, c.x - fx * 2.35, y + 0.82, c.z - fz * 2.35);
       }
     }
     gp.needsUpdate = true;
-    for (const s of this.sets) { s.paint.instanceMatrix.needsUpdate = true; s.rest.instanceMatrix.needsUpdate = true; s.blob.instanceMatrix.needsUpdate = true; }
+    this.draw(cam);
+  }
+  /** Pack the visible cars into the instance buffers: nearest in mid detail, the rest light, the far ones not at all. */
+  draw(cam) {
+    const cx = cam ? cam.position.x : 0, cy = cam ? cam.position.y : 0, cz = cam ? cam.position.z : 0;
+    for (const s of this.sets) { s.far.n = 0; if (s.mid) s.mid.n = 0; s.bn = 0; }
+    for (let pass = 0; pass < 2; pass++) {
+      const list = pass ? this.cars : this.parked, lim = pass ? 900 : 700;
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i], s = this.sets[c.type], dx = c.x - cx, dz = c.z - cz;
+        const d2 = cam ? dx * dx + dz * dz + cy * cy * 0.25 : 1e6;
+        if (cam && dx * dx + dz * dz > lim * lim) continue;
+        const L = s.mid && d2 < 62 * 62 && s.mid.n < s.mid.cap ? s.mid : s.far, k = L.n++;
+        L.paint.setMatrixAt(k, c.m); L.rest.setMatrixAt(k, c.m); L.paint.setColorAt(k, c.col);
+        if (d2 < 260 * 260) s.blob.setMatrixAt(s.bn++, c.m);
+      }
+    }
+    for (const s of this.sets) {
+      for (const L of [s.far, s.mid]) { if (!L) continue; for (const m of L.all) m.count = L.n; L.paint.instanceMatrix.needsUpdate = true; L.rest.instanceMatrix.needsUpdate = true; L.paint.instanceColor.needsUpdate = true; }
+      s.blob.count = s.bn; s.blob.instanceMatrix.needsUpdate = true;
+    }
   }
 }

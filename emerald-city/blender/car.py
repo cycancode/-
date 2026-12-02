@@ -3,6 +3,7 @@
     /home/user/.bpy/bin/python car.py              # hero coupe + the three traffic LODs
     /home/user/.bpy/bin/python car.py hero         # only the hero coupe
     /home/user/.bpy/bin/python car.py lod          # only the LODs (coupe_lod / sedan_lod / suv_lod also work)
+    /home/user/.bpy/bin/python car.py mid          # only the mid-detail traffic cars (coupe_mid / sedan_mid / suv_mid)
 
 Outputs: ../assets/car_coupe.glb, car_coupe_lod.glb, car_sedan_lod.glb, car_suv_lod.glb
 A .blend of each build is saved to $CAR_SCRATCH for car_review.py (review renders);
@@ -28,6 +29,7 @@ import parts
 import interior
 import wheel
 import lod
+import mid
 import studio
 
 ASSETS = os.path.normpath(os.path.join(HERE, '..', 'assets'))
@@ -104,6 +106,15 @@ def main(argv):
             print('%s lod: %d tris' % (nm, geo.tri_count(car)))
             export(os.path.join(ASSETS, 'car_%s_lod.glb' % nm), [car])
             bpy.ops.wm.save_as_mainfile(filepath=os.path.join(SCRATCH, 'car_%s_lod.blend' % nm))
+    mids = [('coupe', lambda: bodymod.coupe_design()), ('sedan', lambda: bodymod.sedan_design(mid=True)),
+            ('suv', lambda: bodymod.suv_design(mid=True))]
+    for nm, fn in mids:
+        if what in ('all', 'mid', nm + '_mid'):
+            reset(opaque_glass=True)
+            car, B = mid.build_mid(fn())
+            print('%s mid: %d tris' % (nm, geo.tri_count(car)))
+            export(os.path.join(ASSETS, 'car_%s_mid.glb' % nm), [car])
+            bpy.ops.wm.save_as_mainfile(filepath=os.path.join(SCRATCH, 'car_%s_mid.blend' % nm))
 
 
 if __name__ == '__main__':

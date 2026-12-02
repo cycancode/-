@@ -207,9 +207,13 @@ SHOTS = {
     'phone':        ('pack', 'phone', 'q34r', 'mustard'),
     'game':         ('scarf', 'walk', 'game', 'red'),
 }
-DEFAULT = ['front', 'q34', 'side', 'back', 'head', 'heads', 'headb', 'hands', 'handsS', 'shoes', 'shoesb', 'kit_bare',
-           'kit_pack', 'kit_pack_b', 'kit_pack_head', 'kit_scarf', 'kit_scarf_b', 'kit_scarf_head', 'walk_side', 'walk_q34',
-           'walk_back', 'extreme_side', 'extreme_q34', 'extreme_back', 'cup_walk', 'cup_close', 'game']
+DEFAULT = ['front', 'q34', 'side', 'back', 'head', 'heads', 'headb', 'ear', 'hands', 'handsS', 'shoes', 'shoesb', 'torso',
+           'torsob', 'hand_palm_L', 'hand_back_L', 'hand_tips_L', 'hand_palm_R', 'hand_back_R', 'hand_rest_R', 'hand_rest_Rb',
+           'hand_cup_palm', 'hand_cup_back', 'hair_front', 'hair_side', 'hair_sideR', 'hair_back', 'hair_back34', 'hair_top',
+           'beanie_front', 'beanie_side', 'beanie_back', 'long_front', 'long_side', 'long_back', 'long_back34', 'long_beanie',
+           'kit_bare', 'kit_pack', 'kit_pack_b', 'kit_pack_head', 'kit_scarf', 'kit_scarf_b', 'kit_scarf_head', 'walk_side',
+           'walk_q34', 'walk_back', 'extreme_side', 'extreme_q34', 'extreme_back', 'cup_walk', 'cup_close', 'game']
+BACKFACE = DEFAULT + ['extreme_sideR', 'kit_all', 'phone', 'handsR', 'legs']        # shots for the --backface check
 
 
 def g2b(p):
@@ -411,7 +415,7 @@ def main():
         res = tuple(int(x) for x in args[i + 1].split('x'))
         del args[i:i + 2]
     tag = args[0]
-    shots = args[1:] or DEFAULT
+    shots = args[1:] or (BACKFACE if mode == 'backface' else DEFAULT)
     os.makedirs(OUT, exist_ok=True)
     data = load()
     sc, mat, mat_ao, mat_bf = setup(samples, res)

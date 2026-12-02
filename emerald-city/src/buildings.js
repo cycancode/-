@@ -174,6 +174,7 @@ const FACADE_FRAG = /* glsl */ `
       float tall = 0.25 + 0.6 * hash21(si + rid + 3.0);
       float item = step(0.09, sf.y) * step(sf.y, 0.09 + tall * 0.85) * step(0.07, sf.x) * step(sf.x, 0.93) * step(hp.y, 0.76);
       vec3 prod = 0.46 + 0.42 * cos(6.2831 * (hash21(si * 1.7 + rid) + vec3(0.0, 0.33, 0.67)));
+      prod = mix(vec3(dot(prod, vec3(0.333))), prod, 0.55) * (0.75 + 0.35 * hash21(si + 5.0));
       vec3 backC = mix(vec3(0.82, 0.78, 0.70), prod, item) * (1.0 - 0.55 * board);
       backC = mix(backC, vec3(0.20, 0.13, 0.085) * (0.8 + 0.4 * step(0.5, fract(hp.x * 9.0))), step(hp.y, 0.27) * step(0.45, fract(hp.x * 0.9 + rh)));   // counter
       backC = mix(backC, 0.5 + 0.5 * cos(6.2831 * (rh2 + vec3(0.0, 0.33, 0.67))), step(0.84, hp.y) * step(hp.y, 0.95) * step(0.12, fract(hp.x * 1.0 + rh)) * 0.8);   // fascia sign inside

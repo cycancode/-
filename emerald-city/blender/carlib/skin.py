@@ -91,6 +91,13 @@ def outlines(B):
     door = [(yf + 0.035, float(lo(yf + 0.035)) + 0.01), (yf - 0.015, 0.62), (yf + 0.03, zb), (yr - 0.07, zb),
             (yr + 0.035, 0.56), (yr, float(lo(yr)) + 0.01)]
     o['door'] = geo.fillet(door, [0, 0.4, 0.07, 0.11, 0.4, 0], 8, closed=False)
+    if 'door2' in g:        # rear door: shares the B-pillar cut, sweeps up round the rear arch
+        y2, y2t = g['door2']
+        o['door2'] = geo.fillet([(yr - 0.07, zb), (y2 - 0.09, zb), (y2, 0.52), (y2t, float(lo(y2t)) + 0.01)],
+                                [0, 0.10, 0.25, 0], 6, closed=False)
+    if 'tailgate' in g:     # upright tailgate outline in the rear view
+        tx, tz0, tz1 = g['tailgate']
+        o['tailgate'] = geo.resample(geo.fillet([(-tx, tz0), (tx, tz0), (tx - 0.05, tz1), (-tx + 0.05, tz1)], 0.07, 5), 0.04)
 
     # ---- trunk lid (top view U + rear view U)
     xs = g['trunk_x']

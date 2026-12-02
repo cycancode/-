@@ -394,7 +394,7 @@ function boot() {
 
     // ---------- simulation ----------
     for (let i = 0; i < 2; i++) player.update(sdt / 2, traffic);
-    traffic.update(sdt, player);
+    traffic.update(sdt, player, camera);
     peds.update(sdt, t, player, traffic, camera);
     for (let i = 0; i < 2; i++) plane.update(sdt / 2);
     if (mode === 'walk') {

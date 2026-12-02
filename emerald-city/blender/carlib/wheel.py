@@ -177,3 +177,55 @@ def build_wheel_lod(m, center, R=0.35, W=0.27, side=1, seg=14):
         m.add(np.array(pts) + np.asarray(center, float), [(0, 1, 2, 3)], 'trim_black', ('dir', (side, 0, 0)))
     back = [(-hw + 0.01, bead - 0.03), (-hw + 0.03, 0.0)]
     m.lathe(back, seg, 'trim_black', orient=('dir', (-1, 0, 0)), R=S, T=center, a0=A0, a1=A1 - 1e-12)
+
+
+def build_wheel_mid(m, center, R=0.35, W=0.27, side=1, front=True, seg=24):
+    """mid-detail wheel appended into MB `m`: round tyre, lipped rim with five modelled spokes,
+    brake disc and caliper.  A tyre vertex sits on the ground contact line."""
+    k = R / 0.35
+    hw = W / 2
+    bead = 0.262 * k
+    s_ = R - bead
+    S = np.diag([side, 1, 1])
+    A0 = -math.pi / 2
+    kw = dict(R=S, T=center, a0=A0, a1=A0 + 2 * math.pi - 1e-12)
+    half = [(hw - 0.025, bead - 0.004), (hw - 0.003, bead + 0.012), (hw, bead + 0.5 * s_), (hw - 0.012, R - 0.012),
+            (hw - 0.042, R)]
+    tyre = [(-x, r) for x, r in half] + half[::-1]
+    m.lathe(tyre, seg, 'rubber', orient=('away', (0, 0, 0)), **kw)
+    m.lathe([(hw - 0.025, bead - 0.004), (hw - 0.008, bead + 0.004), (hw - 0.004, bead - 0.006), (hw - 0.018, bead - 0.017)],
+            seg, 'rim', orient=('dir', (1, 0, 0)), **kw)
+    m.lathe([(hw - 0.018, bead - 0.017), (-hw + 0.03, bead - 0.026)], seg, 'rim',
+            orient=('toward', (0, 0, 0)), **kw)
+    m.lathe([(-hw + 0.025, bead - 0.004), (-hw + 0.05, 0.0)], seg // 2, 'trim_black', orient=('dir', (-1, 0, 0)), **kw)
+    r0, r1 = 0.05 * k, bead - 0.020
+    x0, x1 = hw - 0.072, hw - 0.022
+    for i in range(5):
+        a = math.radians(90 + i * 72)
+        secs = []
+        for t in (0.0, 0.5, 1.0):
+            r = r0 + (r1 - r0) * t + (0.008 if t == 1.0 else 0.0)
+            x = x0 + (x1 - x0) * t ** 1.6
+            w = (0.075 - 0.030 * t) * k
+            th = 0.030 - 0.008 * t
+            er = np.array([0, math.cos(a), math.sin(a)])
+            et = np.array([0, -math.sin(a), math.cos(a)])
+            ex = np.array([1.0, 0, 0])
+            c = er * r + ex * x
+            secs.append([c - et * w / 2 - ex * th * 0.45, c - et * w * 0.30, c + et * w * 0.30,
+                         c + et * w / 2 - ex * th * 0.45, c - ex * th])
+        m.loft(secs, 'rim', True, True, 'closed', R=S, T=center)
+    m.lathe([(x0 - 0.04, 0.082 * k), (x0 + 0.002, 0.076 * k), (x0 + 0.010, 0.034 * k)], 10, 'rim',
+            orient=('dir', (1, 0.3, 0)), R=S, T=center)
+    m.lathe([(x0 + 0.010, 0.034 * k), (x0 + 0.016, 0.026 * k), (x0 + 0.017, 0.0)], 10, 'chrome',
+            orient=('dir', (1, 0, 0)), R=S, T=center)
+    rd = (0.188 if front else 0.172) * k
+    xd = 0.036
+    m.lathe([(xd, 0.075 * k), (xd, rd), (xd - 0.024, rd)], 18, 'brake_disc', orient=('away', (xd - 0.05, 0, 0)), R=S,
+            T=center)
+    ac = math.radians(18 if front else 162)
+    span = math.radians(58 if front else 46)
+    ri, ro = 0.112 * k, rd + 0.016
+    cal = [(xd - 0.03, ri + 0.004), (xd + 0.026, ri + 0.004), (xd + 0.030, ro - 0.012), (xd + 0.022, ro), (xd - 0.03, ro)]
+    m.lathe(cal, 4, 'caliper', a0=ac - span / 2, a1=ac + span / 2, cap=True, closed_profile=True, orient='closed',
+            R=S, T=center)

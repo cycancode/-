@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { U, ATM_GLSL } from './atmosphere.js';
 
 export function createWater() {
-  const g = new THREE.PlaneGeometry(90000, 90000, 1, 1);
+  const g = new THREE.PlaneGeometry(130000, 130000, 1, 1);
   g.rotateX(-Math.PI / 2);
   const mat = new THREE.ShaderMaterial({
     uniforms: U,

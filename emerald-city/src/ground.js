@@ -9,14 +9,16 @@ function axis(lo, hi, step, far) {
   for (let v = lo; v <= hi + 0.01; v += step) a.push(v);
   // grow gently and cap the cell size: distant country must not turn into kilometre-wide facets
   let s = step, v = lo;
-  while (v > -far) { s = Math.min(s * 1.22, 320); v -= s; a.unshift(v); }
+  // past 24 km the haze has the land: cells can grow large again, out to the far plane, so the world has no edge
+  const cap = (v) => (Math.abs(v) > 24000 ? 2400 : 320);
+  while (v > -far) { s = Math.min(s * 1.22, cap(v)); v -= s; a.unshift(v); }
   s = step; v = hi;
-  while (v < far) { s = Math.min(s * 1.22, 320); v += s; a.push(v); }
+  while (v < far) { s = Math.min(s * 1.22, cap(v)); v += s; a.push(v); }
   return a;
 }
 
 export function createGround() {
-  const xs = axis(-180, 1000, 7, 26000), zs = axis(-1200, 1900, 7, 26000);
+  const xs = axis(-180, 1000, 7, 62000), zs = axis(-1200, 1900, 7, 62000);
   // the seawall drops 25 m in 9 m: give it its own 1 m rows so the promenade stays flat right up to the wall
   for (let x = -42; x <= -24; x += 1) if (!xs.some((v) => Math.abs(v - x) < 0.4)) xs.push(x);
   xs.sort((a, b) => a - b);

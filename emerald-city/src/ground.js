@@ -17,6 +17,9 @@ function axis(lo, hi, step, far) {
 
 export function createGround() {
   const xs = axis(-180, 1000, 7, 26000), zs = axis(-1200, 1900, 7, 26000);
+  // the seawall drops 25 m in 9 m: give it its own 1 m rows so the promenade stays flat right up to the wall
+  for (let x = -42; x <= -24; x += 1) if (!xs.some((v) => Math.abs(v - x) < 0.4)) xs.push(x);
+  xs.sort((a, b) => a - b);
   const nx = xs.length, nz = zs.length;
   const pos = new Float32Array(nx * nz * 3), nrm = new Float32Array(nx * nz * 3);
   let k = 0;
@@ -74,6 +77,7 @@ float lampDist2(vec2 q){
     frag: /* glsl */ `
 {
   vec2 p = vWPos.xz;
+  float lakeM = 0.0;
   float camD = length(vWPos - cameraPosition);
   float n1 = fbm(p * 0.045);
   float n2 = vnoise(p * 1.7);
@@ -249,8 +253,14 @@ float lampDist2(vec2 q){
     forest *= 0.72 + 0.6 * macroN;
     forest = mix(forest, vec3(0.075, 0.10, 0.045), smoothstep(0.56, 0.66, patchN) * smoothstep(0.55, 0.35, macroN) * 0.85);
     forest = mix(forest, vec3(0.10, 0.085, 0.06), smoothstep(0.70, 0.74, fbm3(p * 0.004 + 40.0)) * 0.6);
-    float lake = smoothstep(0.215, 0.20, fbm3(p * 0.0007 + 70.0)) * smoothstep(160.0, 60.0, hgt) * step(3000.0, length(p - vec2(400.0, 500.0)));
-    forest = mix(forest, vec3(0.03, 0.07, 0.10), lake);
+    // lakes: only in level valley floors, hundreds of metres across rather than kilometres, with a muddy shore
+    float lakeF = fbm3(p * 0.0019 + 70.0) + (vnoise(p * 0.02) - 0.5) * 0.012;
+    float flatK = smoothstep(0.990, 0.998, normalize(vWNrm).y);
+    float lake = smoothstep(0.235, 0.226, lakeF) * flatK * smoothstep(170.0, 90.0, hgt) * step(3000.0, length(p - vec2(400.0, 500.0)));
+    float lakeShore = smoothstep(0.250, 0.236, lakeF) * flatK * smoothstep(170.0, 90.0, hgt) * (1.0 - lake);
+    forest = mix(forest, vec3(0.085, 0.075, 0.055), lakeShore * 0.8);
+    forest = mix(forest, vec3(0.012, 0.03, 0.038), lake);
+    lakeM = lake * (1.0 - urban);
     // farmland in the valleys: a quilt of pasture, crops and fallow, bent by the same drift
     vec2 fq = (p + (vec2(fbm3(p * 0.0009 + 41.0), fbm3(p * 0.0009 + 57.0)) - 0.5) * 420.0) / vec2(210.0, 150.0);
     float fh = hash21(floor(fq)), farm = smoothstep(0.50, 0.62, fbm3(p * 0.00028 + 23.0)) * smoothstep(210.0, 90.0, hgt) * (1.0 - lake);
@@ -354,6 +364,8 @@ float lampDist2(vec2 q){
   vec3 wn = normalize(vWNrm + vec3(bump * 0.12, 0.0, (n2 - 0.5) * bump * 0.2) + vec3(ripple * 0.10 * pud, 0.0, 0.0) - vec3(slope.x, 0.0, slope.y) * (1.0 - pud));
   normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
   diffuseColor.rgb = col;
+  // lakes are water: smooth, level, and they mirror the sky
+  if (lakeM > 0.0) { rough = mix(rough, 0.05, lakeM); normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), lakeM)); }
   roughnessFactor = rough;
 
   // ---------- street lamps: light pools + mirror reflections on wet ground ----------
@@ -381,7 +393,7 @@ float lampDist2(vec2 q){
   }
   totalEmissiveRadiance += emis;
   // mirror-like only once it has actually rained; a merely damp street keeps its soft sky reflection
-  gSSR = clamp(wetAmt * step(0.9, wetAmt) * 0.30 + pud * 0.62, 0.0, 0.92) * smoothstep(0.42, 0.9, uWet) * smoothstep(900.0, 250.0, camD);
+  gSSR = max(clamp(wetAmt * step(0.9, wetAmt) * 0.30 + pud * 0.62, 0.0, 0.92) * smoothstep(0.42, 0.9, uWet) * smoothstep(900.0, 250.0, camD), lakeM * 0.7);
 }
 `,
   });

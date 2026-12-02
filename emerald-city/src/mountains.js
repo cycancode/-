@@ -1,7 +1,7 @@
 // Mount Rainier (a dense displaced mesh with glaciers, cliff bands, crevasses and a lenticular cap)
 // plus the Olympic and Cascade ranges on the horizon.
 import * as THREE from 'three';
-import { RAINIER, rainierHeight } from './world.js';
+import { RAINIER, rainierHeight, rainierSurface, groundHeight } from './world.js';
 import { U, ATM_GLSL, patch } from './atmosphere.js';
 import { fbm, ridged, smoothstep, rng, lerp, MB } from './util.js';
 import { firInstances } from './foliage.js';
@@ -55,7 +55,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
       rockN = mix(rockN, vec3(0.07, 0.07, 0.075), smoothstep(0.30, 0.18, strata) * 0.5);
       rockN *= 0.72 + 0.56 * d3;
       rock = mix(rock, rockN, nearK);
-      vec3 forest = mix(vec3(0.014, 0.034, 0.022), vec3(0.03, 0.06, 0.03), dn);
+      vec3 forest = mix(vec3(0.022, 0.05, 0.028), vec3(0.042, 0.08, 0.034), dn) * (0.8 + 0.4 * vnoise(p * 0.11));
       vec3 meadow = mix(vec3(0.06, 0.09, 0.035), vec3(0.11, 0.11, 0.05), d2);
       forest = mix(forest, meadow, nearK * smoothstep(0.45, 0.65, vnoise(p * 0.004 + 3.0)));
       vec3 alb = mix(rock, forest, tree);
@@ -86,7 +86,7 @@ function buildRainier() {
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const u = i / (N - 1) * 2 - 1, v = j / (N - 1) * 2 - 1, s = Math.max(Math.abs(u), Math.abs(v)), k = Math.pow(s, 0.72);
     const x = u * k * R, z = v * k * R, kk = j * N + i, h = rainierHeight(x, z);
-    pos[kk * 3] = x; pos[kk * 3 + 1] = h; pos[kk * 3 + 2] = z; aH[kk] = h / RAINIER.h;
+    pos[kk * 3] = x; pos[kk * 3 + 1] = rainierSurface(x, z); pos[kk * 3 + 2] = z; aH[kk] = h / RAINIER.h;
   }
   const idx = new Uint32Array((N - 1) * (N - 1) * 6);
   let k = 0;
@@ -114,7 +114,7 @@ function buildRainier() {
     }
   }
   const m = new THREE.Mesh(g, mountainMat());
-  m.position.set(RAINIER.x, -30, RAINIER.z);
+  m.position.set(RAINIER.x, 0, RAINIER.z);
   m.frustumCulled = false;
   return m;
 }
@@ -161,7 +161,7 @@ function buildRange({ cx, cz, radius, a0, a1, height, depth, seed, snow }) {
   }
   for (let i = 0; i < NA; i++) for (let j = 0; j < ND; j++) {
     const a = i * (ND + 1) + j, b = a + 1, c = a + ND + 1, d = c + 1;
-    idx.push(a, b, c, b, d, c);
+    idx.push(a, c, b, b, c, d);          // wound so the normals face up: the ranges were being lit from below
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -194,13 +194,12 @@ export function createMountains() {
   for (let i = 0; i < 26000 && list.length < 3400; i++) {
     const a = Rt() * 6.283, r = lerp(0.36, 0.82, Math.sqrt(Rt())) * RAINIER.r, x = Math.cos(a) * r, z = Math.sin(a) * r, h = rainierHeight(x, z) / RAINIER.h;
     if (h < 0.03 || h > 0.19 || fbm(x * 0.0016, z * 0.0016, 3) < 0.46) continue;
-    list.push({ x: RAINIER.x + x, y: h * RAINIER.h - 30.5, z: RAINIER.z + z, s: lerp(1.6, 3.4, Rt()) * (1 - h * 2.2) });
+    list.push({ x: RAINIER.x + x, y: groundHeight(RAINIER.x + x, RAINIER.z + z) - 0.5, z: RAINIER.z + z, s: lerp(1.6, 3.4, Rt()) * (1 - h * 2.2) });
   }
   grp.add(firInstances(list));
   const P = Math.PI;
   grp.add(buildRange({ cx: 400, cz: 400, radius: 17500, a0: P * 0.62, a1: P * 1.42, height: 1900, depth: 7000, seed: 3.1, snow: 0.78 }));
   grp.add(buildRange({ cx: 400, cz: 400, radius: 18500, a0: -P * 0.47, a1: P * 0.40, height: 1500, depth: 8000, seed: 8.4, snow: 0.62 }));
-  grp.add(buildRange({ cx: 400, cz: 400, radius: 11000, a0: -P * 0.40, a1: P * 0.30, height: 520, depth: 5000, seed: 14.2, snow: 0.2 }));
-  grp.add(buildRange({ cx: 400, cz: 400, radius: 9500, a0: P * 0.70, a1: P * 1.30, height: 380, depth: 4000, seed: 21.7, snow: 0.15 }));
+  // (the near foothills are the ground terrain's own rolling country now; separate meshes there poked through it as dark blobs)
   return { group: grp, summit: [sx, sy, sz] };
 }

@@ -140,11 +140,17 @@ export function rainierHeight(px, pz) {
   h *= 1 - smoothstep(0.82, 1.0, r);
   return Math.max(h, 0) * RAINIER.h;
 }
+/** The mountain mesh's surface, relative to its centre. Its outer foothills sink below the rolling country, so the
+ *  mountain rises out of the ground instead of the two terrains poking through each other. */
+export function rainierSurface(px, pz) {
+  const r = Math.hypot(px, pz) / RAINIER.r;
+  return rainierHeight(px, pz) - 30 - 300 * smoothstep(0.38, 0.86, r);
+}
 /** Everything solid under a flyer: city terrain or the mountain. Sea level is 0. */
 export function groundHeight(x, z) {
   const h = H(x, z);
   const dx = x - RAINIER.x, dz = z - RAINIER.z;
-  if (dx * dx + dz * dz < RAINIER.r * RAINIER.r) return Math.max(h, rainierHeight(dx, dz) - 30);
+  if (dx * dx + dz * dz < RAINIER.r * RAINIER.r) return Math.max(h, rainierSurface(dx, dz));
   return h;
 }
 

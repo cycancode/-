@@ -120,6 +120,10 @@ float cascadeShadow() {
   vec2 e = abs( pn.xy - 0.5 ) * 2.0;
   float w = 1.0 - smoothstep( 0.80, 0.97, max( e.x, e.y ) );
   float far = getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, vDirectionalShadowCoord[ 0 ] );
+  // the wide map ends in a square; fade its shadows out before the edge so the border never draws a line
+  vec3 pf = vDirectionalShadowCoord[ 0 ].xyz / vDirectionalShadowCoord[ 0 ].w;
+  vec2 ef = abs( pf.xy - 0.5 ) * 2.0;
+  far = mix( far, 1.0, smoothstep( 0.78, 0.98, max( ef.x, ef.y ) ) );
   if ( w <= 0.0 ) return far;
   float near = getShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowIntensity, directionalLightShadows[ 1 ].shadowBias, directionalLightShadows[ 1 ].shadowRadius, vDirectionalShadowCoord[ 1 ] );
   return mix( far, near, w );

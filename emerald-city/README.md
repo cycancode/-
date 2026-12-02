@@ -144,6 +144,13 @@ src/
 `npm run build` writes `dist/game.js`, the self-contained `dist/emerald-city.html`, and a body-only
 `dist/artifact.html` for hosting next to `game.js`.
 
+## Tests
+
+`node tests/playthrough.mjs` (needs Playwright) plays *Pudding's Big Day* from start to finish with real key input:
+walks round the car into the café, fast-travels and gets in the car, flies over the Needle, jumps, spirals down
+under canopy into Seattle Center, walks to the bullseye and finally lands on Rainier. It uses `?norender=1`, which
+runs the game without drawing, so it finishes in about a minute on a machine with no GPU.
+
 ## Limits
 
 This is a vertical slice, not a full game: one interior, a six-step guided chain and three small activities, traffic keeps to straight lanes,

@@ -31,6 +31,7 @@ import { loadAssets } from './assets.gen.js';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const SHOT = params.has('shot');
+const NORENDER = params.has('norender');      // automated playthroughs: run the game, skip the drawing
 
 const PRESETS = [
   { name: 'Golden hour', hour: 18.62 }, { name: 'Dusk', hour: 19.42 }, { name: 'Night', hour: 22.0 },
@@ -484,7 +485,7 @@ function boot() {
     else { camera.getWorldDirection(_a); _focus.copy(camera.position).addScaledVector(_a, 90); _focus.y = Math.max(H(_focus.x, _focus.z), 0); }
     atm.updateEnv(); atm.update(camera, _focus);
     // the car's own view of the street, for its paint, glass and chrome
-    if (QUALITY[state.quality].probe && (mode === 'drive' || mode === 'walk' || mode === 'photo' || mode === 'title')) { if (mode === 'drive' || !probe.on || frames % 4 === 0) probe.update(_b.copy(player.pos).setY(player.y + 0.9), [player.root]); }
+    if (!NORENDER && QUALITY[state.quality].probe && (mode === 'drive' || mode === 'walk' || mode === 'photo' || mode === 'title')) { if (mode === 'drive' || !probe.on || frames % 4 === 0) probe.update(_b.copy(player.pos).setY(player.y + 0.9), [player.root]); }
     else probe.clear();
     glowU.uPx.value = state.bufH / (2 * Math.tan(camera.fov * Math.PI / 360));
     // ---- smoke, spray, dust ----
@@ -515,7 +516,7 @@ function boot() {
     u.uShaftCol.value.copy(U.uGlow.value).multiplyScalar(0.6).addScalar(0.25);
     post.bloom.strength = lerp(0.16, 0.42, U.uNight.value) + state.rain * 0.08;
     u.uSharp.value = mode === 'fly' || mode === 'dive' ? 0.32 : 0.6;        // from the air the city is all fine detail: sharpen less
-    post.render(dt);
+    if (!NORENDER) post.render(dt);
 
     // ---------- HUD ----------
     if (mode === 'drive') {

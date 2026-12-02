@@ -32,6 +32,7 @@ Four ways to move through the city, switchable at any time:
 | `T` / `N` | Next time of day / toggle rain |
 | `P` | Photo mode: free camera (`WASD`, `Q`/`E`, drag to look, wheel to zoom, `Shift` to go fast) |
 | `H` / `M` / `F` | Hide HUD / mute / fullscreen |
+| `O` | Frame-rate readout: fps, render resolution, detail level, triangles and draw calls per frame |
 | `Esc` | Back to the title screen |
 
 Things to try:
@@ -79,6 +80,9 @@ The budget goes to light, atmosphere and materials rather than to feature count.
 | Trees | Real trunks and limbs with crowns of alpha-tested cards carrying painted leaf clusters and fir fronds. |
 | Street level | Hydrants, bins, benches, bus shelters, planters, pay stations, bollards, park lamps, utility poles with sagging wires, street-name blades with the real street names, entrances, awnings, cornices, balconies, fire escapes, rooftop plant and helipads. |
 | Surfaces | One tileable micro-detail texture generated at start-up (asphalt aggregate, cast concrete, grass blades, mineral grain), mip-mapped and anisotropically filtered, with analytic slopes for lighting. Kerbs, joints and lane paint are anti-aliased analytically in the shader. |
+| Reflections | A small reflection probe travels with the hero car, one cube face per frame, so its paint, glass and chrome mirror the street it is actually in. |
+| Neighbourhood | Queen Anne lots get picket fences, cedar board fences, paths, patios, sheds, raised beds and flowering shrubs; pickets and board gaps are cut out analytically in the shader. Shops have fitted interiors behind the glass (shelves, counters, tiled floors) by interior mapping. |
+| People and traffic | Blender-modelled citizens and mid-detail cars near the camera, light stand-ins farther away, nothing at all beyond sight; instances are re-packed every frame. |
 | Shadows | Two cascades from the sun: a tight, fine map around the action and a wide one behind it, blended in the lighting loop. |
 | Lens | 4x MSAA HDR target, contrast-adaptive sharpening, restrained bloom, screen-space light shafts, ACES tone mapping, colour grade, a light vignette, rain beads. Every detail level renders at the display's own resolution; lower levels give up shadows and anti-aliasing, never sharpness. |
 
@@ -110,6 +114,9 @@ src/
   houses.js       Queen Anne houses (instanced Blender models)
   pedestrians.js  citizens, their walk cycle and their opinions
   police.js, fun.js   the law; ramps, saucer, rubber duck, gulls
+  yards.js        fences, paths, sheds, beds and shrubs for the residential lots
+  errands.js      the bubble-tea delivery loop
+  probe.js        moving reflection probe for the hero car
   viewer.js       model viewer (?view=...)
   vehicle.js      player handling, collisions, camera rig
   traffic.js      traffic with signals and car following, parked cars

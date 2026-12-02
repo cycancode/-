@@ -4802,10 +4802,10 @@ float box2(vec2 p, vec2 lo, vec2 hi){ return aaStep(lo.x, p.x) * (1.0 - aaStep(h
     float sil = (0.06 + 0.42 * vnoise(vec2(az * 6.0 + seed, seed * 0.37)) * vnoise(vec2(az * 23.0, 1.0 + seed))) * (1.0 - smoothstep(30.0, 220.0, v));
     float occl = smoothstep(sil + 0.025, sil - 0.025, R.y);
     gEnvOcc = mix(1.0, 0.16, occl) * mix(0.55, 1.0, smoothstep(0.0, 60.0, v));
-    gAmbOcc = mix(0.42, 1.0, smoothstep(0.0, 45.0, v));
+    gAmbOcc = mix(0.60, 1.0, smoothstep(0.0, 45.0, v));
     // lit windows of the mirrored skyline at night
     // by day the mirror shows the buildings across the street: sunlit stone and a grid of their windows
-    vec3 oppo = mix(vec3(0.44, 0.41, 0.37), vec3(0.22, 0.26, 0.31), step(0.5, fract(az * 3.0 + seed * 0.61))) * (uLightCol * 0.15 * smoothstep(-0.05, 0.25, uLightDir.y) + uAmb * 0.32);
+    vec3 oppo = mix(vec3(0.44, 0.41, 0.37), vec3(0.22, 0.26, 0.31), step(0.5, fract(az * 3.0 + seed * 0.61))) * (uLightCol * 0.30 * smoothstep(-0.05, 0.25, uLightDir.y) + uAmb * 0.45);
     float ogrid = 0.93 + 0.07 * smoothstep(0.25, 0.4, abs(fract(az * 61.0) - 0.5)) * smoothstep(0.2, 0.35, abs(fract(R.y * 47.0) - 0.5)) * (1.0 - lod);
     oppo *= 0.55 + 0.9 * vnoise(vec2(az * 5.0 + seed, R.y * 2.0));
     totalEmissiveRadiance += oppo * ogrid * occl * glass * (1.0 - blind) * (gcol * 1.4 + F) * smoothstep(-0.35, 0.0, R.y);

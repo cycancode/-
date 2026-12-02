@@ -144,7 +144,7 @@ export function createHero() {
     legL.position.y += Math.max(0, cw) * 0.035 * amp; legR.position.y += Math.max(0, -cw) * 0.035 * amp;
 
     // ---- arms: counter-swing, flail in the air, reach for the wheel when seated ----
-    const armA = sw * 0.75 * amp, up = a.air * (1 - a.glide) * 1.25 + a.fall * 0.9 + a.glide * 0.55 + can * 2.25;
+    const armA = sw * 0.75 * amp, up = a.air * (1 - a.glide) * 1.25 + a.fall * 0.9 + a.glide * 0.55 + can * 1.75;
     const flail = Math.sin(T * 17) * 0.22 * a.air * (1 - a.glide) + Math.sin(T * 11) * 0.12 * a.fall;
     const paddle = Math.sin(T * 9.0 + 1.5) * 0.7 * a.swim;
     const wave = dn * (0.9 + 0.5 * Math.sin(beat));
@@ -172,6 +172,49 @@ export function createHero() {
   }
   pose(0.016, { speed: 0 });
   return { root, hip, pose, height, anim: a, parts: { body, head, tail, armL, armR, legL, legR, wingL, wingR } };
+}
+
+/** Put a seated dragon behind the wheel of a car body group. `at` = [x, y, z, scale] in car coordinates. */
+export function seatDriver(body, at = []) {
+  const h = createHero();
+  h.root.position.set(at[0] || 0.37, at[1] || 0.30, at[2] || -0.38); h.root.scale.setScalar(at[3] || 0.74);
+  for (let i = 0; i < 40; i++) h.pose(1 / 30, { sit: 1 });
+  body.add(h.root);
+  return h;
+}
+
+/**
+ * The same dragon as a skydiver: drop-in for the jumper model the Skydiver class poses
+ * (root, setPose({ box, track, arch, canopy, brake, stand }), uni.uFlut).
+ */
+export function createHeroJumper() {
+  const h = createHero(), root = new THREE.Group(); root.add(h.root);
+  const strapMat = patch(new THREE.MeshStandardMaterial({ color: 0x1b1c21, roughness: 0.8 }), { key: 'strap' });
+  const straps = [1, -1].map(() => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 1, 6).translate(0, 0.5, 0), strapMat); m.castShadow = true; m.visible = false; root.add(m); return m; });
+  // the far end of each arm is the hand that holds the riser
+  const tips = [h.parts.armL, h.parts.armR].map((arm) => {
+    const far = new THREE.Vector3(); let best = -1;
+    arm.traverse((o) => { if (!o.isMesh) return; const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i += 7) { _t.fromBufferAttribute(p, i).multiply(o.scale).add(o.position); const d = _t.lengthSq(); if (d > best) { best = d; far.copy(_t); } } });
+    return far.multiplyScalar(0.88);
+  });
+  const st = { speed: 0, air: false, freefall: 0, canopy: 0 }, up = new THREE.Vector3(0, 1, 0);
+  function setPose(w) {
+    const ff = (w.box || 0) + (w.track || 0) + (w.arch || 0), can = (w.canopy || 0) + (w.brake || 0), stand = w.stand || 0, sum = ff + can + stand || 1;
+    st.freefall = ff / sum; st.canopy = can / sum;
+    h.root.position.y = (ff * -0.55 + can * -0.70 + stand * -0.98) / sum;
+    h.pose(1 / 60, st);
+    const show = can / sum > 0.35;
+    if (show) root.updateWorldMatrix(true, true);
+    straps.forEach((m, i) => {
+      m.visible = show; if (!show) return;
+      const arm = i === 0 ? h.parts.armL : h.parts.armR, s = i === 0 ? 1 : -1;
+      _t.copy(tips[i]); arm.localToWorld(_t); root.worldToLocal(_t);
+      m.position.set(s * 0.16, 0.52, 0); _t.sub(m.position);
+      const len = _t.length(); m.scale.set(1, len, 1); m.quaternion.setFromUnitVectors(up, _t.multiplyScalar(1 / len));
+    });
+  }
+  setPose({ stand: 1 });
+  return { root, setPose, uni: { uFlut: { value: 0 } }, hands: [], mat: null };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

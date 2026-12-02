@@ -86,6 +86,9 @@ float lampDist2(vec2 q){
   vec4 dT = d0 * 0.68 + texture2D(tDetail, DROT * p / 5.05 + 0.37) * 0.32;
   // analytic slope of the fine layer (per pixel, so it stays crisp where derivatives would go blocky)
   vec4 dgx = texture2D(tDetail, duv + vec2(DTEX, 0.0)) - d0, dgz = texture2D(tDetail, duv + vec2(0.0, DTEX)) - d0;
+  // only while the texture is close to its full resolution: coarse mips would turn the slope into slow waves
+  float dres = 1.0 - smoothstep(0.7, 2.6, (fwidth(duv.x) + fwidth(duv.y)) * 512.0);
+  dgx *= dres; dgz *= dres;
   float aggT = dT.r, concT = dT.g, grassT = dT.b;
   vec2 slope = vec2(0.0);
 
@@ -323,7 +326,8 @@ float lampDist2(vec2 q){
     emis += col * vec3(1.0, 0.78, 0.5) * smoothstep(7.0, 11.5, dRoad) * step(dRoad, 11.6) * 0.55 * uNight * step(-360.0, p.y);
     vec3 vdir = normalize(vWPos - cameraPosition);
     float rnA = vnoise(p * 0.7 + 1.0) - 0.5, rnB = vnoise(p * 0.7 + 17.0) - 0.5;
-    vec3 rn = normalize(vWNrm + vec3(rnA, 0.0, rnB) * mix(0.03, 0.008, pud));
+    // long soft streak, broken into sparkle by the aggregate rather than into metre-wide blobs
+    vec3 rn = normalize(vWNrm + vec3(rnA, 0.0, rnB) * mix(0.011, 0.005, pud) - vec3(slope.x, 0.0, slope.y) * 0.07 * (1.0 - pud));
     vec3 R = reflect(vdir, rn);
     if (R.y > 0.02) {
       float t = LAMP.y / R.y;

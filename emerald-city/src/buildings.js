@@ -23,7 +23,7 @@ const FACADE_FRAG = /* glsl */ `
   vec2 guv = vec2(vFuv.x + seed * 0.37, vFuv.y) / 1.7;
   float g0a = texture2D(tDetail, guv).a;
   float grainT = g0a * 0.68 + texture2D(tDetail, DROT * guv / 3.37 + 0.37).a * 0.32 - 0.5, roofT = detail2(vWPos.xz, 2.1).r - 0.5;
-  vec2 grainG = vec2(texture2D(tDetail, guv + vec2(DTEX, 0.0)).a, texture2D(tDetail, guv + vec2(0.0, DTEX)).a) - g0a;
+  vec2 grainG = (vec2(texture2D(tDetail, guv + vec2(DTEX, 0.0)).a, texture2D(tDetail, guv + vec2(0.0, DTEX)).a) - g0a) * (1.0 - smoothstep(0.7, 2.6, (fwidth(guv.x) + fwidth(guv.y)) * 512.0));
   if (Nw.y > 0.2) {
     // ---------- roofs ----------
     float n = vnoise(vWPos.xz * 0.7), n2 = vnoise(vWPos.xz * 6.0);
@@ -169,8 +169,10 @@ const FACADE_FRAG = /* glsl */ `
     vec3 roomTint = mix(vec3(1.0, 0.78, 0.52), vec3(0.78, 0.90, 1.0), step(0.62, rh2));
     roomTint = mix(roomTint, vec3(0.55, 0.7, 1.0) * 0.8, step(0.93, rh2) * step(4.5, style));
     float officeHours = store ? 0.92 : mix(0.34, 0.62, hash11(seed * 1.7));
-    float lit = step(rh, officeHours) * uNight;
-    float litAvg = officeHours * uNight;
+    // shops keep their lights on all day; offices do too, a little
+    float dayLit = store ? 0.95 : 0.30;
+    float lit = step(rh, officeHours) * max(uNight, dayLit);
+    float litAvg = officeHours * max(uNight, dayLit);
     float shop = 0.6 + 0.5 * step(0.5, fract(hp.x * 2.0 + rh)) * step(hp.y, 0.55) + 0.4 * step(0.72, hp.y);
     vec3 interior = roomTint * shadeR * (lit * (store ? 0.62 * shop : 0.60) + (uAmb.g * 0.9 + uLightCol.g * 0.04) * 0.35);
     vec3 interiorAvg = roomTint * 0.5 * (litAvg * 1.5 + uAmb.g * 0.3);

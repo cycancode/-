@@ -3,21 +3,25 @@
 A cinematic open-world driving slice of Seattle that runs in the browser: the Space Needle,
 the downtown skyline, Elliott Bay and Mount Rainier, at any time of day, in clear weather or rain.
 
-Everything is procedural. There are no models, textures or audio files in this repository;
-geometry, materials, sky, lighting and sound are all generated in code at start-up.
+You play Pudding, a small round dragon with wings that are not up to the job. Walk, drive, fly a floatplane or
+jump out of it.
+
+Most of the world is generated in code at start-up (terrain, streets, buildings, sky, lighting, sound); the hero,
+the cars, the houses and the Space Needle are modelled in Blender by scripts in this repository.
 
 ## Play
 
 - **No build needed:** open `dist/emerald-city.html` in Chrome, Edge, Safari or Firefox (WebGL2).
 - **From source:** `npm install`, then `npm run dev` and open http://localhost:5173/
 
-Three ways to move through the city, switchable at any time:
+Four ways to move through the city, switchable at any time:
 
 | Mode | Start | Controls |
 | --- | --- | --- |
 | **Drive** | `Enter` on the title screen | `W A S D` or arrows, `Space` handbrake, `R` back on the road, `1`–`5` fast travel |
+| **On foot** | `E` (also gets you out of the car, and back in when you stand next to it) | `W A S D` move relative to the camera, `Shift` sprint, `Space` jump, `Space` again in the air to flap, hold `Space` to glide, `B` roar, `X` dance, `R` have the car brought round, drag to orbit, wheel to zoom |
 | **Fly** (floatplane) | `G` | `W`/`S` throttle, `↑`/`↓` pitch (hold `↓` to lift off at about 70 kt), `←`/`→` bank, `A`/`D` rudder, `1`–`5` start points (water take-off, downtown, Kerry Park, Rainier approach, Rainier summit) |
-| **Skydive** | `J` (from the aircraft, or from the menu) | Freefall: `W` track, `S` slow, `A`/`D` turn, `Space` opens the canopy. Under canopy: `A`/`D` steer, `S` brake and flare, `W` dive. `1`–`5` jump points. `Enter` after landing returns to the car |
+| **Skydive** | `J` (from the aircraft, or from the menu) | Freefall: `W` track, `S` slow, `A`/`D` turn, `Space` opens the canopy. Under canopy: `A`/`D` steer, `S` brake and flare, `W` dive. `1`–`5` jump points. `Space` after landing carries on on foot from wherever you came down, `Enter` returns to the car |
 
 | Key | Action |
 | --- | --- |
@@ -32,6 +36,8 @@ Three ways to move through the city, switchable at any time:
 
 Things to try:
 
+- Land a parachute on a roof or on the Space Needle, then walk to the edge, jump and glide down.
+- Step in front of traffic. Dragons bounce.
 - Hit an orange ramp at speed. In the air, throttle and brake flip the car and steering spins it; the landing is scored.
   The ramp at the foot of Stewart St throws you into Elliott Bay.
 - Pedestrians wait for the lights, hustle across, dive out of your way, and when they do get bowled over they fly,
@@ -43,11 +49,11 @@ Things to try:
   Seattle Center or the summit cairn. There is someone on the mountain to find.
 - Put the floatplane back down on the bay, or fly it up the glaciers.
 
-Append `?view=car` (or `plane`, `diver`, `chute`, `peds`, `tree`, `fir`, `sedan`, `suv`) to the URL for a model viewer.
+Append `?view=car` (or `hero`, `plane`, `diver`, `chute`, `peds`, `tree`, `fir`, `sedan`, `suv`, `needle`, `houses`) to the URL for a model viewer.
 
 ## Assets
 
-Most of the world is generated in code at start-up. The Space Needle, the hero car, the traffic cars and the Queen Anne
+The Space Needle, the hero, the hero car, the traffic cars and the Queen Anne
 houses are modelled in Blender by
 scripts in `blender/` (run with Blender's Python module, `bpy`), reviewed with Cycles renders, exported to `assets/*.glb`
 and embedded in the bundle by `build.mjs`. If an asset is missing the game falls back to its procedural version.
@@ -70,7 +76,9 @@ The budget goes to light, atmosphere and materials rather than to feature count.
 | Skydiver | Articulated jumper posed by blending limb directions (box, track, arch, canopy, flare, standing), a nine-cell ram-air canopy with suspension lines that deforms with the brakes, and freefall / canopy / landing physics. |
 | Trees | Real trunks and limbs with crowns of alpha-tested cards carrying painted leaf clusters and fir fronds. |
 | Street level | Hydrants, bins, benches, bus shelters, planters, pay stations, bollards, park lamps, utility poles with sagging wires, street-name blades with the real street names, entrances, awnings, cornices, balconies, fire escapes, rooftop plant and helipads. |
-| Lens | 4x MSAA HDR target, bloom, screen-space light shafts, ACES tone mapping, colour grade, vignette, chromatic aberration, grain, rain beads. |
+| Surfaces | One tileable micro-detail texture generated at start-up (asphalt aggregate, cast concrete, grass blades, mineral grain), mip-mapped and anisotropically filtered, with analytic slopes for lighting. Kerbs, joints and lane paint are anti-aliased analytically in the shader. |
+| Shadows | Two cascades from the sun: a tight, fine map around the action and a wide one behind it, blended in the lighting loop. |
+| Lens | 4x MSAA HDR target, contrast-adaptive sharpening, restrained bloom, screen-space light shafts, ACES tone mapping, colour grade, a light vignette, rain beads. Every detail level renders at the display's own resolution; lower levels give up shadows and anti-aliasing, never sharpness. |
 
 ## Layout
 
@@ -94,6 +102,12 @@ src/
   skydiver.js     jumper, canopy, skydive simulation, dive camera
   foliage.js      card-based trees
   furniture.js    street furniture, signs, wires
+  hero.js         the dragon: model assembly, animation, on-foot controller and camera
+  detail.js       the shared micro-detail texture
+  glb.js          minimal GLB reader for the Blender assets
+  houses.js       Queen Anne houses (instanced Blender models)
+  pedestrians.js  citizens, their walk cycle and their opinions
+  police.js, fun.js   the law; ramps, saucer, rubber duck, gulls
   viewer.js       model viewer (?view=...)
   vehicle.js      player handling, collisions, camera rig
   traffic.js      traffic with signals and car following, parked cars
@@ -107,6 +121,6 @@ src/
 
 ## Limits
 
-This is a vertical slice, not a full game: no pedestrians, missions or walking around, traffic keeps to straight lanes,
+This is a vertical slice, not a full game: no missions or interiors, traffic keeps to straight lanes,
 and the city is an impression of Seattle rather than a survey of it. Detail steps down automatically if the frame
 rate drops; pick a level by hand on the title screen to stop that.

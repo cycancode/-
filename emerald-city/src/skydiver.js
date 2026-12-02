@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { MB, clamp, lerp, smoothstep, damp } from './util.js';
 import { patch } from './atmosphere.js';
 import { H, groundHeight, colliderAt, dynamicAt } from './world.js';
+import { createHeroJumper } from './hero.js';
 
 const ORANGE = [0.80, 0.21, 0.03], BLACK = [0.022, 0.022, 0.026], TEAL = [0.02, 0.19, 0.20], WHITE = [0.78, 0.78, 0.75], GOLD = [0.78, 0.50, 0.06];
 const LEN = { ua: 0.30, fa: 0.27, th: 0.44, sh: 0.44 };
@@ -272,7 +273,7 @@ export function createCanopy() {
 const _e = new THREE.Euler(), _v = new THREE.Vector3();
 export class Skydiver {
   constructor(scene) {
-    this.m = createSkydiver(); this.c = createCanopy();
+    this.m = createHeroJumper(); this.c = createCanopy();
     this.root = new THREE.Group(); this.root.add(this.m.root);
     this.canopyPivot = new THREE.Group(); this.canopyPivot.add(this.c.group); this.root.add(this.canopyPivot);
     // canopy hangs CAN.drop + 0.52 above the shoulders

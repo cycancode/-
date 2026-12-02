@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { MB, rng, lerp, clamp, smoothstep } from './util.js';
 import { H, aveX, stZ, N_AVE, N_ST, inPark, NEEDLE, KERRY, RAINIER, groundHeight } from './world.js';
 import { patch } from './atmosphere.js';
+import { parseGLB, mergeByMaterial } from './glb.js';
+import ASSETS from './assets.gen.js';
 
 const ring = (y, rx, rz, cx = 0, cz = 0, n = 12) => { const r = []; for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2; r.push([cx + Math.cos(a) * rx, y, cz + Math.sin(a) * rz]); } return r; };
 
@@ -44,10 +46,26 @@ export function pedGeometry() {
   return mb.build();
 }
 
-export function pedMaterial() {
+/** Citizen modelled in Blender (assets/citizen.glb): limb and zone ride in the vertex colour, AO in its blue channel. */
+export const hasCitizenAsset = () => !!ASSETS.citizen;
+export const CITIZEN_RIG = { sh: 1.40, el: 1.12, hip: 0.90, kn: 0.49 };      // joint heights of the Blender citizen
+export function citizenGeometry() {
+  const glb = parseGLB(ASSETS.citizen), merged = [...mergeByMaterial(glb).values()];
+  const geo = merged[0].geometry, col = geo.attributes.color, n = geo.attributes.position.count;
+  const rig = new Float32Array(n * 2), ao = new Float32Array(n);
+  for (let i = 0; i < n; i++) { rig[i * 2] = Math.round(col.getX(i) * 16); rig[i * 2 + 1] = Math.round(col.getY(i) * 16); ao[i] = col.getZ(i); }
+  geo.deleteAttribute('color'); if (geo.attributes.uv) geo.deleteAttribute('uv');
+  geo.setAttribute('aRig', new THREE.BufferAttribute(rig, 2)); geo.setAttribute('aAO', new THREE.BufferAttribute(ao, 1));
+  return geo;
+}
+
+export function pedMaterial(rig = { sh: 1.43, el: 1.15, hip: 0.93, kn: 0.50 }, hi = false) {
+  const f = (x) => x.toFixed(4);
   return patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82 }), {
     vertPars: /* glsl */ `attribute vec2 aRig; attribute vec4 aPed; attribute vec3 aTop; attribute vec3 aBot;
-      flat varying float vZone; flat varying vec3 vTop; flat varying vec3 vBot; flat varying float vSeed; varying vec3 vLocal;
+      flat varying float vZone; flat varying vec3 vTop; flat varying vec3 vBot; flat varying float vSeed; varying vec3 vLocal; varying float vAO;
+      ${hi ? 'attribute float aAO;' : ''}
+      const float SH = ${f(rig.sh)}, EL = ${f(rig.el)}, HIP = ${f(rig.hip)}, KN = ${f(rig.kn)};
       vec3 rX(vec3 p, float a, float py){ float c = cos(a), s = sin(a), y = p.y - py; return vec3(p.x, py + y * c - p.z * s, y * s + p.z * c); }`,
     vertBegin: /* glsl */ `
       float limb = floor(aRig.x + 0.5), zone = floor(aRig.y + 0.5);
@@ -63,20 +81,22 @@ export function pedMaterial() {
       float cup = step(0.62, fract(var * 5.3)) * (1.0 - fl);           // coffee carriers keep the cup arm steady
       arR = mix(arR, -0.25, cup * walk); elR = mix(elR, -1.25, cup * walk);
       vec3 q = transformed;
-      if (limb == 1.0) q = rX(q, arL, 1.43); else if (limb == 2.0) q = rX(rX(q, elL, 1.15), arL, 1.43);
-      else if (limb == 3.0) q = rX(q, arR, 1.43); else if (limb == 4.0) q = rX(rX(q, elR, 1.15), arR, 1.43);
-      else if (limb == 5.0) q = rX(q, thL, 0.93); else if (limb == 6.0) q = rX(rX(q, knL, 0.50), thL, 0.93);
-      else if (limb == 7.0) q = rX(q, thR, 0.93); else if (limb == 8.0) q = rX(rX(q, knR, 0.50), thR, 0.93);
+      if (limb == 1.0) q = rX(q, arL, SH); else if (limb == 2.0) q = rX(rX(q, elL, EL), arL, SH);
+      else if (limb == 3.0) q = rX(q, arR, SH); else if (limb == 4.0) q = rX(rX(q, elR, EL), arR, SH);
+      else if (limb == 5.0) q = rX(q, thL, HIP); else if (limb == 6.0) q = rX(rX(q, knL, KN), thL, HIP);
+      else if (limb == 7.0) q = rX(q, thR, HIP); else if (limb == 8.0) q = rX(rX(q, knR, KN), thR, HIP);
       q.y += abs(sw) * 0.028 * walk; q.x += sw * 0.012 * walk * step(0.5, 1.0 - limb * 0.0) * smoothstep(0.9, 1.5, q.y);
       // optional kit: collapse the pieces this citizen is not wearing
-      if ((zone == 5.0 && fract(var * 3.7) < 0.58) || (zone == 6.0 && fract(var * 7.9) < 0.6) || (zone == 7.0 && fract(var * 11.3) < 0.72) || (zone == 8.0 && cup < 0.5)) q = vec3(0.0, 1.3, 0.0);
+      if ((zone == 5.0 && fract(var * 3.7) < 0.58) || (zone == 6.0 && fract(var * 7.9) < 0.6) || (zone == 7.0 && fract(var * 11.3) < 0.72) || (zone == 8.0 && cup < 0.5)
+        || (zone == 9.0 && fract(var * 17.3) < 0.72) || (zone == 10.0 && fract(var * 23.1) < 0.74)) q = vec3(0.0, 1.3, 0.0);
+      vAO = ${hi ? 'aAO' : '1.0'};
       transformed = q; vZone = zone; vTop = aTop; vBot = aBot; vSeed = var; vLocal = position;`,
-    fragPars: `flat varying float vZone; flat varying vec3 vTop; flat varying vec3 vBot; flat varying float vSeed; varying vec3 vLocal;`,
+    fragPars: `flat varying float vZone; flat varying vec3 vTop; flat varying vec3 vBot; flat varying float vSeed; varying vec3 vLocal; varying float vAO;`,
     frag: /* glsl */ `
       float h1 = fract(vSeed * 13.7), h2 = fract(vSeed * 29.3);
       vec3 skin = mix(mix(vec3(0.62, 0.40, 0.30), vec3(0.42, 0.26, 0.18), smoothstep(0.3, 0.6, h1)), vec3(0.20, 0.12, 0.085), smoothstep(0.7, 0.95, h1));
       vec3 hair = h2 < 0.45 ? vec3(0.03, 0.025, 0.02) : h2 < 0.7 ? vec3(0.16, 0.09, 0.04) : h2 < 0.82 ? vec3(0.45, 0.33, 0.14) : h2 < 0.92 ? vec3(0.35, 0.35, 0.36) : vec3(0.05, 0.35, 0.38);
-      vec3 col = vZone < 0.5 ? skin : vZone < 1.5 ? vTop : vZone < 2.5 ? vBot : vZone < 3.5 ? vec3(0.04, 0.04, 0.045) : vZone < 4.5 ? hair : vZone < 5.5 ? vBot * 0.6 + 0.03 : vZone < 6.5 ? hair : vZone < 7.5 ? vTop * 0.7 : vec3(0.8, 0.78, 0.72);
+      vec3 col = vZone < 0.5 ? skin : vZone < 1.5 ? vTop : vZone < 2.5 ? vBot : vZone < 3.5 ? vec3(0.04, 0.04, 0.045) : vZone < 4.5 ? hair : vZone < 5.5 ? vBot * 0.6 + 0.03 : vZone < 6.5 ? hair : vZone < 7.5 ? vTop * 0.7 : vZone < 8.5 ? vec3(0.8, 0.78, 0.72) : vZone < 9.5 ? vec3(0.03) : vZone < 10.5 ? vBot.zxy * 0.6 + vTop.yzx * 0.7 + 0.04 : vec3(0.84, 0.83, 0.80);
       float weave = vnoise(vLocal.xy * 260.0) * vnoise(vLocal.zy * 260.0);
       if (vZone > 0.5 && vZone < 2.5) {
         col *= 0.84 + 0.3 * weave;
@@ -85,8 +105,8 @@ export function pedMaterial() {
         float wr = vnoise(vec2(vLocal.y * 30.0, vLocal.x * 12.0)); col *= 0.92 + 0.16 * wr;
         normal = normalize(normal + vec3(wr - 0.5, 0.0, 0.0) * 0.4);
       }
-      diffuseColor.rgb = col; roughnessFactor = vZone < 0.5 ? 0.6 : 0.85; gAmbOcc = 0.85;`,
-    key: 'ped',
+      diffuseColor.rgb = col * mix(0.62, 1.0, vAO); roughnessFactor = vZone < 0.5 ? 0.6 : 0.85; gAmbOcc = 0.85 * mix(0.5, 1.0, vAO);`,
+    key: 'ped' + (hi ? 'hi' : '') + f(rig.sh) + f(rig.kn),
   });
 }
 
@@ -151,14 +171,20 @@ export class Pedestrians {
     // and one resident of the mountain
     this.squatch = this.make(null, 0, 1, 0); Object.assign(this.squatch, { x: RAINIER.x + 1450, z: RAINIER.z - 2350, heading: 2.2, fixed: true, scale: 1.55, squatch: true }); this.peds.push(this.squatch);
 
-    const n = this.peds.length, geo = pedGeometry();
-    this.aPed = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); this.aPed.setUsage(THREE.DynamicDrawUsage);
-    const top = new Float32Array(n * 3), bot = new Float32Array(n * 3);
-    this.peds.forEach((p, i) => { const t = p.squatch ? [0.10, 0.065, 0.04] : TOPS[Math.floor(R() * TOPS.length)], b = p.squatch ? [0.09, 0.06, 0.04] : BOTS[Math.floor(R() * BOTS.length)]; top.set(t, i * 3); bot.set(b, i * 3); p.i = i; });
-    geo.setAttribute('aPed', this.aPed); geo.setAttribute('aTop', new THREE.InstancedBufferAttribute(top, 3)); geo.setAttribute('aBot', new THREE.InstancedBufferAttribute(bot, 3));
-    this.mesh = new THREE.InstancedMesh(geo, pedMaterial(), n);
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.receiveShadow = true;
-    scene.add(this.mesh);
+    const n = this.peds.length;
+    this.peds.forEach((p, i) => { p.top = p.squatch ? [0.10, 0.065, 0.04] : TOPS[Math.floor(R() * TOPS.length)]; p.bot = p.squatch ? [0.09, 0.06, 0.04] : BOTS[Math.floor(R() * BOTS.length)]; p.i = i; });
+    // two levels of detail: the Blender citizen for the people around the camera, the light stand-in for everyone else
+    const level = (geo, mat, cap) => {
+      const L = { cap, n: 0, aPed: new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4), aTop: new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3), aBot: new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3) };
+      for (const a of [L.aPed, L.aTop, L.aBot]) a.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('aPed', L.aPed); geo.setAttribute('aTop', L.aTop); geo.setAttribute('aBot', L.aBot);
+      L.mesh = new THREE.InstancedMesh(geo, mat, cap);
+      L.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); L.mesh.frustumCulled = false; L.mesh.castShadow = true; L.mesh.receiveShadow = true;
+      scene.add(L.mesh); return L;
+    };
+    this.lo = level(pedGeometry(), pedMaterial(), n);
+    this.hi = hasCitizenAsset() ? level(citizenGeometry(), pedMaterial(CITIZEN_RIG, true), 64) : null;
+    this.mesh = this.lo.mesh;
     this.update(0.016, 0, null, null, null);
   }
   make(L, s, dir, speed) {
@@ -177,7 +203,8 @@ export class Pedestrians {
   update(dt, t, player, traffic, cam) {
     const car = player && player.active ? player : null;
     const phT = traffic ? traffic.time % 28 : 0;
-    const arr = this.aPed.array;
+    const lo = this.lo, hi = this.hi; lo.n = 0; if (hi) hi.n = 0;
+    const cx = cam ? cam.position.x : 0, cy = cam ? cam.position.y : 0, cz = cam ? cam.position.z : 0;
     for (const p of this.peds) {
       let animSpeed = 0, flail = 0;
       if (p.state === 'walk' && !p.fixed) {
@@ -230,21 +257,25 @@ export class Pedestrians {
       _e.set(p.pitch, p.heading, p.roll, 'YXZ'); _q.setFromEuler(_e);
       const lie = p.state === 'down' || p.state === 'up' ? 0.13 * Math.abs(Math.sin(p.pitch)) : 0;
       _m.compose(_p.set(p.x, p.y + lie + (p.state === 'fly' ? 0.2 : 0), p.z), _q, _s.setScalar(p.scale));
-      this.mesh.setMatrixAt(p.i, _m);
-      const k = p.i * 4; arr[k] = p.phase; arr[k + 1] = animSpeed; arr[k + 2] = flail; arr[k + 3] = p.variant;
+      const dx = p.x - cx, dy = p.y - cy, dz = p.z - cz;
+      const L = hi && cam && !p.squatch && hi.n < hi.cap && dx * dx + dy * dy + dz * dz < 46 * 46 ? hi : lo, slot = L.n++;
+      L.mesh.setMatrixAt(slot, _m);
+      const k = slot * 4, arr = L.aPed.array; arr[k] = p.phase; arr[k + 1] = animSpeed; arr[k + 2] = flail; arr[k + 3] = p.variant;
+      L.aTop.array.set(p.top, slot * 3); L.aBot.array.set(p.bot, slot * 3);
     }
-    this.mesh.instanceMatrix.needsUpdate = true; this.aPed.needsUpdate = true;
+    for (const L of [lo, hi]) { if (!L) continue; L.mesh.count = L.n; L.mesh.instanceMatrix.needsUpdate = true; L.aPed.needsUpdate = true; L.aTop.needsUpdate = true; L.aBot.needsUpdate = true; }
     if (cam) this.bubbles.update(dt, cam);
   }
 }
 
 /** Viewer line-up. */
-export function viewerPeds() {
-  const geo = pedGeometry(), n = 6, R = rng(4);
+export function viewerPeds(lowDetail = false) {
+  const useHi = hasCitizenAsset() && !lowDetail;
+  const geo = useHi ? citizenGeometry() : pedGeometry(), n = 6, R = rng(4);
   const aPed = new Float32Array(n * 4), top = new Float32Array(n * 3), bot = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) { aPed.set([i * 1.3, i === 2 ? 0 : i === 5 ? 0 : 1, i === 5 ? 1 : 0, R()], i * 4); top.set(TOPS[(i * 5) % TOPS.length], i * 3); bot.set(BOTS[i % BOTS.length], i * 3); }
   geo.setAttribute('aPed', new THREE.InstancedBufferAttribute(aPed, 4)); geo.setAttribute('aTop', new THREE.InstancedBufferAttribute(top, 3)); geo.setAttribute('aBot', new THREE.InstancedBufferAttribute(bot, 3));
-  const m = new THREE.InstancedMesh(geo, pedMaterial(), n);
+  const m = new THREE.InstancedMesh(geo, useHi ? pedMaterial(CITIZEN_RIG, true) : pedMaterial(), n);
   for (let i = 0; i < n; i++) m.setMatrixAt(i, new THREE.Matrix4().makeRotationY(i === 5 ? 0.6 : -0.5 + i * 0.25).setPosition((i - 2.5) * 0.95, i === 5 ? 0.6 : 0, 0));
   m.castShadow = true; m.frustumCulled = false;
   return m;

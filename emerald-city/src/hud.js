@@ -75,6 +75,11 @@ export class Hud {
     c.fillStyle = '#f3efe6'; c.strokeStyle = 'rgba(0,0,0,0.6)'; c.lineWidth = 2;
     c.beginPath(); c.moveTo(R, cy - 15); c.lineTo(R + 10, cy + 11); c.lineTo(R, cy + 5); c.lineTo(R - 10, cy + 11); c.closePath(); c.fill(); c.stroke();
     c.restore();
+    // a target beyond the edge of the map rides the rim
+    if (o.target) {
+      const tx = o.target[0] - p.pos.x, tz = o.target[1] - p.pos.z, dx = sc * (tx * rx + tz * rz), dy = cy - sc * (tx * fx + tz * fz) - R, d = Math.hypot(dx, dy);
+      if (d > R * 0.9) { c.fillStyle = '#ff6a3d'; c.strokeStyle = 'rgba(0,0,0,0.65)'; c.lineWidth = 2; c.beginPath(); c.arc(R + dx / d * R * 0.9, R + dy / d * R * 0.9, S * 0.04, 0, 6.2832); c.fill(); c.stroke(); }
+    }
     // north tick on the rim
     const na = Math.atan2(-(0 * rx + -1 * rz), (0 * fx + -1 * fz));
     c.fillStyle = '#ffb454'; c.font = `600 ${Math.round(S * 0.085)}px "Barlow Semi Condensed", sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';

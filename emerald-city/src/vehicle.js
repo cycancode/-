@@ -2,6 +2,7 @@
 // suspension pose, lights, and the chase / hood / orbit camera rig.
 import * as THREE from 'three';
 import { H, surfaceH, BOUNDS, collidersNear, insideCollider } from './world.js';
+import { seatDriver } from './hero.js';
 import { assembleCar, assembleCarGLB, hasCarAsset, blobMaterial, blobGeometry, carU } from './car.js';
 import { makeGlows } from './props.js';
 import { clamp, damp, lerp, smoothstep } from './util.js';
@@ -31,6 +32,7 @@ export class Player {
     this.root.matrixAutoUpdate = false;
     this.body = car.body;                   // sprung mass: pitch / roll / heave
     this.wheels = car.wheels;
+    this.driver = seatDriver(this.body);          // the dragon at the wheel
     const blob = new THREE.Mesh(blobGeometry(this.spec), blobMaterial()); blob.renderOrder = 2;
     this.root.add(blob);
     // headlights

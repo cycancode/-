@@ -32,6 +32,12 @@ export class Sound {
       t += d + 0.03;
     }
   }
+  // cash-register chime for a finished errand
+  chime() {
+    const c = this.ctx; if (!c || this.muted) return;
+    let t = c.currentTime;
+    for (const f of [1318, 1760, 2637]) { const o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35); o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.4); t += 0.07; }
+  }
   // a very small dragon's very small roar: a squeaky rising growl with a wobble
   roar() {
     const c = this.ctx; if (!c || this.muted) return;

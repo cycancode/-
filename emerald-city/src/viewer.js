@@ -11,7 +11,7 @@ import { H, NEEDLE } from './world.js';
 import { viewerPeds } from './pedestrians.js';
 import { createAircraftModel, KEEL, Aircraft } from './aircraft.js';
 import { createSkydiver, createCanopy, CAN, Skydiver } from './skydiver.js';
-import { createHero, Walker } from './hero.js';
+import { createHero, Walker, seatDriver } from './hero.js';
 
 export const VIEW_MODELS = {
   // ?view=hero&pose=idle|walk|run|jump|glide|sit|dance|swim|fall|canopy&ph=1.2
@@ -22,7 +22,11 @@ export const VIEW_MODELS = {
     h.anim.phase = ph; h.anim.t = ph * 0.35; h.pose(0.0001, s);
     return h.root;
   },
-  car: () => (hasCarAsset('car_coupe') ? assembleCarGLB('car_coupe') : assembleCar('coupe')).group,
+  car: (params) => {
+    const car = hasCarAsset('car_coupe') ? assembleCarGLB('car_coupe') : assembleCar('coupe');
+    if (params.has('driver')) { const d = seatDriver(car.body, (params.get('driver') || '').split(',').map(Number)); d.pose(0.016, { sit: 1 }); }
+    return car.group;
+  },
   carproc: () => assembleCar('coupe').group,
   lod: (p) => { const n = p.get('name') || 'car_coupe_lod', g = new THREE.Group(); if (!hasCarAsset(n)) return g; const I = instancedCarGLB(n, 1, { uBrake: { value: 0 }, uHead: { value: 1 } }); for (const m of I.parts) { m.setMatrixAt(0, new THREE.Matrix4()); g.add(m); } I.paint.setColorAt(0, new THREE.Color(0x23425e)); return g; },
   houses: () => createHouses(houseTypes().map((_, i) => ({ x: (i - 1) * 14, y: 0, z: 0, rot: 0, type: i, paint: i * 3 + 1 })), []),

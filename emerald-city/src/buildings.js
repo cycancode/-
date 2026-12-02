@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { makeShopAtlas } from './shopatlas.js';
 import { hasBlockAssets, BLOCK } from './blocks.js';
-import { MB, rng, rectPts, chamferPts, ellipsePts, roundRectPts, smoothstep, lerp } from './util.js';
+import { hasBaseKit, BASE } from './basekit.js';
+import { MB, rng, rectPts, chamferPts, ellipsePts, roundRectPts, smoothstep, lerp, clamp } from './util.js';
 import { H, aveX, stZ, N_AVE, N_ST, BLOCK_INSET, addCollider } from './world.js';
 import { patch } from './atmosphere.js';
 import { hasHouseAssets } from './houses.js';
@@ -294,8 +295,32 @@ export function createCity() {
     rc(0.40, 0.41, 0.43);
   };
   // entrances and awnings on the faces that meet a sidewalk
+  // Blender-built base bays along the street faces of a tower (see basekit.js)
+  const KIT = hasBaseKit(), basePlacements = [];
+  const baseBays = (l, blk, tint, floorH) => {
+    const sy = clamp(floorH * 1.4 / BASE.h, 0.85, 1.15);
+    const faces = [[-1, 0, l.x0 - blk.x0], [1, 0, blk.x1 - l.x1], [0, -1, l.z0 - blk.z0], [0, 1, blk.z1 - l.z1]];
+    let lobbyDone = false;
+    for (const [dx, dz, gap] of faces) {
+      const street = gap < 1.6, alley = !street && dx !== 0 && gap > 20;             // the far side of an avenue lot faces the alley
+      if (!street && !alley) continue;
+      const a0 = dx ? l.z0 : l.x0, a1 = dx ? l.z1 : l.x1, len = a1 - a0, n = Math.max(1, Math.round(len / BASE.w)), bw = len / n, sx = bw / BASE.w;
+      if (sx < 0.72 || sx > 1.3) continue;
+      const f = dx ? (dx < 0 ? l.x0 : l.x1) : (dz < 0 ? l.z0 : l.z1), rot = dx ? dx * Math.PI / 2 : (dz > 0 ? 0 : Math.PI);
+      const lobbyAt = street && !lobbyDone && n >= 3 ? Math.floor(n / 2) : -1; if (lobbyAt >= 0) lobbyDone = true;
+      const garageAt = alley ? Math.floor(R() * n) : street && n >= 5 && R() < 0.3 ? (R() < 0.5 ? 0 : n - 1) : -1;
+      for (let b = 0; b < n; b++) {
+        const c = a0 + bw * (b + 0.5), x = dx ? f : c, z = dx ? c : f, y = H(x + dx * 0.6, z + dz * 0.6) + 0.02;
+        const type = b === lobbyAt ? 0 : b === garageAt ? 4 : alley ? 3 : (() => { const r = R(); return r < 0.5 ? 1 : r < 0.8 ? 2 : 3; })();
+        basePlacements.push({ x, y, z, rot, sx, sy, type, tint });
+      }
+      // corner piers at both ends of a street face
+      if (street) for (const e of [a0, a1]) { const x = dx ? f : e, z = dx ? e : f; basePlacements.push({ x: x - (dx ? 0 : Math.sign(e - (a0 + a1) / 2) * 0.2), y: Math.min(H(x, z), H(x + dx, z + dz)) + 0.02, z: z - (dx ? Math.sign(e - (a0 + a1) / 2) * 0.2 : 0), rot, sx: 1, sy, type: 5, tint }); }
+    }
+  };
   const dressStreet = (l, blk, grand) => {
     if (!blk) return;
+    if (KIT) return;                       // the base kit brings its own canopies and awnings
     const faces = [];
     if (l.x0 - blk.x0 < 0.7) faces.push([-1, 0]); if (blk.x1 - l.x1 < 0.7) faces.push([1, 0]);
     if (l.z0 - blk.z0 < 0.7) faces.push([0, -1]); if (blk.z1 - l.z1 < 0.7) faces.push([0, 1]);
@@ -435,6 +460,7 @@ export function createCity() {
         }
       }
       rc(0.40, 0.41, 0.43);
+      if (KIT && o.blk) baseBays({ x0, z0, x1, z1 }, o.blk, tint, floorH);
       dressStreet({ x0, z0, x1, z1 }, o.blk, false);
       return;
     }
@@ -446,6 +472,7 @@ export function createCity() {
     roofKit(l.x0, l.z0, l.x1, l.z1, g + ph, 0.3);
     ring(l.x0, l.z0, l.x1, l.z1, g + ph + 0.35, 0.7, 0.2, style === 2 || style === 3 ? lit(tint, 1.12) : [0.085, 0.088, 0.095]);
     ring(l.x0, l.z0, l.x1, l.z1, g + floorH * 1.4 + 0.05, 0.3, 0.16, style === 2 || style === 3 ? lit(tint, 1.1) : [0.10, 0.10, 0.11]);
+    if (KIT && o.blk) baseBays(l, o.blk, tint, floorH);
     dressStreet(l, o.blk, true);
     const ix = w * lerp(0.07, 0.2, R()), iz = d * lerp(0.07, 0.2, R());
     const ox = (R() - 0.5) * ix, oz = (R() - 0.5) * iz;
@@ -712,5 +739,5 @@ export function createCity() {
   const roofMesh = new THREE.Mesh(rf.build(), roofMat);
   roofMesh.castShadow = true; roofMesh.receiveShadow = true;
   const group = new THREE.Group(); group.add(mesh, roofMesh);
-  return { group, beacons, lots, yards, glows, housePlacements, blockPlacements };
+  return { group, beacons, lots, yards, glows, housePlacements, blockPlacements, basePlacements };
 }

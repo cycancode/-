@@ -8,6 +8,7 @@ import { createFurniture } from './furniture.js';
 import { createHouses } from './houses.js';
 import { createShops } from './cafe.js';
 import { createBlocks } from './blocks.js';
+import { createBaseKit } from './basekit.js';
 import { createYards } from './yards.js';
 
 // ---------- additive light sprites ----------
@@ -418,6 +419,7 @@ export function createProps(city, needle) {
   for (const g of city.glows || []) glows.push(g);
   group.add(createFurniture(city, glows), createShops(glows));
   if (city.blockPlacements.length) group.add(createBlocks(city.blockPlacements));
+  if (city.basePlacements.length) group.add(createBaseKit(city.basePlacements));
   if (city.housePlacements.length) group.add(createHouses(city.housePlacements, glows), createYards(city.housePlacements));
   group.add(mono.group, wf.group, ferry.mesh, makeGlows(glows));
   const update = (t) => { mono.update(t); wf.update(t); ferry.update(t); };

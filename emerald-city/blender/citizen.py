@@ -2,6 +2,7 @@
 """Citizen (pedestrian) mesh for the Emerald City game - stylised adult in Pacific-Northwest clothes.
 
 Run end to end:   /home/user/.bpy/bin/python citizen.py [--no-ao] [--no-export]
+(set CITIZEN_GLB=/some/path.glb to export a work-in-progress somewhere else; citizen_review.py follows it)
 
 Everything is generated procedurally (numpy lofts + small signed-distance-field sculpts that are
 sampled onto quad grids), deterministic and re-runnable.  One object / mesh / material `citizen`,
@@ -27,7 +28,9 @@ radial normal on both segments, so the limb shades as one piece when straight.
 Notes for the shader:
   * the cup's LID is zone 11 on limb 4 - the only zone-11 vertices on limb 4 - hide it with the cup.
   * the cup is modelled for the carry pose: it stands upright when shoulder + elbow rotation sum to
-    -90 deg (the game's -0.25 - 1.25 rad); with the arm hanging it lies level in the hand.
+    -90 deg (the game's -0.25 - 1.25 rad); with the arm hanging it lies level in the hand.  The relaxed curl of
+    the fingers IS the grip on the cup (four fingers round it, thumb on the lid), so nothing changes when it hides.
+  * all faces are exported as triangles chosen here (see triangulate()), every shell faces outward.
   * the baked AO only contains occlusion that survives animation: each limb by itself, plus half
     strength from other limbs where the vertex is not buried in them; kit pieces see the body, the
     body never sees kit.
@@ -1296,11 +1299,11 @@ def build_ears():
     lobe = ang(275, 34)
     front = ang(0, 42)
     #  ring radius, height of the relief above the plate
-    rings = [(0.26, 0.0010 + 0.0006 * front),                                                   # concha floor
-             (0.48, 0.0016 + 0.0032 * np.clip(ang(125, 45) + ang(200, 45), 0, 1) + 0.0030 * lobe),   # antihelix
-             (0.68, 0.0022 + 0.0006 * rear + 0.0040 * lobe + 0.0034 * ang(-8, 15)),              # inner wall / tragus
-             (0.86, 0.0030 + 0.0064 * rear + 0.0030 * lobe - 0.0010 * front),                    # helix crest
-             (1.00, 0.0028 + 0.0042 * rear + 0.0016 * lobe - 0.0012 * front),                    # rim
+    rings = [(0.24, 0.0002 + 0.0006 * front),                                                   # concha floor
+             (0.46, 0.0010 + 0.0036 * np.clip(ang(125, 45) + ang(200, 45), 0, 1) + 0.0030 * lobe),   # antihelix
+             (0.74, 0.0020 + 0.0004 * rear + 0.0040 * lobe + 0.0034 * ang(-8, 15)),              # foot of the rim / tragus
+             (0.87, 0.0030 + 0.0068 * rear + 0.0030 * lobe - 0.0010 * front),                    # helix crest
+             (1.00, 0.0028 + 0.0044 * rear + 0.0016 * lobe - 0.0012 * front),                    # rim
              (0.97, -0.0022 + 0.0006 * rear),                                                    # back of the rim
              (0.62, -0.0058)]                                                                    # back, into the head
     R = []
@@ -1311,8 +1314,8 @@ def build_ears():
     sb.fan(idx[0], E + wv * 0.0015 - uv * 0.002 + l * 0.0004)
     sb.fan(idx[-1], E - l * 0.0085)
     V, F = sb.out()
-    add('ear_L', V, F, 0, 0, head=True)
-    add('ear_R', V, F, 0, 0, mirror=True, head=True)
+    add('ear_L', V, F, 0, 0, sharp=38, head=True)                 # crisp inner edge of the rolled rim
+    add('ear_R', V, F, 0, 0, sharp=38, mirror=True, head=True)
 
 
 # =============================================================================
@@ -1347,7 +1350,7 @@ def hair_T(az, el):
 
 HAIR_N = 36                 # columns of the main mass
 HAIR_PART = 36.0            # azimuth of the parting at the front hairline (deg, on the character's left)
-HAIR_S = [0.16, 0.36, 0.56, 0.74, 0.88, 0.955]
+HAIR_S = [0.16, 0.36, 0.56, 0.74, 0.89, 0.975]
 # The haircut is one smooth mass (parting on the left, a little more volume on the swept side) with locks growing
 # out of it wherever the hair ends or changes direction: a fringe swept to the right, flat layers across the top,
 # short locks to the left of the parting, pointed ends at the temples, in front of and behind the ears, a shelf of
@@ -1479,9 +1482,9 @@ def build_hair():
         groove[part] = 0.50
         tt = tt * (1.0 - groove * smoothstep(0.10, 0.40, s))
         rows.append(HEAD_C + D * (skull_r(D) + tt)[:, None])
-    D = dirs(alpha, b_edge * 0.94)
+    D = dirs(alpha, b_edge * 0.96)
     rows.append(HEAD_C + D * (skull_r(D) + 0.0005)[:, None])
-    D = dirs(alpha, b_edge * 0.90)
+    D = dirs(alpha, b_edge * 0.92)
     rows.append(HEAD_C + D * (skull_r(D) - 0.006)[:, None])
     sb = SB()
     idx = sb.grid(np.stack(rows))
@@ -2108,7 +2111,34 @@ def build_all():
         dn = decal_dir(p) if p['decal'] else np.full(3, np.nan)
         dec.append(np.tile(dn, (n, 1)))
         off += n
+    F = triangulate(V, F)
     return V, F, N, np.array(limb), np.array(zone), np.concatenate(dec)
+
+
+def triangulate(V, F):
+    """Split every quad along the diagonal whose two triangles agree best with the quad's own facing, so a warped
+    quad never turns one triangle inside out (the exporter would otherwise pick a diagonal blindly)."""
+    out = []
+    for f in F:
+        if len(f) == 3:
+            out.append(tuple(f))
+            continue
+        if len(f) != 4:
+            out += [(f[0], f[k], f[k + 1]) for k in range(1, len(f) - 1)]
+            continue
+        a, b, c, d = f
+        P = V[[a, b, c, d]]
+        nq = np.cross(P[2] - P[0], P[3] - P[1])                    # the quad's mean facing
+        best = None
+        for t1, t2, (i, j, k), (l, m, o) in (((a, b, c), (a, c, d), (0, 1, 2), (0, 2, 3)),
+                                              ((a, b, d), (b, c, d), (0, 1, 3), (1, 2, 3))):
+            n1 = np.cross(P[j] - P[i], P[k] - P[i])
+            n2 = np.cross(P[m] - P[l], P[o] - P[l])
+            score = min(float(unit(n1) @ unit(nq)), float(unit(n2) @ unit(nq))) if (np.linalg.norm(n1) > 1e-14 and np.linalg.norm(n2) > 1e-14) else -2.0
+            if best is None or score > best[0]:
+                best = (score, t1, t2)
+        out += [best[1], best[2]]
+    return out
 
 
 def decal_dir(p):

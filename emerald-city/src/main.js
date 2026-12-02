@@ -78,7 +78,7 @@ function boot() {
   const plane = new Aircraft(scene);
   const diver = new Skydiver(scene);
   const walker = new Walker(scene), walkCam = new WalkCam(camera);
-  const traffic = new Traffic(scene, 1);
+  const traffic = new Traffic(scene, 2.2);
   const peds = new Pedestrians(scene, 300);
   const police = new Police(scene);
   const fun = createFun(scene, props.ferry);

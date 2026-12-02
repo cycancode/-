@@ -197,6 +197,8 @@ def build_wheel_mid(m, center, R=0.35, W=0.27, side=1, front=True, seg=24):
             seg, 'rim', orient=('dir', (1, 0, 0)), **kw)
     m.lathe([(hw - 0.018, bead - 0.017), (-hw + 0.03, bead - 0.026)], seg, 'rim',
             orient=('toward', (0, 0, 0)), **kw)
+    # dark backing behind the spokes (faces outward) and the wheel's inner face (faces inward)
+    m.lathe([(-hw + 0.03, bead - 0.026), (-hw + 0.055, 0.0)], seg // 2, 'trim_black', orient=('dir', (1, 0, 0)), **kw)
     m.lathe([(-hw + 0.025, bead - 0.004), (-hw + 0.05, 0.0)], seg // 2, 'trim_black', orient=('dir', (-1, 0, 0)), **kw)
     r0, r1 = 0.05 * k, bead - 0.020
     x0, x1 = hw - 0.072, hw - 0.022

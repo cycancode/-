@@ -47,18 +47,28 @@ def build_mid(design, name='car', grid=None):
         if key in o:
             o[key] = geo.resample(o[key], step, closed)
 
-    # ---- shut lines
-    slot = lambda key, frame, d0, d1, closed: sb.slot(key, o[key], frame, d0, d1, closed, width=GAP)
-    geo.groove(skin, slot('hood', TOP, 0.5, 2.0, True), ref, GAP_D)
-    geo.groove(skin, slot('door', SIDE, 0.3, 1.3, False), ref, GAP_D)
+    # ---- shut lines: a 6 mm slot through the skin with a dark strip 4 mm below it.  The strip is cut
+    # wider than the slot so it tucks under both edges (no walls -> half the triangles of a groove)
+    def shut(make):
+        fl = geo.dup(skin, 'shut')
+        geo.boolean(fl, make(GAP + 0.018, 'w'), 'INTERSECT')
+        geo.boolean(skin, make(GAP, 'n'), 'DIFFERENCE')
+        geo.displace(fl, ref, 0.004)
+        geo.set_mat(fl, 'trim_black')
+        surf.append(fl)
+
+    mk = lambda key, frame, d0, d1, closed: (lambda w, tag: sb.slot(key + tag, o[key], frame, d0, d1, closed, width=w))
+    shut(mk('hood', TOP, 0.5, 2.0, True))
+    shut(mk('door', SIDE, 0.3, 1.3, False))
     if 'door2' in o:
-        geo.groove(skin, slot('door2', SIDE, 0.3, 1.3, False), ref, GAP_D)
+        shut(mk('door2', SIDE, 0.3, 1.3, False))
     if 'tailgate' in o:
-        geo.groove(skin, slot('tailgate', REAR, 1.5, 2.9, True), ref, GAP_D)
+        shut(mk('tailgate', REAR, 1.5, 2.9, True))
     else:
-        c1 = slot('trunk_top', TOP, g['trunk_z'] - 0.002, 2.0, False)
-        geo.union(c1, slot('trunk_rear', REAR, 1.8, 2.9, False))
-        geo.groove(skin, c1, ref, GAP_D)
+        def trunk(w, tag):
+            c1 = sb.slot('trunk_top' + tag, o['trunk_top'], TOP, g['trunk_z'] - 0.002, 2.0, False, width=w)
+            return geo.union(c1, sb.slot('trunk_rear' + tag, o['trunk_rear'], REAR, 1.8, 2.9, False, width=w))
+        shut(trunk)
     geo.groove(skin, sb.cut('plate_r', o['plate_r'], REAR, 1.8, 2.9), ref, vec=(0, -0.015, 0), floor='paint')
     if 'plate_f' in o:
         geo.groove(skin, sb.cut('plate_f', o['plate_f'], FRONT, 1.6, 2.9), ref, vec=(0, 0.012, 0), floor='paint')
@@ -116,6 +126,12 @@ def build_mid(design, name='car', grid=None):
     geo.set_mat(val, 'trim_black')
     surf.append(val)
 
+    if 'vent' in o:          # side vent behind the front wheel (coupe)
+        piece = geo.cut_hole(skin, sb.cut('vent', geo.resample(o['vent'], 0.06), SIDE, 0.5, 1.3), vec=(-0.03, 0, 0),
+                             wall='trim_black')
+        _shift(piece, (-0.03, 0, 0))
+        geo.set_mat(piece, 'trim_black')
+        sb.parts.append(piece)
     # ---- arches with a rolled lip
     for key, wh in (('arch_f', d['wheels'][0]), ('arch_r', d['wheels'][1])):
         ac = sb.cut(key, geo.resample(o[key], 0.085), SIDE, 0.52, 1.3)
@@ -229,7 +245,15 @@ def build_mid(design, name='car', grid=None):
             wheel.build_wheel_mid(m, (tr * sx, ya, R), R, W, side=sx, front=(i == 0))
     extra.append(m.obj('addons', 40.0))
     extra.append(parts.arch_liners(B, ref, seg=14, inset=0.010))
-    if d.get('verbose', True):
+    if d.get('verbose', False):
+        me_ = skin.data
+        wa = me_.attributes.get('wall')
+        wv = np.zeros(len(me_.polygons), int)
+        wa.data.foreach_get('value', wv)
+        nt = np.array([len(p.vertices) - 2 for p in me_.polygons])
+        mi = np.array([p.material_index for p in me_.polygons])
+        print('   skin: wall tris %d, surface tris by material %s, polygons %d' % (
+            nt[wv == 1].sum(), {me_.materials[i].name: int(nt[(wv == 0) & (mi == i)].sum()) for i in set(mi)}, len(nt)))
         print('   tris: skin %d, glazing/covers/valance %d, buckets %d, %s' % (
             geo.tri_count(skin), sum(geo.tri_count(q) for q in surf), sum(geo.tri_count(q) for q in sb.parts),
             ', '.join('%s %d' % (q.name, geo.tri_count(q)) for q in extra)))

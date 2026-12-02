@@ -106,7 +106,7 @@ function boot() {
     const q = QUALITY[state.quality], w = Math.max(innerWidth, 2), h = Math.max(innerHeight, 2), dpr = Math.min(devicePixelRatio || 1, 2, Math.max(Math.sqrt(q.px / (w * h)), q.min));
     const W = Math.round(w * dpr), Hh = Math.round(h * dpr);
     renderer.setPixelRatio(1); renderer.setSize(W, Hh, false);
-    post.ssr.enabled = !!q.ssr;
+    post.setScreenSpace(q.ssr ? 2 : state.quality === 'Medium' ? 1 : 0);
     post.setSamples(dpr >= 1.7 ? Math.min(q.samples, 2) : q.samples);      // supersampled already: fewer MSAA samples needed
     post.setSize(W, Hh); camera.aspect = w / h; camera.updateProjectionMatrix();
     state.bufH = Hh;

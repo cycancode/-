@@ -4,6 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 const FinalShader = {
   uniforms: {
@@ -90,14 +91,67 @@ const FinalShader = {
     }`,
 };
 
-// Screen-space reflections for the surfaces that ask for them. A material asks by writing (1 - reflectivity) into
-// the alpha of the HDR target: wet asphalt, puddles and the bay do; everything else leaves alpha at 1.
-const SSRShader = {
-  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uTime: { value: 0 }, uAmount: { value: 1 } },
+// Ambient occlusion from the depth buffer, at half resolution: the soft darkening where things meet (under cars,
+// at the foot of walls, between houses, inside foliage). A 4x4 rotation pattern here is averaged out by the 4x4
+// box filter in the composite, so the result is smooth without a separate blur pass.
+const AOShader = {
+  uniforms: { tDepth: { value: null }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uTexel: { value: new THREE.Vector2() } },
   vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: /* glsl */ `
     precision highp float;
-    uniform sampler2D tDiffuse, tDepth; uniform mat4 uProj, uProjInv; uniform float uTime, uAmount;
+    uniform sampler2D tDepth; uniform mat4 uProj, uProjInv; uniform vec2 uTexel;
+    varying vec2 vUv;
+    vec3 viewPos(vec2 uv){ vec4 v = uProjInv * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
+    void main(){
+      float d = texture2D(tDepth, vUv).x;
+      if (d >= 0.99995) { gl_FragColor = vec4(1.0); return; }
+      vec3 P = viewPos(vUv);
+      if (-P.z > 420.0) { gl_FragColor = vec4(1.0); return; }
+      // geometric normal from the nearer of each pair of neighbours (keeps edges clean)
+      vec3 xa = viewPos(vUv + vec2(uTexel.x, 0.0)) - P, xb = P - viewPos(vUv - vec2(uTexel.x, 0.0));
+      vec3 ya = viewPos(vUv + vec2(0.0, uTexel.y)) - P, yb = P - viewPos(vUv - vec2(0.0, uTexel.y));
+      vec3 N = normalize(cross(abs(xa.z) < abs(xb.z) ? xa : xb, abs(ya.z) < abs(yb.z) ? ya : yb));
+      if (dot(N, P) > 0.0) N = -N;
+      vec3 T = normalize(cross(N, abs(N.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0))), B = cross(N, T);
+      float R = clamp(-P.z * 0.07, 0.4, 2.2);
+      vec2 ip = mod(floor(gl_FragCoord.xy), 4.0);
+      float ang = (ip.x + ip.y * 4.0) / 16.0 * 6.2831853, occ = 0.0;
+      const int NS = 10;
+      for (int i = 0; i < NS; i++) {
+        float fi = float(i), a = ang + fi * 2.399963, r = sqrt((fi + 0.5) / float(NS));
+        vec3 h = (T * cos(a) + B * sin(a)) * r + N * (sqrt(1.0 - r * r) * 0.85 + 0.15);
+        vec3 S = P + h * R * mix(0.25, 1.0, (fi + 1.0) / float(NS));
+        vec4 c = uProj * vec4(S, 1.0); vec2 s = c.xy / c.w * 0.5 + 0.5;
+        float sz = viewPos(s).z;
+        occ += step(S.z + 0.04 + R * 0.02, sz) * smoothstep(0.0, 1.0, R / max(abs(P.z - sz), 1e-3));
+      }
+      float ao = 1.0 - occ / float(NS);
+      ao = mix(1.0, ao * ao, smoothstep(420.0, 220.0, -P.z));
+      gl_FragColor = vec4(vec3(ao), 1.0);
+    }`,
+};
+class AOPass extends Pass {
+  constructor(w, h) {
+    super(); this.needsSwap = false;
+    this.rt = new THREE.WebGLRenderTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), { depthBuffer: false });
+    this.material = new THREE.ShaderMaterial({ uniforms: THREE.UniformsUtils.clone(AOShader.uniforms), vertexShader: AOShader.vertexShader, fragmentShader: AOShader.fragmentShader, depthTest: false, depthWrite: false });
+    this.quad = new FullScreenQuad(this.material);
+  }
+  setSize(w, h) { this.rt.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1)); this.material.uniforms.uTexel.value.set(2 / w, 2 / h); }
+  render(renderer, writeBuffer, readBuffer) {
+    this.material.uniforms.tDepth.value = readBuffer.depthTexture;
+    renderer.setRenderTarget(this.rt); this.quad.render(renderer);
+  }
+}
+
+// Screen-space reflections for the surfaces that ask for them. A material asks by writing (1 - reflectivity) into
+// the alpha of the HDR target: wet asphalt, puddles and the bay do; everything else leaves alpha at 1.
+const SSRShader = {
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, tAO: { value: null }, uAOTexel: { value: new THREE.Vector2() }, uAO: { value: 0.8 }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uTime: { value: 0 }, uAmount: { value: 1 } },
+  vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    precision highp float;
+    uniform sampler2D tDiffuse, tDepth, tAO; uniform mat4 uProj, uProjInv; uniform float uTime, uAmount, uAO; uniform vec2 uAOTexel;
     varying vec2 vUv;
     vec3 viewPos(vec2 uv){ vec4 v = uProjInv * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
     float h21(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -105,6 +159,14 @@ const SSRShader = {
       vec4 src = texture2D(tDiffuse, vUv);
       float mask = clamp(1.0 - src.a, 0.0, 1.0) * uAmount;
       vec3 col = src.rgb;
+      if (uAO > 0.0) {
+        // 4x4 box over the half-resolution occlusion (four bilinear taps), lighter on anything that glows
+        // taps sit on texel corners, so each averages 2x2 texels and the four cover exactly one 4x4 pattern tile
+        vec2 ac = floor(vUv / uAOTexel + 0.5) * uAOTexel;
+        float ao = 0.25 * (texture2D(tAO, ac + uAOTexel * vec2(-1.0, -1.0)).r + texture2D(tAO, ac + uAOTexel * vec2(1.0, -1.0)).r + texture2D(tAO, ac + uAOTexel * vec2(-1.0, 1.0)).r + texture2D(tAO, ac + uAOTexel * vec2(1.0, 1.0)).r);
+        float lum = max(max(col.r, col.g), col.b);
+        col *= mix(1.0, ao, uAO * (1.0 - smoothstep(1.2, 4.0, lum)));
+      }
       if (mask > 0.04) {
         vec3 P = viewPos(vUv);
         vec3 N = normalize(cross(dFdx(P), dFdy(P))); if (N.z < 0.0) N = -N;
@@ -159,24 +221,33 @@ export class Post {
     this.composer.addPass(new RenderPass(scene, camera));
     // scene depth, for reflections
     for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) { t.depthTexture = new THREE.DepthTexture(size.x, size.y); t.depthTexture.type = THREE.UnsignedIntType; }
+    this.ao = new AOPass(size.x, size.y); this.composer.addPass(this.ao);
     this.ssr = new SSRPass(SSRShader); this.camera = camera;
+    this.ssr.uniforms.tAO.value = this.ao.rt.texture;
     this.composer.addPass(this.ssr);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.2, 0.55, 1.25);
     this.composer.addPass(this.bloom);
     this.final = new ShaderPass(FinalShader);
     this.composer.addPass(this.final);
-    this.u = this.final.uniforms;
+    this.u = this.final.uniforms; this.aoStrength = 0.85;
+    this.setSize(size.x, size.y);
   }
   setSize(w, h) {
     this.composer.setSize(w, h);
     this.u.uAspect.value = w / h; this.u.uTexel.value.set(1 / w, 1 / h);
+    this.ssr.uniforms.uAOTexel.value.set(1 / (w >> 1), 1 / (h >> 1));
   }
+  /** 2: ambient occlusion and reflections; 1: occlusion only; 0: neither. */
+  setScreenSpace(level) { this.ao.enabled = level > 0; this.ssr.enabled = level > 0; this.ssr.uniforms.uAmount.value = level > 1 ? 1 : 0; }
   setSamples(n) {
     n = Math.min(n, this.renderer.capabilities.maxSamples);
     for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) if (rt.samples !== n) { rt.samples = n; rt.dispose(); }
   }
   render(dt) {
-    if (this.ssr.enabled) { const u = this.ssr.uniforms; u.uProj.value.copy(this.camera.projectionMatrix); u.uProjInv.value.copy(this.camera.projectionMatrixInverse); u.uTime.value = this.u.uTime.value; }
+    if (this.ssr.enabled) {
+      const u = this.ssr.uniforms, a = this.ao.material.uniforms; u.uProj.value.copy(this.camera.projectionMatrix); u.uProjInv.value.copy(this.camera.projectionMatrixInverse); u.uTime.value = this.u.uTime.value;
+      a.uProj.value.copy(u.uProj.value); a.uProjInv.value.copy(u.uProjInv.value); u.uAO.value = this.ao.enabled ? this.aoStrength : 0;
+    }
     this.composer.render(dt);
   }
 }

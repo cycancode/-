@@ -169,7 +169,7 @@ const FACADE_FRAG = /* glsl */ `
     // shops are fitted out: shelves of goods on the back wall, a counter, a tiled floor, posters on the side walls
     vec3 fit = vec3(1.0);
     if (store) {
-      vec2 sp = vec2(hp.x * 7.0 + rh * 3.0, hp.y * 4.2); vec2 si = floor(sp), sf = fract(sp);
+      vec2 sp = vec2(hp.x * 12.0 + rh * 3.0, hp.y * 5.6); vec2 si = floor(sp), sf = fract(sp);
       float board = step(sf.y, 0.09) * step(hp.y, 0.80);
       float tall = 0.25 + 0.6 * hash21(si + rid + 3.0);
       float item = step(0.09, sf.y) * step(sf.y, 0.09 + tall * 0.85) * step(0.07, sf.x) * step(sf.x, 0.93) * step(hp.y, 0.76);

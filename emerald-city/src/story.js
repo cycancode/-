@@ -19,7 +19,7 @@ export class Story {
         say: (c) => (near(c.diver.landing, NEEDLE.x, NEEDLE.z, 24) && c.diver.landing.y > c.needleBase + 100 ? 'On the roof of the Space Needle. Show-off.' : 'Down in one piece.') },
       { text: 'Reach the bullseye on the plaza on foot', hint: 'SPACE after landing to walk · jump and hold SPACE to glide', at: target,
         done: (c) => c.mode === 'walk' && near(c.walker.pos, target[0], target[1], 5), say: 'Dead centre.' },
-      { text: 'Last one: set a small dragon down on top of Mount Rainier', hint: 'G, then 5 starts you at the summit · J to jump', at: [summit[0], summit[2]],
+      { text: 'Last one: set a small dragon down on top of Mount Rainier', hint: 'J to skydive, then 5 for the jump over the summit', at: [summit[0], summit[2]],
         done: (c) => c.mode === 'dive' && c.diver.state === 'landed' && c.diver.landing && near(c.diver.landing, summit[0], summit[2], 700), say: '14,410 feet. Not bad for wings that size.' },
     ];
     this.i = 0; try { this.i = Math.min(this.steps.length, parseInt(localStorage.getItem(KEY)) || 0); } catch { /* no storage: start from the top */ }

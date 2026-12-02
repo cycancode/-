@@ -92,8 +92,11 @@ def vent(b, W, uc, zc, w=0.42, h=0.6, mat='vent'):
     W.q(uc - w / 2, zc - h / 2, uc + w / 2, zc + h / 2, 0.026, mat, 1.5)
 
 
-def post(b, x, y, z0, z1, s=0.14, mat='trim', dens=0.6, base=0.0, cap=0.0):
+def post(b, x, y, z0, z1, s=0.14, mat='trim', dens=0.6, base=0.0, cap=0.0, neck=0.0):
     b.box(x - s / 2, x + s / 2, y - s / 2, y + s / 2, z0, z1, mat, dens, skip='-z+z')
+    if neck > 0:
+        e = s / 2 + 0.018
+        b.box(x - e, x + e, y - e, y + e, z1 - cap - neck - 0.04, z1 - cap - neck, mat, dens)
     if base > 0:
         e = s / 2 + 0.03
         b.box(x - e, x + e, y - e, y + e, z0, z0 + base, mat, dens, skip='-z')
@@ -139,6 +142,14 @@ def canopy(b, xc, y, z, w=1.5, d=0.75, sign=1, mat_under='soffit'):
                    sec=0.07, beam_h=0.09)
 
 
+def lantern(b, W, u, z):
+    """Wall lantern beside a door (black frame, warm glass body)."""
+    W.lbox(u - 0.05, u + 0.05, z - 0.02, z + 0.20, 0.0, 0.012, 'metal', 0.6, skip='+y')
+    W.lbox(u - 0.055, u + 0.055, z, z + 0.16, 0.03, 0.14, 'lamp', 0.8, skip='-z+z')
+    W.lbox(u - 0.075, u + 0.075, z + 0.16, z + 0.195, 0.012, 0.16, 'metal', 0.6, skip='')
+    W.lbox(u - 0.065, u + 0.065, z - 0.025, z, 0.012, 0.15, 'metal', 0.6, skip='')
+
+
 def chimney_pot(b, x, y, z, mat='clay'):
     b.frustum(x, y, z, z + 0.32, 0.13, 0.13, 0.10, 0.10, mat, 0.6, skip='-z')
 
@@ -177,6 +188,7 @@ def house_a():
          lites=[(0.14, 1.56, 0.335, 1.92), (0.3775, 1.56, 0.5725, 1.92), (0.615, 1.56, 0.81, 1.92)])
     for sx in (-1, 1):
         window(b, wf, XW + sx * 2.55, 1.40, [0.55, 1.15, 0.55], 1.50, rail=0.68, upper=(3, 1), **WIN)
+    lantern(b, wf, XW + 0.86, zfl + 1.62)
     wf.build()
 
     wr = Wall(b, (XW, ybm), (XW, yb))             # right side, u = y - ybm
@@ -410,6 +422,7 @@ def house_b():
     for sx in (-1, 1):
         window(b, wf, XW + sx * 2.05, 4.75, [0.8, 0.8], 1.45, **W2)
     window(b, wf, XW, 5.30, 0.62, 0.90, rail=0, upper=(2, 3), apron=0.07, **W2)
+    lantern(b, wf, XW - 2.6 + 0.84, zfl + 1.62)
     wf.build()
     # canted bay under the porch
     bp = [(0.2, yf), (0.75, yf - 0.55), (2.65, yf - 0.55), (3.2, yf)]
@@ -500,7 +513,7 @@ def house_b():
     for cx in cols:
         b.box(cx - 0.22, cx + 0.22, pyc - 0.22, pyc + 0.22, 0, zdk - 0.2, 'brick', 1.5, skip='-z+z')
         b.box(cx - 0.22, cx + 0.22, pyc - 0.22, pyc + 0.22, ZMIN, 0, 'conc', 0.3, skip='-z+z')
-        post(b, cx, pyc, zdk, zbm0, s=0.25, base=0.14, cap=0.10)
+        post(b, cx, pyc, zdk, zbm0, s=0.25, base=0.14, cap=0.10, neck=0.16)
     for sx in (-1, 1):       # pilasters against the wall
         b.box(sx * 3.95 - 0.125, sx * 3.95 + 0.125, yf - 0.06, yf, zdk, zbm0, 'trim', 0.6, skip='-z+z+y')
     b.box(-XW, XW, pyc - 0.13, pyc + 0.13, zbm0, zbm1, 'trim', 0.6, skip='+z')
@@ -518,6 +531,17 @@ def house_b():
     for sx in (-1, 1):
         ridge_cap(b, (sx * (xe - dp), yf, zt), (sx * xe, ye, ze), slope=0.27 * 0.7071)
     b.poly([(-xe, ye, zbm1), (xe, ye, zbm1), (xe, yf, zbm1), (-xe, yf, zbm1)], 'ceil', 0.6, face=-Z)
+    # entry pediment on the porch roof, over the steps
+    i0 = b.mark()
+    gx = -2.6; gw = 1.3; gp = 0.5; zg = ze + gw * gp; yfr = ye - 0.10
+    for sx in (-1, 1):
+        roof_plane(b, [(gx + sx * gw, yfr, ze), (gx + sx * gw, yf, ze), (gx, yf, zg), (gx, yfr, zg)], t=0.08,
+                   edges=[0, 0, 0, 0], bottom=False)
+        rake_board(b, (gx + sx * gw, yfr - 0.02, ze + 0.012), (gx, yfr - 0.02, zg + 0.026), (0, -1, 0), h=0.15, t=0.03)
+    ridge_cap(b, (gx, yfr, zg), (gx, yf, zg), slope=gp, w=0.11)
+    b.poly([(gx - gw, ye - 0.012, ze - 0.02), (gx + gw, ye - 0.012, ze - 0.02), (gx, ye - 0.012, zg - 0.02)], 'shake', 1.0,
+           snap=True, face=-Y)
+    b.clip(i0, (0, ye, ze - 0.03), (0, -0.27, 1))
     # steps + rails
     sx0, sx1 = -3.45, -1.75
     yend = steps(b, sx0, sx1, yp, zdk, 6, run=0.28)
@@ -541,7 +565,6 @@ def house_b():
     gutter(b, (-xe, ye, ze), (xe, ye, ze), (0, -1, 0))
     for sx in (-1, 1):
         downspout(b, (sx * (ex + 0.05), yb - 0.3, z_eave - 0.1), (sx * (XW + 0.06), yb - 0.3))
-    downspout(b, (ex + 0.05, yf + 0.35, z_eave - 0.1), (XW + 0.06, yf + 0.35), z0=3.75)
     downspout(b, (xe - 0.25, ye - 0.05, ze - 0.1), (3.95 + 0.17, pyc - 0.17), z0=zdk)
     canopy(b, 2.4, yb, 3.10, w=1.5, d=0.55)
     # back stoop
@@ -596,6 +619,7 @@ def house_c():
     door(b, wf, 1.25, zfl, w=0.92, h=2.42, mat='door', lites=[(0.21, 1.02, 0.71, 1.84), (0.07, 2.13, 0.85, 2.36)],
          ch=0.13, cap=0.05)
     window(b, wf, 4.25, 1.40, [0.74, 0.74], 1.87, **WIN)
+    lantern(b, wf, 2.22, zfl + 1.62)
     for dx in (-1.15, 1.15):
         window(b, wf, L / 2 + dx, 4.60, 0.80, 1.55, **W2)
     window(b, wf, L / 2, 7.02, 0.56, 0.82, rail=0, upper=(2, 2), apron=0.0, cw=0.09, ch=0.10, cap=0.04)
@@ -748,7 +772,11 @@ def house_c():
     b.poly([(ex0, my0, zbm1), (mx0, my0, zbm1), (mx0, wy0, zbm1), (ex0, wy0, zbm1)], 'ceil', 0.6, face=-Z)
     # steps (aligned with the door) + balustrades
     sx0, sx1 = front_posts[1] + 0.065, front_posts[2] - 0.065
-    steps(b, sx0, sx1, py0, zdk, 5, run=0.28)
+    yend = steps(b, sx0, sx1, py0, zdk, 5, run=0.28)
+    rise = zdk / 5
+    for x in (sx0 + 0.06, sx1 - 0.06):
+        post(b, x, yend + 0.14, rise, rise + 0.98, s=0.11, cap=0.05)
+        handrail(b, (x, py0 + pin, zdk + 0.86), (x, yend + 0.14, rise + 0.88))
     fy = py0 + pin
     runs = [((front_posts[0] + 0.065, fy), (front_posts[1] - 0.065, fy)),
             ((front_posts[2] + 0.065, fy), (front_posts[3] - 0.065, fy)),
@@ -799,11 +827,11 @@ def make_mats(keys, ppm, P):
     for k in keys:
         n = 'bk_' + k
         if k == 'lap':
-            m = hk.mat_lap(n, ppm, e=P.get('lap_e', 0.115))
+            m = hk.mat_lap(n, ppm, e=P.get('lap_e', 0.115), base=P.get('lap_base', 0.80))
         elif k == 'shake':
-            m = hk.mat_shake(n, ppm, e=P.get('shake_e', 0.14), base=P.get('shake_base', 0.69))
+            m = hk.mat_shake(n, ppm, e=P.get('shake_e', 0.14), base=P.get('shake_base', 0.76))
         elif k == 'scale':
-            m = hk.mat_scale(n, ppm, dens=P.get('scale_dens', 1.0))
+            m = hk.mat_scale(n, ppm, dens=P.get('scale_dens', 1.0), base=P.get('scale_base', 0.78))
         elif k == 'roof':
             m = hk.mat_roof(n, ppm, color=P.get('roof', (0.075, 0.07, 0.068)), moss=P.get('moss', 0.0))
         elif k == 'ridge':
@@ -822,7 +850,9 @@ def make_mats(keys, ppm, P):
         elif k == 'clay':
             m = hk.mat_paint(n, ppm, color=(0.42, 0.17, 0.09), var=0.15)
         elif k == 'metal':
-            m = hk.mat_paint(n, ppm, color=P.get('metal', (0.20, 0.21, 0.22)), var=0.08)
+            m = hk.mat_paint(n, ppm, color=P.get('metal', (0.035, 0.035, 0.04)), var=0.08)
+        elif k == 'lamp':
+            m = hk.mat_paint(n, ppm, color=(0.80, 0.70, 0.42), var=0.10)
         elif k == 'deck_y':
             m = hk.mat_boards(n, ppm, along='v', color=P.get('deck', (0.36, 0.35, 0.34)))
         elif k == 'deck_x':
@@ -899,6 +929,25 @@ def process(key, fast=False, nobake=False, quality=(85, 82), final=False):
         res = hk.bake_all(ob, size, s_col=4, s_nrm=4, s_ao=16)
     else:
         res = hk.bake_all(ob, size, s_col=16, s_nrm=16, s_ao=(96 if final else 56))
+    # measured neutral albedo of the tintable cladding (contract: ~0.75), area-weighted random samples
+    rng = np.random.default_rng(1)
+    acc = {}
+    for f, uvs in zip(b.F, b.auv):
+        if EXPORT_OF.get(f.mat) != 'house_siding':
+            continue
+        p3 = f.pts
+        for i in range(1, len(uvs) - 1):
+            area = ((p3[i] - p3[0]).cross(p3[i + 1] - p3[0])).length / 2
+            n = max(1, int(area * 40))
+            r1 = np.sqrt(rng.random(n)); r2 = rng.random(n)
+            w0 = 1 - r1; w1 = r1 * (1 - r2); w2 = r1 * r2
+            uu = w0 * uvs[0][0] + w1 * uvs[i][0] + w2 * uvs[i + 1][0]
+            vv = w0 * uvs[0][1] + w1 * uvs[i][1] + w2 * uvs[i + 1][1]
+            px = res['color'][np.clip((vv * size).astype(int), 0, size - 1), np.clip((uu * size).astype(int), 0, size - 1)]
+            acc.setdefault(f.mat, []).append(hk.srgb2lin(px).mean(axis=1))
+    for k, v in acc.items():
+        v = np.concatenate(v)
+        print('  siding albedo %s (linear, baked incl. AO): mean %.3f  median %.3f  p90 %.3f' % (k, v.mean(), np.median(v), np.percentile(v, 90)))
     os.makedirs(WORK, exist_ok=True)
     col_img = hk.save_image(res['color'], os.path.join(WORK, name + '_basecolor.jpg'), quality=quality[0])
     nrm_img = hk.save_image(res['normal'], os.path.join(WORK, name + '_normal.jpg'), noncolor=True, quality=quality[1])

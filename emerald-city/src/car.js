@@ -389,6 +389,7 @@ export function carMaterials(color = 0x7d0f12, uniforms = carU, lod = false) {
     }),
     glass: lod ? std({ color: 0x06080a, roughness: 0.04, metalness: 0.9 })
       : patch(new THREE.MeshPhysicalMaterial({ color: 0x0b1014, roughness: 0.03, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, transparent: true, opacity: 0.52, depthWrite: false, side: THREE.DoubleSide }), { frag: `gEnvOcc = 1.0;`, key: 'glbglass' }),
+    lamp_glass: patch(new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.02, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, transparent: true, opacity: 0.14, depthWrite: false }), { frag: `gEnvOcc = 1.0;`, key: 'glblamp' }),
     trim_black: std({ color: 0x08090a, roughness: 0.5 }),
     chrome: std({ color: 0xd8dadd, roughness: 0.12, metalness: 1 }),
     rubber: std({ color: 0x0a0a0b, roughness: 0.88 }),
@@ -412,7 +413,7 @@ export function assembleCarGLB(name = 'car_coupe', color = 0x7d0f12, uniforms = 
   // which top-level branch a node belongs to
   const wheelNodes = G.nodes.filter(isWheel);
   const inWheel = (n) => wheelNodes.some((w) => G.under(n, w));
-  for (const [mname, { geometry }] of mergeByMaterial(G, (n) => !inWheel(n))) { const m = new THREE.Mesh(geometry, mats(mname)); m.castShadow = mname !== 'glass'; m.receiveShadow = mname === 'paint'; if (mname === 'glass') m.renderOrder = 3; body.add(m); }
+  for (const [mname, { geometry }] of mergeByMaterial(G, (n) => !inWheel(n))) { const m = new THREE.Mesh(geometry, mats(mname)); m.castShadow = !/glass/.test(mname); m.receiveShadow = mname === 'paint'; if (/glass/.test(mname)) m.renderOrder = mname === 'glass' ? 3 : 4; body.add(m); }
   group.add(body);
   const wheels = wheelNodes.map((w) => {
     const pos = new THREE.Vector3().setFromMatrixPosition(w.world), pivot = new THREE.Group(), spin = new THREE.Group();

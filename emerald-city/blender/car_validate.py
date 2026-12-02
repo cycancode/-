@@ -1,6 +1,6 @@
 """Validate exported GLBs: parses the glTF JSON (glTF Y-up coordinates) and re-imports in Blender.
 
-    /home/user/.bpy/bin/python validate.py            # all files in ../assets
+    /home/user/.bpy/bin/python car_validate.py            # all files in ../assets
 """
 import json
 import os

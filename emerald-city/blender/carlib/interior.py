@@ -33,6 +33,31 @@ def lining(B, ref, sb):
             a, b, c, d = k * nr + r, (k + 1) * nr + r, (k + 1) * nr + r + 1, k * nr + r + 1
             faces.append((a, d, c, b))
     lin = geo.new_obj('lining', verts, faces, 'interior')
+    # window apertures + reveals out to the glass (cut while the shell still faces outward).
+    # The reveal walls run along the cutter's projection axis so they meet the glass exactly on
+    # the edge of the clear area.
+    def reveal(frame):
+        W = frame.W
+
+        def mv(pts, step=0):
+            _, n, _ = ref.lookup(pts)
+            out = pts.copy()
+            for i, p in enumerate(pts):
+                d = W if np.dot(n[i], W) > 0 else -W
+                hit = ref.ray(p - d * 0.002, d, 0.4)
+                if hit is None:
+                    out[i] = p + n[i] * (LINING_T - 0.0045)
+                else:
+                    nh = ref.lookup(np.array([hit]))[1][0]
+                    out[i] = hit - d * (0.0045 / max(0.3, abs(float(np.dot(nh, d)))))
+            return out
+        return mv
+
+    for key, cl in sb.clear.items():
+        keys = geo.boundary_keys(lin)
+        for c in cl:
+            geo.boolean(lin, c, 'DIFFERENCE')
+        geo.extrude_boundary(lin, reveal(sb.clear_frames[key]), old_keys=keys)
     # orientation: normals must face the cabin axis
     me = lin.data
     acc = 0.0
@@ -40,12 +65,6 @@ def lining(B, ref, sb):
         acc += p.area * (p.normal[0] * (0.0 - p.center[0]) + p.normal[2] * (0.72 - p.center[2]))
     if acc < 0:
         me.flip_normals()
-    # window apertures + reveals out to the glass
-    keys = geo.boundary_keys(lin)
-    for cl in sb.clear.values():
-        for c in cl:
-            geo.boolean(lin, c, 'DIFFERENCE')
-    geo.extrude_boundary(lin, geo.move_along(ref, -(LINING_T - 0.0045)), old_keys=keys)
     geo.mirror_x(lin)
     geo.smooth_by_angle(lin, 50)
 
@@ -55,9 +74,7 @@ def lining(B, ref, sb):
     m.quad(full(P[0, :, :]), 'interior', orient=('dir', (0, 1, 0)))                      # firewall
     m.quad(full(P[-1, :rs + 1, :]), 'interior', orient=('dir', (0, -1, 0)))             # rear end under glass
     m.quad(full(P[kb, rs:, :]), 'interior', orient=('dir', (0, -1, 0)))                 # bulkhead behind seats
-    for k in range(kb):                                                                  # floor
-        m.quad([P[k, -1], P[k + 1, -1], mirrored(P[k + 1, -1]), mirrored(P[k, -1])], 'interior',
-               orient=('dir', (0, 0, 1)))
+    # (the last lining row runs to the centre-line, so the shell already closes the floor)
     for k in range(kb, nk - 1):                                                          # parcel shelf
         m.quad([P[k, rs], P[k + 1, rs], mirrored(P[k + 1, rs]), mirrored(P[k, rs])], 'interior',
                orient=('dir', (0, 0, 1)))
@@ -113,7 +130,7 @@ def furniture(B, info):
     # ---- steering wheel + column
     ax = np.array([0.0, 0.93, 0.36])
     ax /= np.linalg.norm(ax)
-    Rm = basis_from_x(-ax)
+    Rm = basis_from_x(ax)
     c = np.array([0.37, wb + 0.49, 0.80])
     rw, rt = 0.180, 0.016
     circ = [(rt * math.cos(a), rw + rt * math.sin(a)) for a in np.arange(8) / 8 * 2 * math.pi]

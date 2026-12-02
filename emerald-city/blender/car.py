@@ -1,16 +1,21 @@
-"""Emerald City player car -- regenerates every asset end to end.
+"""Emerald City cars -- regenerates every car asset end to end.
 
-    /home/user/.bpy/bin/python car.py            # build + export everything
-    /home/user/.bpy/bin/python car.py hero       # only the hero coupe (+ .blend for review renders)
+    /home/user/.bpy/bin/python car.py              # hero coupe + the three traffic LODs
+    /home/user/.bpy/bin/python car.py hero         # only the hero coupe
+    /home/user/.bpy/bin/python car.py lod          # only the LODs (coupe_lod / sedan_lod / suv_lod also work)
 
 Outputs: ../assets/car_coupe.glb, car_coupe_lod.glb, car_sedan_lod.glb, car_suv_lod.glb
+A .blend of each build is saved to $CAR_SCRATCH for car_review.py (review renders);
+car_validate.py prints triangle counts, bounds, node names and materials of the exported files.
+Helper modules live in ./carlib (body = analytic surface + designs, skin/hero = cuts,
+parts/interior/wheel = detail geometry, lod = traffic versions, geo/mb = mesh tools, studio = review scene).
 """
 import os
 import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, 'carlib'))
 import numpy as np
 import bpy
 import bmesh

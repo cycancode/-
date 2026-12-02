@@ -19,6 +19,8 @@ VIEWS = {
     'rear': ((13.0, 20.0, 2.4), (0, 0.5, 3.6), 50),
     'aerial': ((-15.0, -16.0, 23.0), (0, -0.3, 2.6), 50),
     'porch': ((2.4, -11.5, 1.75), (0.0, -3.0, 2.0), 58),
+    'detail1': ((-9.5, -7.0, 2.2), (-4.2, 0.5, 2.0), 50),      # side wall / foundation close-up
+    'detail2': ((6.0, -11.0, 11.0), (0.5, -2.0, 6.0), 50),      # roof close-up
 }
 PORCH = {'a': ((2.4, -11.5, 1.75), (0.0, -3.0, 2.0), 58),
          'b': ((0.4, -12.2, 1.75), (-2.1, -3.0, 2.1), 58),
@@ -158,7 +160,7 @@ def render(path):
 def main():
     argv = sys.argv[1:]
     keys = [a for a in argv if a in ('a', 'b', 'c')] or ['a', 'b', 'c']
-    views = list(VIEWS.keys())
+    views = [v for v in VIEWS.keys() if not v.startswith('detail')]
     out = OUT
     do_tint = '--tint' in argv
     only_tint = '--only-tint' in argv
@@ -189,7 +191,7 @@ def main():
         for i, k in enumerate(('a', 'b', 'c')):
             if os.path.exists(os.path.join(ASSETS, 'house_%s.glb' % k)):
                 import_house(k, ((i - 1) * 12.5, 0, 0), tints[k])
-        camera((-9.0, -34.0, 6.5), (0, 0, 3.4), 40)
+        camera((-7.0, -42.0, 7.0), (0, 0, 3.6), 35)
         sc.render.resolution_x = 1280; sc.render.resolution_y = 540
         render(os.path.join(out, 'houses_tinted%s.png' % tag))
 

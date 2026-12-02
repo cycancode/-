@@ -37,13 +37,15 @@ class MB:
     def add(self, verts, faces, mat, orient=None, R=None, T=None):
         """orient: None (as given) | 'closed' (recalc outward) | ('away', p) | ('toward', p) | ('dir', v)"""
         v = np.asarray(verts, float).reshape(-1, 3)
-        if R is not None:
-            v = v @ np.asarray(R).T
-        if T is not None:
-            v = v + np.asarray(T, float)
         faces = [tuple(int(i) for i in f) for f in faces]
         if orient is not None:
-            faces = self._orient(v, faces, orient)
+            faces = self._orient(v, faces, orient)        # orientation hints are in local space
+        if R is not None:
+            v = v @ np.asarray(R).T
+            if np.linalg.det(np.asarray(R, float)) < 0:    # mirrored: restore outward winding
+                faces = [tuple(reversed(f)) for f in faces]
+        if T is not None:
+            v = v + np.asarray(T, float)
         mi = self._mi(mat)
         self.v.append(v)
         for f in faces:

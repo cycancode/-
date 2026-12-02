@@ -1,10 +1,10 @@
-"""Render the review sheet from a saved .blend:  python review.py <blend> <prefix> [views...] [--samples N]"""
+"""Render the review sheet from a saved .blend:  python car_review.py <blend> <prefix> [views...] [--samples N]"""
 import os
 import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, 'carlib'))
 import bpy
 import studio
 

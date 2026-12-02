@@ -61,6 +61,7 @@ def build_skin(B, ref):
         return cl
 
     sb.clear = {}
+    sb.clear_frames = dict(windscreen=TOP, rearglass=TOP, dlo=SIDE)
     sb.clear['windscreen'] = glazing('windscreen', TOP, 0.7, 1.4, [geo.offset(o['windscreen'], -g['frit'])])
     sb.clear['rearglass'] = glazing('rearglass', TOP, 0.8, 1.4, [geo.offset(o['rearglass'], -g['frit'])])
     inner = geo.offset(geo.ccw(o['dlo']), -0.014)

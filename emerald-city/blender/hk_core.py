@@ -954,7 +954,7 @@ def course(e, ppm, dens=1.0, even=False):
     return n / (ppm * dens), n
 
 
-def mat_lap(name, ppm, e=0.115, base=0.75, dens=1.0, bump=0.012):
+def mat_lap(name, ppm, e=0.115, base=0.75, dens=1.0, bump=0.022):
     nb = NB(name)
     e, npx = course(e, ppm, dens)
     q = nb.div(nb.v, e); row = nb.floor(q); t = nb.sub(q, row)
@@ -977,7 +977,7 @@ def mat_lap(name, ppm, e=0.115, base=0.75, dens=1.0, bump=0.012):
     return nb.finish(c, h, rough=0.6)
 
 
-def mat_shake(name, ppm, e=0.14, w=0.13, base=0.70, dens=1.0, tint=(1, 1, 1), var=0.10, bump=0.012):
+def mat_shake(name, ppm, e=0.14, w=0.13, base=0.70, dens=1.0, tint=(1, 1, 1), var=0.10, bump=0.020):
     """Straight-butt cedar shingles in courses (neutral by default so they take the paint tint)."""
     nb = NB(name)
     e, npx = course(e, ppm, dens)
@@ -1025,7 +1025,7 @@ def mat_scale(name, ppm, e=0.11, w=0.16, base=0.72, dens=1.0):
     f = nb.mul(f, nb.add(0.95, nb.mul(r, 0.10)))
     f = nb.mul(f, nb.sub(1.0, nb.mul(nb.mapr(t, 0.55, 1.0), 0.08)))
     c = nb.col((nb.mul(f, base), nb.mul(f, base), nb.mul(f, base)))
-    h = nb.mul(nb.sub(1.0, m), nb.add(0.006, nb.mul(nb.sub(1.0, t), 0.008)))
+    h = nb.mul(nb.sub(1.0, m), nb.add(0.010, nb.mul(nb.sub(1.0, t), 0.012)))
     return nb.finish(c, h, rough=0.65)
 
 
@@ -1055,7 +1055,7 @@ def mat_roof(name, ppm, e=0.143, tab=0.33, color=(0.075, 0.07, 0.068), moss=0.0,
     f = nb.sub(1.0, nb.mul(sh, 0.50))
     f = nb.mul(f, nb.sub(1.0, nb.mul(pen, 0.15)))
     f = nb.mul(f, nb.sub(1.0, nb.mul(slot, 0.35)))
-    f = nb.mul(f, nb.add(0.86, nb.mul(r, 0.28)))
+    f = nb.mul(f, nb.add(0.79, nb.mul(r, 0.42)))
     f = nb.mul(f, nb.add(0.85, nb.mul(nb.noise(nb.u, nb.v, 55.0, 1.0), 0.30)))          # granules
     f = nb.mul(f, nb.add(0.85, nb.mul(nb.noise(nb.u, nb.v, 0.6, 3.0, seed=3.0), 0.30)))  # weathering
     f = nb.mul(f, nb.add(0.92, nb.mul(nb.noise(nb.mul(nb.u, 2.5), nb.mul(nb.v, 0.25), 1.0, 2.0, seed=8.0), 0.16)))  # streaks
@@ -1067,7 +1067,7 @@ def mat_roof(name, ppm, e=0.143, tab=0.33, color=(0.075, 0.07, 0.068), moss=0.0,
         mf = nb.mul(nb.mapr(mn, 0.56, 0.70, 0.0, 1.0, smooth=True), moss)
         mf = nb.mul(mf, nb.add(0.5, nb.mul(sh, 0.5)))
         c = nb.cmix(mf, c, nb.col((0.10, 0.13, 0.05)))
-    h = nb.add(nb.mul(nb.sub(1.0, t), 0.007), nb.mul(r, 0.002))
+    h = nb.add(nb.mul(nb.sub(1.0, t), 0.013), nb.mul(r, 0.004))
     return nb.finish(c, h, rough=0.9)
 
 
@@ -1090,7 +1090,7 @@ def mat_brick(name, ppm, dens=2.0, c1=(0.33, 0.115, 0.075), c2=(0.22, 0.075, 0.0
     f = nb.add(0.80, nb.mul(nb.noise(nb.u, nb.v, 9.0, 3.0), 0.40))
     f = nb.mul(f, nb.sub(1.0, nb.mul(nb.mapr(nb.noise(nb.u, nb.v, 0.8, 2.0, seed=4.0), 0.45, 0.75), 0.25)))  # soot/weather
     c = nb.cscale(n.outputs['Color'], f)
-    h = nb.add(nb.mul(nb.sub(1.0, fac), 0.006), nb.mul(nb.noise(nb.u, nb.v, 40.0, 1.0), 0.002))
+    h = nb.add(nb.mul(nb.sub(1.0, fac), 0.011), nb.mul(nb.noise(nb.u, nb.v, 40.0, 1.0), 0.003))
     return nb.finish(c, h, rough=0.85)
 
 
@@ -1306,8 +1306,8 @@ def masked_blur(a, mask, rad=1):
     return np.where(den > 1e-4, num / np.maximum(den, 1e-4), a)
 
 
-def bake_all(ob, size=ATLAS, s_col=12, s_nrm=12, s_ao=48, ao_dist=1.6, ao_strength=0.62, cav_dist=0.22,
-             cav_strength=0.45, log=print):
+def bake_all(ob, size=ATLAS, s_col=12, s_nrm=12, s_ao=48, ao_dist=1.6, ao_strength=0.55, cav_dist=0.22,
+             cav_strength=0.40, log=print):
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'
     sc.cycles.device = 'CPU'

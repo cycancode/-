@@ -114,10 +114,9 @@ def build_wheel_lod(m, center, R=0.35, W=0.27, side=1, seg=14):
     S = np.diag([side, 1, 1])
     A0 = -math.pi / 2          # a vertex on the ground contact line
     A1 = A0 + 2 * math.pi
-    m.lathe(prof, seg, 'rubber', orient=('away', (0, 0, 0)) if side > 0 else ('toward', (0, 0, 0)), R=S, T=center,
-            a0=A0, a1=A1 - 1e-12)
+    m.lathe(prof, seg, 'rubber', orient=('away', (0, 0, 0)), R=S, T=center, a0=A0, a1=A1 - 1e-12)
     face = [(hw - 0.012, bead), (hw - 0.03, bead - 0.03), (hw - 0.07, 0.07 * k), (hw - 0.06, 0.0)]
-    m.lathe(face, seg, 'rim', orient=('dir', (side, 0, 0)), R=S, T=center, a0=A0, a1=A1 - 1e-12)
+    m.lathe(face, seg, 'rim', orient=('dir', (1, 0, 0)), R=S, T=center, a0=A0, a1=A1 - 1e-12)
     # dark windows between five spokes
     for i in range(5):
         a0 = math.radians(90 + i * 72 + 14)
@@ -129,4 +128,4 @@ def build_wheel_lod(m, center, R=0.35, W=0.27, side=1, seg=14):
             pts.append((x * side, r * math.cos(a), r * math.sin(a)))
         m.add(np.array(pts) + np.asarray(center, float), [(0, 1, 2, 3)], 'trim_black', ('dir', (side, 0, 0)))
     back = [(-hw + 0.01, bead - 0.03), (-hw + 0.03, 0.0)]
-    m.lathe(back, seg, 'trim_black', orient=('dir', (-side, 0, 0)), R=S, T=center, a0=A0, a1=A1 - 1e-12)
+    m.lathe(back, seg, 'trim_black', orient=('dir', (-1, 0, 0)), R=S, T=center, a0=A0, a1=A1 - 1e-12)

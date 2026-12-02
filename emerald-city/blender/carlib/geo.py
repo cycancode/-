@@ -437,6 +437,13 @@ def boolean(ob, cutter, op, solver=None, solid=False):
         me = _apply_bool(ob, cutter, op, solver or 'EXACT', False)
     else:
         me = _apply_bool(ob, cutter, 'DIFFERENCE', 'EXACT', True)
+        if len(me.polygons) == 0:
+            # the exact solver returns nothing for inward-facing shells: imprint with flipped winding
+            bpy.data.meshes.remove(me)
+            me0.flip_normals()
+            me = _apply_bool(ob, cutter, 'DIFFERENCE', 'EXACT', True)
+            me0.flip_normals()
+            me.flip_normals()
         ins = inside_cutter(cutter, face_interior_points(me)) if len(me.polygons) else np.zeros(0, bool)
         if op == 'DIFFERENCE':
             _keep_faces(me, ~ins)
@@ -585,9 +592,19 @@ def extrude_boundary(ob, move, mat_index=None, old_keys=None, steps=1, edge_filt
         if mat_index is not None:
             for f in nf:
                 f.material_index = mat_index
+        nfs = set(nf)
         for f in nf:
             f.smooth = True
             f[wl] = 1
+            # keep winding consistent with the face the wall grows out of (edge shared with a
+            # face that is not part of this extrusion step)
+            for l in f.loops:
+                other = [g for g in l.edge.link_faces if g not in nfs]
+                if other:
+                    lo = [q for q in other[0].loops if q.edge == l.edge][0]
+                    if lo.vert == l.vert:
+                        f.normal_flip()
+                    break
         nvs = set(nv)
         edges = [g for g in res['geom'] if isinstance(g, bmesh.types.BMEdge)
                  and all(v in nvs for v in g.verts)]
@@ -817,6 +834,12 @@ def final_join(name, objs):
         cn = np.zeros(nl * 3)
         me.corner_normals.foreach_get('vector', cn)
         cn = cn.reshape(-1, 3) @ mw[:3, :3].T
+        area = np.zeros(len(me.polygons))
+        me.polygons.foreach_get('area', area)
+        keep = area > 1e-9                      # drop zero-area slivers left by the booleans
+        ls, lt, mi = ls[keep], lt[keep], mi[keep]
+        if len(ls) == 0:
+            continue
         for a, n in zip(ls, lt):
             F.append(tuple((lv[a:a + n] + off).tolist()))
         # loops must be stored polygon by polygon in order

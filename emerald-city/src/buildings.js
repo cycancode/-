@@ -52,7 +52,7 @@ const FACADE_FRAG = /* glsl */ `
     vec2 wid = vec2(bay, fl) + seed * 17.0;
     float h1 = hash21(wid), h2 = hash21(wid + 31.7);
     // cells per pixel -> blend toward averages far away to avoid shimmer
-    float lod = smoothstep(0.45, 1.3, fwidth(u) / bw + fwidth(v) / floorH);
+    float lod = smoothstep(0.32, 1.0, fwidth(u) / bw + fwidth(v) / floorH);
     float fine = near * (1.0 - smoothstep(0.004, 0.03, fwidth(u) + fwidth(v)));      // sub-centimetre detail is resolvable
     float bumpH = 0.0;
 
@@ -175,7 +175,7 @@ const FACADE_FRAG = /* glsl */ `
       float tall = 0.25 + 0.6 * hash21(si + rid + 3.0);
       float item = step(0.09, sf.y) * step(sf.y, 0.09 + tall * 0.85) * step(0.07, sf.x) * step(sf.x, 0.93) * step(hp.y, 0.76);
       vec3 prod = 0.46 + 0.42 * cos(6.2831 * (hash21(si * 1.7 + rid) + vec3(0.0, 0.33, 0.67)));
-      prod = mix(vec3(dot(prod, vec3(0.333))), prod, 0.55) * (0.75 + 0.35 * hash21(si + 5.0));
+      prod = mix(vec3(dot(prod, vec3(0.333))), prod, 0.32) * (0.55 + 0.35 * hash21(si + 5.0));
       vec3 backC = mix(vec3(0.82, 0.78, 0.70), prod, item) * (1.0 - 0.55 * board);
       backC = mix(backC, vec3(0.20, 0.13, 0.085) * (0.8 + 0.4 * step(0.5, fract(hp.x * 9.0))), step(hp.y, 0.27) * step(0.45, fract(hp.x * 0.9 + rh)));   // counter
       backC = mix(backC, 0.5 + 0.5 * cos(6.2831 * (rh2 + vec3(0.0, 0.33, 0.67))), step(0.84, hp.y) * step(hp.y, 0.95) * step(0.12, fract(hp.x * 1.0 + rh)) * 0.8);   // fascia sign inside
@@ -187,11 +187,11 @@ const FACADE_FRAG = /* glsl */ `
     roomTint = mix(roomTint, vec3(0.55, 0.7, 1.0) * 0.8, step(0.93, rh2) * step(4.5, style));
     float officeHours = store ? 0.92 : mix(0.34, 0.62, hash11(seed * 1.7));
     // shops keep their lights on all day; offices do too, a little
-    float dayLit = store ? 0.95 : 0.30;
+    float dayLit = store ? 0.42 : 0.26;
     float lit = step(rh, officeHours) * max(uNight, dayLit);
     float litAvg = officeHours * max(uNight, dayLit);
     float shop = 0.6 + 0.5 * step(0.5, fract(hp.x * 2.0 + rh)) * step(hp.y, 0.55) + 0.4 * step(0.72, hp.y);
-    vec3 interior = roomTint * shadeR * fit * (lit * (store ? 0.62 * shop : 0.60) + (uAmb.g * 0.9 + uLightCol.g * 0.04) * 0.35);
+    vec3 interior = roomTint * shadeR * fit * (lit * (store ? 0.46 * shop : 0.60) + (uAmb.g * 0.9 + uLightCol.g * 0.04) * 0.35);
     vec3 interiorAvg = roomTint * 0.5 * (litAvg * 1.5 + uAmb.g * 0.3);
     interior = mix(interior, interiorAvg, lod);
     float F = 0.06 + 0.94 * pow(1.0 - max(dot(-vdir, Nw), 0.0), 5.0);

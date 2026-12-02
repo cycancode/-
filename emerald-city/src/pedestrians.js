@@ -2,7 +2,7 @@
 // sidewalk routing with signal-obeying crossings, and slapstick (non-violent) reactions to the player's car.
 import * as THREE from 'three';
 import { MB, rng, lerp, clamp, smoothstep } from './util.js';
-import { H, aveX, stZ, N_AVE, N_ST, inPark, NEEDLE, KERRY, RAINIER, SHOPS, groundHeight } from './world.js';
+import { H, aveX, stZ, N_AVE, N_ST, inPark, NEEDLE, KERRY, RAINIER, SHOPS, groundHeight, colliderAt } from './world.js';
 import { patch } from './atmosphere.js';
 import { parseGLB, mergeByMaterial } from './glb.js';
 import ASSETS from './assets.gen.js';
@@ -177,7 +177,7 @@ export class Pedestrians {
       if (j === 7 || j === 8) { lines.push({ axis: 'x', line: stZ(j) + s * 9.7, a0: 6, a1: 188 }, { axis: 'x', line: stZ(j) + s * 9.7, a0: 512, a1: 794 }); }
       else lines.push({ axis: 'x', line: stZ(j) + s * 9.7, a0: 6, a1: 794 });
     }
-    const weight = (x, z) => (z < -360 ? 0.25 : z < 480 ? 0.8 : z < 1440 ? 1.6 : 0.7) * (x < 60 ? 1.3 : 1);
+    const weight = (x, z) => (z < -360 ? 0.22 : z < 480 ? 0.8 : z < 1440 ? 1.6 : 1.1) * (x < 60 ? 1.3 : 1);
     let guard = 0;
     while (this.peds.length < count && guard++ < 20000) {
       const L = lines[Math.floor(R() * lines.length)], s = lerp(L.a0, L.a1, R());
@@ -187,7 +187,7 @@ export class Pedestrians {
     }
     // people who are not going anywhere: tourists at Kerry Park, the Needle plaza, the fountain
     const idle = (x, z, face) => { const p = this.make(null, 0, 1, 0); p.x = x; p.z = z; p.heading = face; p.fixed = true; this.peds.push(p); };
-    for (let i = 0; i < 9; i++) idle(lerp(120, 180, R()), KERRY.z + 9.6 + R() * 0.6, 0 + (R() - 0.5) * 0.5);
+    for (let i = 0; i < 9; i++) idle(lerp(120, 180, R()), KERRY.z + 9.3 + R() * 0.6, 0 + (R() - 0.5) * 0.5);
     for (let i = 0; i < 16; i++) { const a = R() * 6.283, r = lerp(22, 44, R()); idle(NEEDLE.x + Math.cos(a) * r, NEEDLE.z + Math.sin(a) * r, Math.atan2(-Math.cos(a), -Math.sin(a))); }
     for (let i = 0; i < 8; i++) { const a = R() * 6.283; idle(285 + Math.cos(a) * 19.5, 30 + Math.sin(a) * 19.5, Math.atan2(-Math.cos(a), -Math.sin(a))); }
     // staff and regulars at Pudding's Boba
@@ -252,7 +252,7 @@ export class Pedestrians {
         if (isZ) { p.x = L.line + p.lat + p.off; p.z = p.s; p.heading = p.dir > 0 ? 0 : Math.PI; } else { p.x = p.s; p.z = L.line + p.lat + p.off; p.heading = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2; }
         p.y = H(p.x, p.z); animSpeed = speed / 1.45;
         if (p.hop > 0) { p.hop -= dt; p.y += Math.sin(Math.max(p.hop, 0) / 0.45 * Math.PI) * 0.55; }
-      } else if (p.fixed && p.state === 'walk') { if (p.y === 0) p.y = p.squatch ? groundHeight(p.x, p.z) : H(p.x, p.z); if (p.squatch) { p.heading += dt * 0.15; animSpeed = 0; } }
+      } else if (p.fixed && p.state === 'walk') { if (p.y === 0) { p.y = p.squatch ? groundHeight(p.x, p.z) : H(p.x, p.z); const c = p.squatch ? null : colliderAt(p.x, p.z); if (c && c.top < p.y + 3) p.y = Math.max(p.y, c.top); } if (p.squatch) { p.heading += dt * 0.15; animSpeed = 0; } }
       // ---- the player's car ----
       if (car && p.state !== 'fly' && !p.squatch) {
         const dx = p.x - car.pos.x, dz = p.z - car.pos.z, d2 = dx * dx + dz * dz;

@@ -177,6 +177,7 @@ export function patch(mat, opt = {}) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + (opt.frag || ''))
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + (opt.mat || ''))
       .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nradiance *= gEnvOcc; iblIrradiance *= gAmbOcc;\n'
+        + 'if (uNight > 0.02) { vec2 cu = (vWPos.xz - uCityBox.xy) * uCityBox.zw; if (cu.x > 0.0 && cu.x < 1.0 && cu.y > 0.0 && cu.y < 1.0) { vec2 e6 = 6.0 * uCityBox.zw; float gmin = min(min(texture2D(tCity, cu + vec2(e6.x, 0.0)).r, texture2D(tCity, cu - vec2(e6.x, 0.0)).r), min(texture2D(tCity, cu + vec2(0.0, e6.y)).r, texture2D(tCity, cu - vec2(0.0, e6.y)).r)); iblIrradiance += vec3(1.0, 0.72, 0.42) * (0.17 * uNight * smoothstep(9.0, 1.5, vWPos.y - gmin)); } }\n'
         + 'if (uGI > 0.5) { float sv = skyVis(vWPos); iblIrradiance *= mix(0.5, 1.0, sv); radiance *= mix(0.6, 1.0, sv); iblIrradiance += uLightCol * vec3(1.0, 0.90, 0.78) * (0.21 * (1.0 - sv) * smoothstep(0.0, 0.3, uLightDir.y) * (1.0 - uNight)); }\n'
         // sunlight bounced off the ground: warms and lifts everything that faces sideways or down
         + 'iblIrradiance += uLightCol * vec3(1.0, 0.93, 0.84) * (0.11 * max(uLightDir.y, 0.0) * (1.0 - normalize(vWNrm).y)) * gAmbOcc * (1.0 - uNight);\n'
@@ -294,7 +295,8 @@ export class Atmosphere {
       U.uLightDir.value.copy(U.uMoonDir.value);
       U.uLightCol.value.setRGB(0.10, 0.14, 0.24).multiplyScalar(moonK * (1 - rain * 0.7));
     }
-    U.uAmb.value.setRGB(zen[0] * 0.6 + hor[0] * 0.4, zen[1] * 0.6 + hor[1] * 0.4, zen[2] * 0.6 + hor[2] * 0.4);
+    { const r = zen[0] * 0.6 + hor[0] * 0.4, g = zen[1] * 0.6 + hor[1] * 0.4, b = zen[2] * 0.6 + hor[2] * 0.4, l = (r + g + b) / 3;       // sky ambient, pulled a third of the way to grey so shade is not navy
+      U.uAmb.value.setRGB(lerp(r, l, 0.38) * 1.12, lerp(g, l, 0.38) * 1.12, lerp(b, l, 0.38) * 1.12); }
     U.uFogCol.value.setRGB(hor[0] * 0.72 + zen[0] * 0.25, hor[1] * 0.72 + zen[1] * 0.25, hor[2] * 0.72 + zen[2] * 0.25);
     U.uFogSun.value.setRGB(hor[0] + glow[0] * 0.55, hor[1] + glow[1] * 0.55, hor[2] + glow[2] * 0.55);
     U.uFogP.value.x = lerp(0.00012, 0.0010, rain) * lerp(1, 1.25, U.uNight.value);

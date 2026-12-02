@@ -352,6 +352,7 @@ function createKerryPark() {
   mb.box(172, y0 + 2.4, z - 5, 3.2, 4.2, 0.5); mb.box(172, y0 + 5.0, z - 5, 0.5, 2.4, 3.0);
   for (const bx of [128, 140, 160]) { mb.set('color', 0.22, 0.15, 0.10); mb.box(bx, y0 + 0.75, z - 3, 2.0, 0.1, 0.6); mb.box(bx, y0 + 1.1, z - 3.3, 2.0, 0.6, 0.08); mb.set('color', 0.1, 0.1, 0.1); mb.box(bx - 0.8, y0 + 0.5, z - 3, 0.1, 0.5, 0.5); mb.box(bx + 0.8, y0 + 0.5, z - 3, 0.1, 0.5, 0.5); }
   addCollider(113, z + 1.5, 187, z + 2.4, y0 + 1.4);
+  addCollider(113, z - 10, 187, z + 2, y0 + 0.3);                   // the terrace itself: something to stand on
   const mesh = new THREE.Mesh(mb.build(), patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.2 }), {
     // board-formed concrete on the terrace: grain, pour lines, panel joints, rain streaks under the coping
     frag: /* glsl */ `
@@ -364,6 +365,8 @@ function createKerryPark() {
       float streak_ = vnoise(vec2(along_ * 1.3, vWPos.y * 0.12)) * vnoise(vec2(along_ * 0.21, 3.0));
       vec3 cc_ = diffuseColor.rgb * (0.66 + 0.68 * dt_.g) * (1.0 - 0.34 * max(lineH, lineV) * wall_) * (1.0 - 0.45 * streak_ * wall_);
       cc_ *= 0.86 + 0.28 * vnoise(vec2(floor(along_ / 2.4), floor(vWPos.y / 0.75)) * 7.3);
+      // the top is paved: square flags with dark joints
+      if (wn_.y > 0.7) { vec2 fq = abs(fract(vWPos.xz / 1.2 + 0.5) - 0.5) * 1.2; cc_ *= (0.88 + 0.24 * hash21(floor(vWPos.xz / 1.2 + 0.5))) * (1.0 - 0.45 * (1.0 - smoothstep(0.012, 0.012 + fwidth(vWPos.x) * 1.5, min(fq.x, fq.y)))); }
       diffuseColor.rgb = mix(diffuseColor.rgb, cc_, conc); roughnessFactor = mix(roughnessFactor, 0.9, conc); metalnessFactor *= 1.0 - conc;`,
     key: 'kerry',
   }));

@@ -360,13 +360,15 @@ export class WalkCam {
     let want = this.dist * (w.gliding ? 1.35 : 1) * (1 + smoothstep(4, 9, w.speed) * 0.12);
     for (let i = 1; i <= 10; i++) {
       const t = i / 10 * want, x = this.target.x + dx * t, y = this.target.y + dy * t, z = this.target.z + dz * t;
-      if (y < Math.max(groundHeight(x, z), -0.3) + 0.25 || blocked(x, y, z)) { want = Math.max(0.9, (i - 1) / 10 * want); break; }
+      if (blocked(x, Math.max(y, groundHeight(x, z) + 0.3), z)) { want = Math.max(0.9, (i - 1) / 10 * want); break; }
     }
     this.cur = want < this.cur ? want : damp(this.cur, want, 3.5, dt);
     const c = this.camera;
     c.position.set(this.target.x + dx * this.cur, this.target.y + dy * this.cur, this.target.z + dz * this.cur);
     const gy = Math.max(groundHeight(c.position.x, c.position.z), -0.3) + 0.22; if (c.position.y < gy) c.position.y = gy;
-    c.up.set(0, 1, 0); c.lookAt(this.target.x, this.target.y + 0.12, this.target.z);
+    // when the boom is lying on the ground, look up past the dragon rather than into its back
+    const lift = Math.max(0, c.position.y - (this.target.y + dy * this.cur)) + Math.max(0, -this.pitch) * 2.2;
+    c.up.set(0, 1, 0); c.lookAt(this.target.x - dx * lift * 1.5, this.target.y + 0.12 + lift * 1.6, this.target.z - dz * lift * 1.5);
     const fov = this.fov + smoothstep(4, 8, w.speed) * 5 + (w.gliding ? 6 : 0);
     if (Math.abs(c.fov - fov) > 0.02) { c.fov = damp(c.fov, fov, 5, dt); c.updateProjectionMatrix(); }
   }

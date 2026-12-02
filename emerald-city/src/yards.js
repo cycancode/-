@@ -96,7 +96,7 @@ export function createYards(placements) {
         float pid = floor(q.x / 0.15);
         c = vec3(0.80, 0.80, 0.76) * (0.90 + 0.10 * hash11(pid * 3.7)) * (pk > 1.0 ? 0.72 : 0.84 + 0.16 * smoothstep(0.0, 0.2, min(pk, 1.0 - pk)));
         c *= mix(0.72, 1.0, smoothstep(0.0, 0.22, q.y));                    // splash-back grime
-        c = mix(c, vec3(0.80, 0.80, 0.76) * 0.72, far);
+        c = mix(c, vec3(0.47, 0.49, 0.44), far);
         rg = 0.6;
       } else if (k < 1.5) {
         // cedar boards, dog-eared, each its own tone, grain running up

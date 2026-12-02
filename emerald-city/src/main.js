@@ -86,8 +86,8 @@ function boot() {
   const plane = new Aircraft(scene);
   const diver = new Skydiver(scene);
   const walker = new Walker(scene), walkCam = new WalkCam(camera);
-  const traffic = new Traffic(scene, 2.2);
-  const peds = new Pedestrians(scene, 300);
+  const traffic = new Traffic(scene, 3.4);
+  const peds = new Pedestrians(scene, 760);
   const police = new Police(scene);
   const fun = createFun(scene, props.ferry);
   const errands = new Errands(scene);
@@ -490,7 +490,7 @@ function boot() {
     updateShopLight(_focus);
     atm.updateEnv(); atm.update(camera, _focus);
     // the car's own view of the street, for its paint, glass and chrome
-    if (!NORENDER && QUALITY[state.quality].probe && (mode === 'drive' || mode === 'walk' || mode === 'photo' || mode === 'title')) { if (mode === 'drive' || !probe.on || frames % 4 === 0) probe.update(_b.copy(player.pos).setY(player.y + 0.9), [player.root]); }
+    if (!NORENDER && U.uNight.value < 0.25 && QUALITY[state.quality].probe && (mode === 'drive' || mode === 'walk' || mode === 'photo' || mode === 'title')) { if (mode === 'drive' || !probe.on || frames % 4 === 0) probe.update(_b.copy(player.pos).setY(player.y + 0.9), [player.root]); }
     else probe.clear();
     glowU.uPx.value = state.bufH / (2 * Math.tan(camera.fov * Math.PI / 360));
     // ---- smoke, spray, dust ----

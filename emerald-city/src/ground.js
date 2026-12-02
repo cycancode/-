@@ -307,11 +307,11 @@ float lampDist2(vec2 q){
     // street lamps along the suburban grid: small warm pools, one every forty metres
     float fw = fwidth(p.x) + fwidth(p.y);
     float la = abs(fract(p.y / 40.0) - 0.5) * 40.0, lb = abs(fract(p.x / 40.0) - 0.5) * 40.0;
-    float spark = max(exp(-(ax2 * ax2 + la * la) / 80.0), exp(-(sz2 * sz2 + lb * lb) / 80.0));
+    float spark = max(exp(-(ax2 * ax2 + la * la) / 16.0), exp(-(sz2 * sz2 + lb * lb) / 16.0));
     // and a lit window or porch on some lots
     spark = max(spark, 0.8 * step(0.55, hash21(lc + 9.0)) * exp(-dot(lf - 0.18, lf - 0.18) * lotS.x * lotS.x / 14.0) * step(9.0, rd2));
     float lights = mix(spark, 0.042, smoothstep(5.0, 38.0, fw)) * (0.10 + urban * 1.3) * smoothstep(1.0, 6.0, hgt);
-    emis += mix(vec3(1.0, 0.64, 0.30), vec3(1.0, 0.82, 0.6), hash21(lc + 3.0) * 0.6) * lights * uNight * 1.5;
+    emis += mix(vec3(1.0, 0.64, 0.30), vec3(1.0, 0.82, 0.6), hash21(lc + 3.0) * 0.6) * lights * uNight * 0.55 * smoothstep(0.03, 0.22, -normalize(vWPos - cameraPosition).y);
   }
 
   // ---------- wetness ----------
@@ -354,12 +354,12 @@ float lampDist2(vec2 q){
       float sig = 0.45 + t * mix(0.075, 0.02, pud);
       float spec = exp(-rd2 / (sig * sig * 2.0)) / (1.0 + t * t * 0.0004);
       float fres = 0.04 + 0.96 * pow(1.0 - max(dot(-vdir, rn), 0.0), 5.0);
-      emis += lampCol * spec * fres * (wet * 0.55 + pud * 1.5) * 16.0 * uNight * (0.75 + 0.5 * n2);
+      emis += lampCol * spec * fres * (wet * 0.55 + pud * 1.5) * 8.0 * uNight * (0.75 + 0.5 * n2);
     }
   }
   totalEmissiveRadiance += emis;
   // mirror-like only once it has actually rained; a merely damp street keeps its soft sky reflection
-  gSSR = clamp(wetAmt * 0.36 + pud * 0.62, 0.0, 0.92) * smoothstep(0.42, 0.9, uWet) * smoothstep(900.0, 250.0, camD);
+  gSSR = clamp(wetAmt * step(0.9, wetAmt) * 0.30 + pud * 0.62, 0.0, 0.92) * smoothstep(0.42, 0.9, uWet) * smoothstep(900.0, 250.0, camD);
 }
 `,
   });

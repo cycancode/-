@@ -173,7 +173,7 @@ const SSRShader = {
         vec3 V = normalize(P);
         // rougher (less reflective) surfaces scatter the ray a little
         float j = h21(gl_FragCoord.xy + fract(uTime) * 61.0);
-        vec3 R = normalize(reflect(V, N) + (vec3(h21(gl_FragCoord.yx + 7.0), j, h21(gl_FragCoord.xy * 1.7 + 3.0)) - 0.5) * 0.018 * (1.0 - mask));
+        vec3 R = normalize(reflect(V, N) + (vec3(h21(gl_FragCoord.yx + 7.0), j, h21(gl_FragCoord.xy * 1.7 + 3.0)) - 0.5) * 0.006 * (1.0 - mask));
         if (R.z < 0.35) {                                      // rays coming back at the camera have nothing on screen to hit
           float stepLen = max(0.25, -P.z * 0.035), thick = 1.0;
           vec3 p = P + R * stepLen * (0.75 + 0.25 * j), prev = P; vec2 hit = vec2(-1.0); float travelled = 0.0;
@@ -199,7 +199,7 @@ const SSRShader = {
             float F = 0.06 + 0.94 * pow(1.0 - max(dot(-V, N), 0.0), 5.0);
             vec2 e = smoothstep(vec2(0.0), vec2(0.08), hit) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - hit);
             float w = mask * (0.30 + 0.70 * F) * e.x * e.y * smoothstep(0.35, 0.1, R.z);
-            col += min(rc, vec3(12.0)) * w;
+            col += min(rc, vec3(3.5)) * w;
           }
         }
       }

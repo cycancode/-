@@ -35,7 +35,7 @@ export class Traffic {
     }
     // ---- parked cars on the cross streets ----
     for (let j = 0; j < N_ST; j++) for (const side of [1, -1]) for (let k = 0; k < N_AVE - 1; k++) for (let sl = 0; sl < 10; sl++) {
-      if (R() > 0.13 * density) continue;
+      if (R() > 0.16 * density) continue;
       const x = aveX(k) + 19 + sl * 6.9 + (R() - 0.5) * 0.5, z = stZ(j) + side * (6.05 + (R() - 0.5) * 0.25);
       if ((j === 7 || j === 8) && x > PARK.x0 - 10 && x < PARK.x1 + 10) continue;
       if (inPark(x, z)) continue;

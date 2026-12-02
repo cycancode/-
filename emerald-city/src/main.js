@@ -402,6 +402,7 @@ function boot() {
       walker.input.run = kb('ShiftLeft', 'ShiftRight') ? 1 : 0.52; walker.input.hold = keys.has('Space') || touch.gas > 0 && !walker.onGround;
     }
     walker.active = mode === 'walk';
+    if (mode !== 'walk' || !walker.root.visible) walker.blob.visible = false;
     if (touchDevice && mode === 'walk') { const lab = nearCar() && walker.onGround ? 'DRIVE' : 'JUMP'; if (state.actLab !== lab) { state.actLab = lab; $('t-act').textContent = lab; } }
     if (mode === 'dive') {
       diver.input.fwd = clamp(kb('KeyW', 'ArrowUp') - kb('KeyS', 'ArrowDown') + touch.gas - touch.brk, -1, 1);

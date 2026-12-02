@@ -7,6 +7,7 @@ import { parseGLB } from './glb.js';
 import ASSETS from './assets.gen.js';
 import { H, surfaceH, groundHeight, collidersNear, insideCollider, dynamicAt } from './world.js';
 import { clamp, damp, lerp, smoothstep } from './util.js';
+import { blobMaterial } from './car.js';
 
 const PART_NAMES = ['body', 'head', 'arm_L', 'arm_R', 'leg_L', 'leg_R', 'tail', 'wing_L', 'wing_R', 'lid_L', 'lid_R'];
 const LOOK = {
@@ -225,6 +226,7 @@ const SAY_OUCH = ['Bonk.', 'I am fine. I am a dragon.', 'That was the car\'s fau
 export class Walker {
   constructor(scene) {
     this.hero = createHero(); this.root = this.hero.root; this.root.visible = false; scene.add(this.root);
+    this.blob = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.25).rotateX(-Math.PI / 2), blobMaterial()); this.blob.renderOrder = 2; this.blob.visible = false; scene.add(this.blob);
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3(); this.heading = 0; this.y = 0;
     this.onGround = true; this.jumps = 0; this.gliding = false; this.swimming = false; this.dance = false;
     this.tumble = 0; this.tumbleA = 0; this.tumbleAxis = new THREE.Vector3(1, 0, 0); this.air = 0; this.peakFall = 0;
@@ -301,7 +303,7 @@ export class Walker {
     }
 
     // ground, roofs, moving decks, water
-    const f = this.floor(p.x, p.z, p.y);
+    const f = this.floor(p.x, p.z, p.y); this.floorH = f.h;
     const wasAir = !this.onGround;
     if (p.y <= f.h) {
       if (wasAir) {
@@ -331,6 +333,8 @@ export class Walker {
   sync(dt) {
     const r = this.root, h = this.hero;
     r.position.copy(this.pos); if (this.swimming) r.position.y += Math.sin(performance.now() * 0.004) * 0.03;
+    // contact shadow on whatever is underneath, fading and spreading with height
+    { const fh = this.floorH === undefined ? this.pos.y : this.floorH, up = Math.max(0, this.pos.y - fh), k = 1 + up * 0.25; this.blob.visible = r.visible && !this.swimming && up < 14; this.blob.position.set(this.pos.x, fh + 0.04, this.pos.z); this.blob.scale.set(k, 1, k); this.blob.material.opacity = 1 / (1 + up * 0.6); }
     r.rotation.set(0, this.heading, 0);
     if (this.tumble > 0) { _q.setFromAxisAngle(this.tumbleAxis, this.tumbleA); r.quaternion.premultiply(_q); r.position.y += 0.45; }
     h.pose(dt, { speed: this.speed, run: this.input.run, air: !this.onGround && this.air > 0.06, vy: this.vel.y, glide: this.gliding, swim: this.swimming, dance: this.dance, turn: this.turnRate, tumble: this.tumble, roar: this.roar, land: this.landK });

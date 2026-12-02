@@ -1,6 +1,7 @@
 // Procedural city: massing generator + one facade shader (curtain wall, ribbon, punched,
 // brick, fins, houses) with interior mapping, lit rooms, storefronts and fake skyline reflections.
 import * as THREE from 'three';
+import { makeShopAtlas } from './shopatlas.js';
 import { hasBlockAssets, BLOCK } from './blocks.js';
 import { MB, rng, rectPts, chamferPts, ellipsePts, roundRectPts, smoothstep, lerp } from './util.js';
 import { H, aveX, stZ, N_AVE, N_ST, BLOCK_INSET, addCollider } from './world.js';
@@ -169,19 +170,15 @@ const FACADE_FRAG = /* glsl */ `
     shadeR *= 1.0 - 0.35 * hp.z;
     // shops are fitted out: shelves of goods on the back wall, a counter, a tiled floor, posters on the side walls
     vec3 fit = vec3(1.0);
+    float shopId = floor(hash21(rid + 4.0) * 7.999); vec2 shopCell = vec2(mod(shopId, 4.0), floor(shopId / 4.0));
+    vec2 shopGx = vec2(dFdx(u) / (roomW * bw) * 0.25, dFdx(v) / max(g0, 1.0) * 0.39), shopGy = vec2(dFdy(u) / (roomW * bw) * 0.25, dFdy(v) / max(g0, 1.0) * 0.39);
     if (store) {
-      vec2 sp = vec2(hp.x * 12.0 + rh * 3.0, hp.y * 5.6); vec2 si = floor(sp), sf = fract(sp);
-      float board = step(sf.y, 0.09) * step(hp.y, 0.80);
-      float tall = 0.25 + 0.6 * hash21(si + rid + 3.0);
-      float item = step(0.09, sf.y) * step(sf.y, 0.09 + tall * 0.85) * step(0.07, sf.x) * step(sf.x, 0.93) * step(hp.y, 0.76);
-      vec3 prod = 0.46 + 0.42 * cos(6.2831 * (hash21(si * 1.7 + rid) + vec3(0.0, 0.33, 0.67)));
-      prod = mix(vec3(dot(prod, vec3(0.333))), prod, 0.32) * (0.55 + 0.35 * hash21(si + 5.0));
-      vec3 backC = mix(vec3(0.82, 0.78, 0.70), prod, item) * (1.0 - 0.55 * board);
-      backC = mix(backC, vec3(0.20, 0.13, 0.085) * (0.8 + 0.4 * step(0.5, fract(hp.x * 9.0))), step(hp.y, 0.27) * step(0.45, fract(hp.x * 0.9 + rh)));   // counter
-      backC = mix(backC, 0.5 + 0.5 * cos(6.2831 * (rh2 + vec3(0.0, 0.33, 0.67))), step(0.84, hp.y) * step(hp.y, 0.95) * step(0.12, fract(hp.x * 1.0 + rh)) * 0.8);   // fascia sign inside
+      // the back wall is one of eight painted shops (shelves, stock, counter, lamps)
+      vec2 iuv = vec2((shopCell.x + clamp(hp.x, 0.012, 0.988)) * 0.25, 0.5 - shopCell.y * 0.5 + clamp(hp.y, 0.01, 0.99) * 0.39);
+      vec3 backC = textureGrad(tShops, iuv, shopGx, shopGy).rgb * 1.15;
       vec3 floorC = vec3(0.62, 0.56, 0.48) * (0.72 + 0.28 * step(0.5, fract(hp.x * 5.0 + 0.5 * floor(hp.z * 9.0)))) * (0.8 + 0.2 * step(0.5, fract(hp.z * 9.0)));
-      vec3 sideC = mix(vec3(0.74, 0.70, 0.64), 0.4 + 0.4 * cos(6.2831 * (hash21(floor(vec2(hp.z * 3.0, hp.y * 2.0)) + rid) + vec3(0.0, 0.33, 0.67))), step(0.2, fract(hp.z * 3.0)) * step(fract(hp.z * 3.0), 0.8) * step(0.3, fract(hp.y * 2.0)) * step(fract(hp.y * 2.0), 0.85) * 0.7);
-      fit = backC * 1.5 * isBack + floorC * 1.8 * isFloor + sideC * 1.4 * isSide + vec3(1.0) * isCeil;
+      vec3 sideC = vec3(0.72, 0.68, 0.62) * (0.80 + 0.20 * step(0.32, hp.y)) * (1.0 - 0.25 * step(0.30, hp.y) * step(hp.y, 0.33));      // plain side walls with a dado rail
+      fit = backC * 2.0 * isBack + floorC * 1.8 * isFloor + sideC * 1.4 * isSide + vec3(1.0) * isCeil;
     }
     vec3 roomTint = mix(vec3(1.0, 0.78, 0.52), vec3(0.78, 0.90, 1.0), step(0.62, rh2));
     roomTint = mix(roomTint, vec3(0.55, 0.7, 1.0) * 0.8, step(0.93, rh2) * step(4.5, style));
@@ -201,11 +198,11 @@ const FACADE_FRAG = /* glsl */ `
     // ---------- storefront signage ----------
     if (store && style < 4.5) {
       float sb = box2(vec2(fx, fy), vec2(0.10, 0.80), vec2(0.90, 0.95)) * step(0.42, h1);
-      vec3 sc = 0.5 + 0.5 * cos(6.2831 * (h2 + vec3(0.0, 0.33, 0.67)));
-      sc = mix(sc, vec3(1.0, 0.9, 0.75), step(0.7, h1));
-      float letters = step(0.35, vnoise(vec2(u * 2.2, bay * 3.0))) * step(0.18, abs(fract(u * 0.9) - 0.5));
-      wall = mix(wall, sc * 0.25, sb);
-      totalEmissiveRadiance += sc * sb * (0.25 + 0.75 * letters) * uNight * 1.9 * (1.0 - lod * 0.5);
+      // the fascia carries the shop's name, lit after dark
+      vec2 suv = vec2((shopCell.x + mix(0.98, 0.02, clamp((fx - 0.10) / 0.80, 0.0, 1.0))) * 0.25, 0.5 - shopCell.y * 0.5 + 0.39 + mix(0.008, 0.102, clamp((fy - 0.80) / 0.15, 0.0, 1.0)));
+      vec3 sc = textureGrad(tShops, suv, shopGx * 1.3, shopGy * 0.3).rgb;
+      wall = mix(wall, sc * 0.85, sb);
+      totalEmissiveRadiance += sc * sb * uNight * 1.25 * (1.0 - lod * 0.5);
       // awning shadow line
       wall *= 1.0 - 0.3 * box2(vec2(fx, fy), vec2(0.0, 0.76), vec2(1.0, 0.80));
     }
@@ -258,7 +255,7 @@ function facadeMaterial() {
     vertPars: /* glsl */ `attribute vec4 aInfo; attribute vec3 aTint; attribute vec3 aGlass; attribute float aTop;
       varying vec2 vFuv; flat varying vec4 vInfo; flat varying vec3 vTint; flat varying vec3 vGlass; flat varying float vTop;`,
     vert: /* glsl */ `vFuv = uv; vInfo = aInfo; vTint = aTint; vGlass = aGlass; vTop = aTop;`,
-    fragPars: FACADE_PARS, frag: FACADE_FRAG,
+    fragPars: FACADE_PARS + 'uniform sampler2D tShops;\n', frag: FACADE_FRAG, uniforms: { tShops: { value: makeShopAtlas() } },
   });
 }
 

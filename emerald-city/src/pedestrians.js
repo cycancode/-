@@ -6,6 +6,7 @@ import { H, aveX, stZ, N_AVE, N_ST, inPark, NEEDLE, KERRY, RAINIER, SHOPS, groun
 import { patch } from './atmosphere.js';
 import { parseGLB, mergeByMaterial } from './glb.js';
 import ASSETS from './assets.gen.js';
+import { blobMaterial } from './car.js';
 
 const ring = (y, rx, rz, cx = 0, cz = 0, n = 12) => { const r = []; for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2; r.push([cx + Math.cos(a) * rx, y, cz + Math.sin(a) * rz]); } return r; };
 
@@ -165,6 +166,7 @@ function makeBubbles(scene) {
   };
 }
 
+const _m2 = new THREE.Matrix4();
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 
 export class Pedestrians {
@@ -213,6 +215,9 @@ export class Pedestrians {
     this.lo = level(pedGeometry(), pedMaterial(), n);
     this.hi = hasCitizenAsset() ? level(citizenGeometry(), pedMaterial(CITIZEN_RIG, true), 64) : null;
     this.mesh = this.lo.mesh;
+    // a soft contact shadow under everyone near the camera: it is what plants feet on the pavement in open shade
+    this.blob = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.95, 0.95).rotateX(-Math.PI / 2).translate(0, 0.035, 0), blobMaterial(), 140);
+    this.blob.frustumCulled = false; this.blob.renderOrder = 2; this.blob.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.blob.count = 0; scene.add(this.blob);
     this.update(0.016, 0, null, null, null);
   }
   make(L, s, dir, speed) {
@@ -231,7 +236,7 @@ export class Pedestrians {
   update(dt, t, player, traffic, cam) {
     const car = player && player.active ? player : null;
     const phT = traffic ? traffic.time % 28 : 0;
-    const lo = this.lo, hi = this.hi; lo.n = 0; if (hi) hi.n = 0;
+    const lo = this.lo, hi = this.hi; lo.n = 0; if (hi) hi.n = 0; let nb = 0;
     const cx = cam ? cam.position.x : 0, cy = cam ? cam.position.y : 0, cz = cam ? cam.position.z : 0;
     for (const p of this.peds) {
       let animSpeed = 0, flail = 0;
@@ -287,11 +292,13 @@ export class Pedestrians {
       _m.compose(_p.set(p.x, p.y + lie + (p.state === 'fly' ? 0.2 : 0), p.z), _q, _s.setScalar(p.scale));
       const dx = p.x - cx, dy = p.y - cy, dz = p.z - cz;
       if (cam && !p.squatch && dx * dx + dy * dy + dz * dz > 250 * 250) continue;      // too far to see: simulated, not drawn
+      if (cam && nb < 140 && p.state !== 'fly' && dx * dx + dz * dz < 70 * 70) { _m2.makeScale(p.scale, 1, p.scale).setPosition(p.x, p.y - (p.hop > 0 ? Math.sin(Math.max(p.hop, 0) / 0.45 * Math.PI) * 0.55 : 0), p.z); this.blob.setMatrixAt(nb++, _m2); }
       const L = hi && cam && !p.squatch && hi.n < hi.cap && dx * dx + dy * dy + dz * dz < 46 * 46 ? hi : lo, slot = L.n++;
       L.mesh.setMatrixAt(slot, _m);
       const k = slot * 4, arr = L.aPed.array; arr[k] = p.phase; arr[k + 1] = animSpeed; arr[k + 2] = flail; arr[k + 3] = p.variant;
       L.aTop.array.set(p.top, slot * 3); L.aBot.array.set(p.bot, slot * 3);
     }
+    this.blob.count = nb; this.blob.instanceMatrix.needsUpdate = true;
     for (const L of [lo, hi]) { if (!L) continue; L.mesh.count = L.n; L.mesh.instanceMatrix.needsUpdate = true; L.aPed.needsUpdate = true; L.aTop.needsUpdate = true; L.aBot.needsUpdate = true; }
     if (cam) this.bubbles.update(dt, cam);
   }

@@ -19,7 +19,6 @@ import { Story } from './story.js';
 import { buildCityHeights } from './skyvis.js';
 import { updateShopLight } from './cafe.js';
 import { Traffic } from './traffic.js';
-import { Pedestrians } from './pedestrians.js';
 import { Police } from './police.js';
 import { createFun } from './fun.js';
 import { Post } from './post.js';
@@ -87,7 +86,6 @@ function boot() {
   const diver = new Skydiver(scene);
   const walker = new Walker(scene), walkCam = new WalkCam(camera);
   const traffic = new Traffic(scene, 3.4);
-  const peds = new Pedestrians(scene, 760);
   const police = new Police(scene);
   const fun = createFun(scene, props.ferry);
   const errands = new Errands(scene);
@@ -204,8 +202,7 @@ function boot() {
   function walkFromLanding() { const L = diver.landing; startWalk(L.x, L.z, diver.heading, L.kind === 'water' ? null : L.y); }
   function roar() {
     walker.roar = 1; walker.dance = false; sound.roar?.();
-    const n = peds.startle(walker.pos.x, walker.pos.z, 16);
-    hud.say(n > 3 ? `${n} people were startled by a very small dragon` : n ? 'Rawr.' : 'Rawr. (Nobody heard.)', 2.6);
+    hud.say('Rawr.', 2);
   }
   function backToCar() {
     const x = clamp(Math.round(diver.pos.x / 100) * 100, 0, 800) - 1.75, z = clamp(diver.pos.z, -940, 1660);
@@ -249,7 +246,7 @@ function boot() {
       if (k === 'KeyC') { rig.mode = (rig.mode + 1) % 3; rig.snap(); hud.say(['Chase camera', 'Hood camera', 'Wide camera'][rig.mode]); }
       else if (k === 'KeyR') { const x = Math.round(player.pos.x / 100) * 100 - 1.75; player.place(clamp(x, -1.75, 798.25), player.pos.z, 0); rig.snap(); }
       else if (/^Digit[1-5]$/.test(k)) teleport(+k.slice(5) - 1);
-      else if (k === 'KeyB') { sound.horn(); const n = peds.startle(player.pos.x, player.pos.z, 28); if (n > 5) hud.say(`${n} people just jumped`, 2.5); }
+      else if (k === 'KeyB') sound.horn();
     } else if (m === 'walk') {
       if (k === 'Space') walker.input.jump = true;
       else if (k === 'KeyB') roar();
@@ -344,7 +341,6 @@ function boot() {
     else if (L.kind === 'dyn') where = `You landed on ${L.name}`;
     else if (L.kind === 'roof' && dN < 24 && L.y > needle.base + 100) where = 'You landed on the Space Needle';
     else if (Math.hypot(L.x - mtn.summit[0], L.z - mtn.summit[2]) < 45) where = 'Summit of Mount Rainier · Columbia Crest, 14,410 ft';
-    else if (Math.hypot(L.x - peds.squatch.x, L.z - peds.squatch.z) < 70) where = 'You found Sasquatch. He is not impressed';
     else if (L.kind === 'roof') where = `Rooftop landing, ${fmt(L.y - H(L.x, L.z))} m above the street`;
     else if (Math.hypot(L.x - RAINIER.x, L.z - RAINIER.z) < RAINIER.r * 0.6) where = `Down on Mount Rainier at ${fmt((L.y + 30) / RAINIER.h * 14410)} ft`;
     else if (dT < 8) where = 'Bullseye';
@@ -413,7 +409,6 @@ function boot() {
     // ---------- simulation ----------
     for (let i = 0; i < 2; i++) player.update(sdt / 2, traffic);
     traffic.update(sdt, player, camera);
-    peds.update(sdt, t, player, traffic, camera);
     for (let i = 0; i < 2; i++) plane.update(sdt / 2);
     if (mode === 'walk') {
       for (let i = 0; i < 2; i++) walker.update(sdt / 2, traffic, player);
@@ -424,7 +419,6 @@ function boot() {
       else if (ev === 'splash') { fx.burst(22, walker.pos.x, 0.1, walker.pos.z, 2.6, 5.5, { size: 0.3, grow: 0.9, alpha: 0.5, shade: 0.95, life: 0.9 }); sound.thud(0.5); hud.say('Dragons float. Good to know.', 3); }
       else if (ev === 'land') { sound.thud(0.18); if (walker.surface !== 'water') fx.burst(5, walker.pos.x, walker.pos.y + 0.05, walker.pos.z, 1.4, 0.4, { size: 0.3, grow: 1.2, alpha: 0.16, shade: 0.45, life: 0.7 }); }
       if (walker.stepped) { walker.stepped = false; sound.step?.(walker.speed); }
-      if (walker.speed > 4.5 && walker.onGround && (state.bumpT = (state.bumpT || 0) - sdt) < 0) { state.bumpT = 0.5; peds.startle(walker.pos.x, walker.pos.z, 1.6); }
     }
     // ---- saucer, stunts, splashes, the law ----
     const fe = fun.update(sdt, t, { car: mode === 'drive' ? player : null, plane: mode === 'fly' ? plane.pos : null });
@@ -434,7 +428,6 @@ function boot() {
     if (player.stunt) { const s = player.stunt; player.stunt = null; if (s.t > 1.05 && mode === 'drive' && !s.wet) hud.say(`${s.t > 2.6 ? 'HUGE AIR' : 'AIR'} ${s.t.toFixed(1)} s · ${Math.round(s.dist)} m${s.flips ? ` · ${s.flips} flip${s.flips > 1 ? 's' : ''}` : ''}${s.spins ? ` · ${s.spins * 360}° spin` : ''}${s.clean ? '' : ' · landed on the roof, mostly'}`, 5); }
     if (player.splash) { fx.burst(40, player.pos.x, 0.2, player.pos.z, 5, 8, { size: 0.5, grow: 1.4, alpha: 0.55, shade: 0.95, life: 1.2 }); player.splash = false; if (mode === 'drive') { hud.say('Not a boat.', 3.5); sound.thud(0.8); } }
     if (player.inWater > 3.4 && mode === 'drive') { player.place(-1.75, clamp(player.pos.z, -900, 1600), 0); rig.snap(); state.flash = 1; hud.say('Towed out of Elliott Bay · $127 fee', 5); }
-    if (player.pedHit) { police.addHeat(0.45 * player.pedHit); player.pedHit = 0; }
     state.heatT -= dt; if (player.hitCar) { player.hitCar = false; if (state.heatT <= 0) { police.addHeat(0.3); state.heatT = 1.2; } }
     const law = police.update(sdt, player, mode === 'drive');
     sound.siren(police.sirenOn && mode === 'drive');
@@ -529,7 +522,7 @@ function boot() {
       hudO.x = player.pos.x; hudO.z = player.pos.z; hudO.heading = player.heading; hudO.big = Math.round(Math.abs(player.vf) * 2.237); hudO.unit = 'MPH';
       hudO.chip = player.vf < -0.5 ? 'R' : Math.abs(player.vf) < 0.3 ? 'N' : 'D'; hudO.air = false; hudO.range = 420; hudO.target = races.target() || story.target() || errands.target();
       const nb2 = Math.round(player.nitro * 6);
-      hudO.sub = `${races.active >= 0 ? races.status() : errands.status()}   ${police.stars ? '★'.repeat(police.stars) + '☆'.repeat(3 - police.stars) + '   ' : ''}${peds.hits ? `BOWLED ${peds.hits}   ` : ''}NITRO ${'▮'.repeat(nb2)}${'▯'.repeat(6 - nb2)}`;
+      hudO.sub = `${races.active >= 0 ? races.status() : errands.status()}   ${police.stars ? '★'.repeat(police.stars) + '☆'.repeat(3 - police.stars) + '   ' : ''}NITRO ${'▮'.repeat(nb2)}${'▯'.repeat(6 - nb2)}`;
       hud.update(dt, hudO, atm, skyName());
     } else if (mode === 'fly') {
       const agl = plane.pos.y - KEEL - Math.max(groundHeight(plane.pos.x, plane.pos.z), 0);
@@ -578,7 +571,7 @@ function boot() {
     if (s === 'fly') startFly(n); else if (s === 'dive') startDive(n); else if (s === 'photo') setMode('photo'); else if (s === 'walk') startWalk(); else startDrive();
     $('hud').classList.toggle('off', !playing(state.mode) || params.has('nohud')); $('title').classList.add('gone');
   } else setMode('title');
-  window.__g = { camera, atm, scene, player, plane, diver, errands, pearls, races, fx, story, walker, walkCam, startWalk, diveCam, flyCam, hud, peds, police, fun, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
+  window.__g = { camera, atm, scene, player, plane, diver, errands, pearls, races, fx, story, walker, walkCam, startWalk, diveCam, flyCam, hud, police, fun, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
   requestAnimationFrame((n) => { last = n; frame(n); });
   setTimeout(() => $('loading').classList.add('gone'), SHOT ? 0 : 350);
 }

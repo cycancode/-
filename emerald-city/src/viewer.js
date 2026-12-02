@@ -8,7 +8,6 @@ import { createHouses, houseTypes } from './houses.js';
 import { viewerTree } from './foliage.js';
 import { createNeedle } from './needle.js';
 import { H, NEEDLE } from './world.js';
-import { viewerPeds } from './pedestrians.js';
 import { createAircraftModel, KEEL, Aircraft } from './aircraft.js';
 import { createSkydiver, createCanopy, CAN, Skydiver } from './skydiver.js';
 import { createHero, Walker, seatDriver, createHeroJumper } from './hero.js';
@@ -36,7 +35,6 @@ export const VIEW_MODELS = {
   // the dragon as a jumper: ?view=jumper&pose=box|canopy
   jumper: (p) => { const m = createHeroJumper(), pose = p.get('pose') || 'box'; for (let i = 0; i < 60; i++) m.setPose({ [pose]: 1 }); m.root.position.y = 1.4; if (pose === 'box') m.root.rotation.x = Math.PI / 2; return m.root; },
   chute: (p) => { const g = new THREE.Group(), m = p.has('human') ? createSkydiver() : createHeroJumper(), c = createCanopy(); for (let i = 0; i < 60; i++) m.setPose({ canopy: 1 }); const b = +(p.get('brake') || 0); m.setPose({ canopy: 1 - b, brake: b + 0.001 }); m.root.position.y = 1.2; c.uni.uBrakeL.value = c.uni.uBrakeR.value = b; c.group.position.y = 1.2 + 0.52 + CAN.drop + 0.52; g.add(m.root, c.group); return g; },
-  peds: () => viewerPeds(),
   needle: () => { const n = createNeedle(); n.group.position.set(0, 0, 0); n.update(3); return n.group; },
   tree: () => viewerTree('leaf'),
   fir: () => viewerTree('fir'),

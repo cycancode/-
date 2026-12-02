@@ -26,7 +26,7 @@ Four ways to move through the city, switchable at any time:
 | Key | Action |
 | --- | --- |
 | `Shift` | Nitrous (driving) |
-| `B` | Horn. Every fifth honk is a tune. People jump |
+| `B` | Horn. Every fifth honk is a tune |
 | `Z` | Slow motion, for the clip |
 | `C` | Cycle cameras (drag the mouse to orbit) |
 | `T` / `N` | Next time of day / toggle rain |
@@ -45,27 +45,26 @@ Things to try:
 - Race the clock. Three time trials start at the white chequered beams (Belltown, Kerry Park, Pioneer Square):
   drive in, then through the rings. Best times are kept on your device.
 - Walk into the shops on the waterfront promenade: Pudding's Boba (just north of Pike Street), Emerald Books
-  further south and Rainier Records up toward Belltown. They are real rooms: counter, shelves, tables, people.
+  further south and Rainier Records up toward Belltown. They are real rooms: counter, shelves, tables.
 - Find the twelve golden pearls. Each sits under a thin gold beam: on rooftops, on top of the Space Needle, at the
   summit of Rainier. Some you can only reach by parachute or by gliding.
 - Land a parachute on a roof or on the Space Needle, then walk to the edge, jump and glide down.
 - Step in front of traffic. Dragons bounce.
 - Hit an orange ramp at speed. In the air, throttle and brake flip the car and steering spins it; the landing is scored.
   The ramp at the foot of Stewart St throws you into Elliott Bay.
-- Pedestrians wait for the lights, hustle across, dive out of your way, and when they do get bowled over they fly,
-  flail, get up and say something. Nobody is hurt. Doing it earns stars, and the police keep to the street grid until
-  they can see you. Lose them, or stop and be cited.
+- Trade paint with traffic and the police take an interest; they keep to the street grid until they can see
+  you. Lose them, or stop and be cited.
 - After dark a flying saucer inspects the Space Needle. Park in its beam. By day it keeps to Mount Rainier and leaves
   if an aircraft comes close. ("Flying saucer" was coined after a 1947 sighting beside Rainier.)
 - Land a parachute on the ferry, the giant rubber duck, the saucer, a rooftop, the Space Needle, the bullseye at
-  Seattle Center or the summit cairn. There is someone on the mountain to find.
+  Seattle Center or the summit cairn.
 - Put the floatplane back down on the bay, or fly it up the glaciers.
 
-Append `?view=car` (or `hero`, `plane`, `diver`, `chute`, `peds`, `tree`, `fir`, `sedan`, `suv`, `needle`, `houses`) to the URL for a model viewer.
+Append `?view=car` (or `hero`, `plane`, `diver`, `chute`, `tree`, `fir`, `sedan`, `suv`, `needle`, `houses`) to the URL for a model viewer.
 
 ## Assets
 
-The Space Needle, the hero, the citizens, the hero car, the traffic cars, the Queen Anne
+The Space Needle, the hero, the hero car, the traffic cars, the Queen Anne
 houses and downtown's low-rise brick buildings are modelled in Blender by
 scripts in `blender/` (run with Blender's Python module, `bpy`), reviewed with Cycles renders, exported to `assets/*.glb`
 and embedded in the bundle by `build.mjs`. If an asset is missing the game falls back to its procedural version.
@@ -91,7 +90,7 @@ The budget goes to light, atmosphere and materials rather than to feature count.
 | Surfaces | One tileable micro-detail texture generated at start-up (asphalt aggregate, cast concrete, grass blades, mineral grain), mip-mapped and anisotropically filtered, with analytic slopes for lighting. Kerbs, joints and lane paint are anti-aliased analytically in the shader. |
 | Reflections | A small reflection probe travels with the hero car, one cube face per frame, so its paint, glass and chrome mirror the street it is actually in. |
 | Neighbourhood | Queen Anne lots get picket fences, cedar board fences, paths, patios, sheds, raised beds and flowering shrubs; pickets and board gaps are cut out analytically in the shader. Shops have fitted interiors behind the glass (shelves, counters, tiled floors) by interior mapping. |
-| People and traffic | Blender-modelled citizens and mid-detail cars near the camera, light stand-ins farther away, nothing at all beyond sight; instances are re-packed every frame. |
+| Traffic | Mid-detail Blender cars near the camera, light stand-ins farther away, nothing at all beyond sight; instances are re-packed every frame. The streets have no pedestrians: the city's only people-shaped resident is the dragon. |
 | Indirect light | A height map of the whole city is sampled by every lit material (six directions, three distances) to estimate how much sky a point sees. Open ground keeps its sky light; street canyons lose it and gain warm light bounced from sunlit walls. |
 | Screen space | Ambient occlusion from the depth buffer at half resolution (a 4x4 rotation pattern averaged out by a 4x4 box, so no blur pass), and ray-marched reflections with hit refinement on whatever asks for them through the alpha channel: wet asphalt, puddles, the bay. |
 | Shadows | Two cascades from the sun: a tight, fine map around the action and a wide one behind it, blended in the lighting loop. |
@@ -123,7 +122,6 @@ src/
   detail.js       the shared micro-detail texture
   glb.js          minimal GLB reader for the Blender assets
   houses.js       Queen Anne houses (instanced Blender models)
-  pedestrians.js  citizens, their walk cycle and their opinions
   police.js, fun.js   the law; ramps, saucer, rubber duck, gulls
   yards.js        fences, paths, sheds, beds and shrubs for the residential lots
   errands.js      the bubble-tea delivery loop

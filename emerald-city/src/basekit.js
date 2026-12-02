@@ -12,7 +12,7 @@ export const hasBaseKit = () => !!ASSETS.base_kit;
 /** placements: [{ x, y, z, rot, sx, sy, type (index into BASE.names), tint: [r, g, b] }] */
 export function createBaseKit(placements) {
   const group = new THREE.Group(); if (!hasBaseKit() || !placements.length) return group;
-  group.userData.cullDist = 230;          // street furniture for the eye: not drawn from across town
+  group.userData.cullDist = 140;          // street furniture for the eye: not drawn from across town
   const G = parseGLB(ASSETS.base_kit);
   BASE.names.forEach((name, ti) => {
     const list = placements.filter((p) => p.type === ti); if (!list.length) return;

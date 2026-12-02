@@ -76,7 +76,7 @@ export function createYards(placements) {
   }
 
   const group = new THREE.Group(); if (!P.length) return group;
-  group.userData.cullDist = 420;
+  group.userData.cullDist = 300;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
   geo.setAttribute('aUv', new THREE.Float32BufferAttribute(U, 2)); geo.setAttribute('aKind', new THREE.Float32BufferAttribute(K, 1)); geo.setIndex(I);

@@ -15,16 +15,18 @@ export class Traffic {
     const R = rng(4242);
     this.cars = []; this.parked = []; this.lanes = [];
     // ---- lanes ----
+    // roads that run into Seattle Center are two separate stretches, one either side of the park
+    const fullZ = stZ(N_ST - 1) - ST_Z0 - 12;
     for (let k = 0; k < N_AVE; k++) {
-      if (k === 3 || k === 4) continue;
-      for (const dir of [1, -1]) for (const off of [1.75, 5.25]) {
+      const spans = k === 3 || k === 4 ? [[ST_Z0 + 6, PARK.z0 - 12], [PARK.z1 + 12, stZ(N_ST - 1) - 6]] : [[ST_Z0 + 6, stZ(N_ST - 1) - 6]];
+      for (const [a0, a1] of spans) for (const dir of [1, -1]) for (const off of [1.75, 5.25]) {
         if (k === 0 && off > 3) continue;
-        this.lanes.push({ axis: 'z', line: aveX(k) - dir * off, dir, a0: ST_Z0 + 6, a1: stZ(N_ST - 1) - 6, n: Math.round((off < 3 ? 5 : 3) * density), speed: off < 3 ? 13 : 10.5 });
+        this.lanes.push({ axis: 'z', line: aveX(k) - dir * off, dir, a0, a1, n: Math.max(1, Math.round((off < 3 ? 5 : 3) * density * (a1 - a0) / fullZ)), speed: off < 3 ? 13 : 10.5 });
       }
     }
     for (let j = 0; j < N_ST; j++) {
-      if (j === 7 || j === 8) continue;
-      for (const dir of [1, -1]) this.lanes.push({ axis: 'x', line: stZ(j) + dir * 1.75, dir, a0: 4, a1: 796, n: Math.round(2 * density), speed: 11 });
+      const spans = j === 7 || j === 8 ? [[4, PARK.x0 - 12], [PARK.x1 + 12, 796]] : [[4, 796]];
+      for (const [a0, a1] of spans) for (const dir of [1, -1]) this.lanes.push({ axis: 'x', line: stZ(j) + dir * 1.75, dir, a0, a1, n: Math.max(1, Math.round(2 * density * (a1 - a0) / 792)), speed: 11 });
     }
     for (const lane of this.lanes) {
       lane.cars = [];
@@ -65,6 +67,8 @@ export class Traffic {
         return { paint, rest: multi(all.filter((p) => p !== paint)), all, n: 0, cap };
       };
       const far = level(hasCarAsset(`car_${t}_lod`) ? `car_${t}_lod` : null, n), mid = level(`car_${t}_mid`, 10);
+      // far cars keep only their soft blob shadow: casting into the shadow map doubled the cost of the whole fleet
+      for (const m of far.all) m.castShadow = false;
       const blob = new THREE.InstancedMesh(blobGeometry(car.spec), blobMaterial(), n); blob.renderOrder = 2; blob.frustumCulled = false; blob.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(blob);
       return { far, mid, blob, bn: 0 };
     });
@@ -158,7 +162,7 @@ export class Traffic {
     const cx = cam ? cam.position.x : 0, cy = cam ? cam.position.y : 0, cz = cam ? cam.position.z : 0;
     for (const s of this.sets) { s.far.n = 0; if (s.mid) s.mid.n = 0; s.bn = 0; }
     for (let pass = 0; pass < 2; pass++) {
-      const list = pass ? this.cars : this.parked, lim = pass ? 620 : 420;
+      const list = pass ? this.cars : this.parked, lim = pass ? 400 : 260;
       for (let i = 0; i < list.length; i++) {
         const c = list[i], s = this.sets[c.type], dx = c.x - cx, dz = c.z - cz;
         const d2 = cam ? dx * dx + dz * dz + cy * cy * 0.25 : 1e6;

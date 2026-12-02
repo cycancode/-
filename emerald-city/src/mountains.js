@@ -98,6 +98,20 @@ function buildRainier() {
   g.setAttribute('aH', new THREE.BufferAttribute(aH, 1));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.computeVertexNormals();
+  // The ridged terrain is finer than the mesh, so raw vertex normals flicker from triangle to triangle and the
+  // mountain reads as facets. Two passes of neighbour averaging leave the big forms and drop that noise;
+  // the shader puts the fine relief back per pixel.
+  {
+    const na = g.attributes.normal.array, tmp = new Float32Array(na.length);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        let x = 0, y = 0, z = 0;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const q = (Math.min(N - 1, Math.max(0, j + dj)) * N + Math.min(N - 1, Math.max(0, i + di))) * 3, w = di === 0 && dj === 0 ? 2 : 1; x += na[q] * w; y += na[q + 1] * w; z += na[q + 2] * w; }
+        const l = Math.hypot(x, y, z) || 1, o = (j * N + i) * 3; tmp[o] = x / l; tmp[o + 1] = y / l; tmp[o + 2] = z / l;
+      }
+      na.set(tmp);
+    }
+  }
   const m = new THREE.Mesh(g, mountainMat());
   m.position.set(RAINIER.x, -30, RAINIER.z);
   m.frustumCulled = false;

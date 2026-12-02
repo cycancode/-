@@ -104,7 +104,7 @@ float lampDist2(vec2 q){
       // ---------- asphalt ----------
       float patchN = smoothstep(0.42, 0.6, fbm(p * 0.11 + 31.0));
       float agg = aggT;                       // crushed-stone aggregate, mip-mapped
-      float v = 0.040 + 0.020 * n1 + 0.016 * n2 * n3 - 0.012 * patchN;
+      float v = 0.058 + 0.022 * n1 + 0.016 * n2 * n3 - 0.014 * patchN;       // weathered asphalt is mid-grey, not black
       v *= 0.50 + 1.0 * agg;
       col = vec3(v * 1.02, v, v * 0.98);
       slope = vec2(dgx.r, dgz.r) * 1.5;

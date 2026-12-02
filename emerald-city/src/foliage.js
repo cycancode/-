@@ -1,7 +1,7 @@
 // Trees built the way games build them: real trunks and limbs, crowns made of alpha-tested
 // cards carrying procedurally painted leaf clusters and fir fronds.
 import * as THREE from 'three';
-import { MB, rng, lerp, smoothstep } from './util.js';
+import { MB, rng, lerp, smoothstep, splitInstanced } from './util.js';
 import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, PARK, NEEDLE } from './world.js';
 import { patch } from './atmosphere.js';
 
@@ -227,7 +227,7 @@ export function createTrees(yards) {
     return m;
   };
   const group = new THREE.Group();
-  group.add(inst(G.bark, M.bark, dec, false), inst(G.leaf, M.leaf, dec, true), inst(G.fbark, M.bark, con, false), inst(G.fir, M.fir, con, true));
+  for (const big of [inst(G.bark, M.bark, dec, false), inst(G.leaf, M.leaf, dec, true), inst(G.fbark, M.bark, con, false), inst(G.fir, M.fir, con, true)]) group.add(...splitInstanced(big, 260));
   return group;
 }
 

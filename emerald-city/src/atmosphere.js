@@ -318,8 +318,16 @@ export class Atmosphere {
       L.position.copy(_p).addScaledVector(d, 1300);
       L.target.updateMatrixWorld();
     };
-    place(this.sun, this.shadowRange);
-    if (this.sunNear.castShadow) place(this.sunNear, this.nearRange);
+    // With two cascades the wide map only needs refreshing every third frame (or when the sun moves):
+    // nothing in it is close enough for two frames of lag to show, and it halves the shadow workload.
+    const far = this.sun.shadow, two = this.sunNear.castShadow;
+    this._sf = (this._sf || 0) + 1;
+    const moved = !this._ld || this._ld.distanceToSquared(d) > 1e-10;
+    if (!two || moved || !far.map || this._sf % 3 === 0) {
+      place(this.sun, this.shadowRange); far.autoUpdate = !two; far.needsUpdate = true;
+      (this._ld || (this._ld = new THREE.Vector3())).copy(d);
+    }
+    if (two) place(this.sunNear, this.nearRange);
   }
 }
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _p = new THREE.Vector3(), _z = new THREE.Vector3(), _t = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);

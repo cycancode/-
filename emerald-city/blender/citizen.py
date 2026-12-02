@@ -601,7 +601,7 @@ def param_normal(fn, theta, y, e=1e-3):
     """Outward normal of a (theta, y) ring-stack surface."""
     dt = fn(theta + e, y) - fn(theta - e, y)
     dy = fn(theta, y + e) - fn(theta, y - e)
-    return unit(np.cross(dt, dy))
+    return unit(np.cross(dy, dt))
 
 
 def front_surface(fn, ymin, ymax):
@@ -1255,20 +1255,20 @@ def build_ears():
     uv = np.array([0.0, math.cos(tb), -math.sin(tb)])     # up, raked back
     wv = unit(np.cross(uv, l))
     E = np.array([0.0888, 1.5740, -0.0170])
-    ra, rb, rc = 0.0060, 0.0172, 0.0290
+    ra, rb, rc = 0.0072, 0.0172, 0.0290
 
     def sdf(p):
         q = p - E
         loc = np.stack([q @ l, q @ wv, q @ uv], -1)
         d = sd_ellipsoid(loc, (0, 0, 0), (ra, rb, rc))
         d = smin(d, sd_ellipsoid(loc, (-0.0030, 0.0050, -0.0170), (0.0052, 0.0105, 0.0120)), 0.006)       # lobe
-        d = smax(d, -sd_ellipsoid(loc, (0.0068, 0.0032, 0.0015), (0.0050, 0.0082, 0.0150)), 0.0032)       # concha
+        d = smax(d, -sd_ellipsoid(loc, (0.0084, 0.0034, 0.0015), (0.0072, 0.0078, 0.0150)), 0.0030)       # concha
         return d
     n = 12
     al = TAU * np.arange(n) / n
-    O = E - l * 0.0018
+    O = E - l * 0.0030
     rows = []
-    for beta in (26, 52, 76, 98, 128):
+    for beta in (22, 46, 72, 98, 128):
         b = beta * RAD
         loc = np.stack([np.full(n, math.cos(b)) * ra, math.sin(b) * np.cos(al) * rb, math.sin(b) * np.sin(al) * rc], -1)
         Dr = unit(loc[:, 0:1] * l + loc[:, 1:2] * wv + loc[:, 2:3] * uv)
@@ -1969,6 +1969,7 @@ def to_object(V, F, N, limb, zone, ao):
     b = mat.node_tree.nodes.get('Principled BSDF')
     b.inputs['Base Color'].default_value = (1, 1, 1, 1)
     b.inputs['Roughness'].default_value = 0.8
+    mat.use_backface_culling = True            # single-sided in the glTF: every shell faces outward
     me.materials.append(mat)
     attr = me.color_attributes.new(name='Color', type='FLOAT_COLOR', domain='POINT')
     col = np.ones((len(V), 4), dtype=np.float32)

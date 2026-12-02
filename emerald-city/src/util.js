@@ -347,3 +347,24 @@ export function roundRectPts(x0, z0, x1, z1, r, seg = 5) {
   }
   return p;
 }
+
+/**
+ * Split a static InstancedMesh into one mesh per map cell, each with its own bounding sphere, so the renderer can
+ * cull whole neighbourhoods from the view and from the tight shadow cascade. Returns the pieces.
+ */
+export function splitInstanced(mesh, cell = 240) {
+  const m = new THREE.Matrix4(), c = new THREE.Color(), buckets = new Map();
+  for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, m); const k = Math.floor(m.elements[12] / cell) * 4096 + Math.floor(m.elements[14] / cell); let b = buckets.get(k); if (!b) buckets.set(k, (b = [])); b.push(i); }
+  const out = [];
+  for (const list of buckets.values()) {
+    const part = new THREE.InstancedMesh(mesh.geometry, mesh.material, list.length);
+    list.forEach((src, i) => { mesh.getMatrixAt(src, m); part.setMatrixAt(i, m); if (mesh.instanceColor) { mesh.getColorAt(src, c); part.setColorAt(i, c); } });
+    part.instanceMatrix.needsUpdate = true; if (part.instanceColor) part.instanceColor.needsUpdate = true;
+    part.castShadow = mesh.castShadow; part.receiveShadow = mesh.receiveShadow; part.renderOrder = mesh.renderOrder;
+    part.customDepthMaterial = mesh.customDepthMaterial; part.customDistanceMaterial = mesh.customDistanceMaterial;
+    part.computeBoundingSphere(); part.boundingSphere.radius += 3; part.frustumCulled = true;
+    out.push(part);
+  }
+  mesh.dispose();
+  return out;
+}

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import ASSETS from './assets.gen.js';
 import { parseGLB, mergeByMaterial } from './glb.js';
 import { patch } from './atmosphere.js';
-import { rng } from './util.js';
+import { rng, splitInstanced } from './util.js';
 
 export const houseTypes = () => ['house_a', 'house_b', 'house_c'].filter((n) => ASSETS[n]);
 export const hasHouseAssets = () => houseTypes().length > 0;
@@ -36,7 +36,7 @@ export function createHouses(placements, glows) {
         if (siding) { const k = PAINTS[p.paint % PAINTS.length]; m.setColorAt(i, c.setRGB(Math.min(1, k[0] * 1.2), Math.min(1, k[1] * 1.2), Math.min(1, k[2] * 1.2))); }      // the bake is a little under neutral: lift the paint
       });
       m.castShadow = !glass; m.receiveShadow = true; m.frustumCulled = false;
-      group.add(m);
+      group.add(...splitInstanced(m, 200));
     }
   });
   // porch lights

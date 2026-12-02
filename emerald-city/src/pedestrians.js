@@ -258,6 +258,7 @@ export class Pedestrians {
       const lie = p.state === 'down' || p.state === 'up' ? 0.13 * Math.abs(Math.sin(p.pitch)) : 0;
       _m.compose(_p.set(p.x, p.y + lie + (p.state === 'fly' ? 0.2 : 0), p.z), _q, _s.setScalar(p.scale));
       const dx = p.x - cx, dy = p.y - cy, dz = p.z - cz;
+      if (cam && !p.squatch && dx * dx + dy * dy + dz * dz > 250 * 250) continue;      // too far to see: simulated, not drawn
       const L = hi && cam && !p.squatch && hi.n < hi.cap && dx * dx + dy * dy + dz * dz < 46 * 46 ? hi : lo, slot = L.n++;
       L.mesh.setMatrixAt(slot, _m);
       const k = slot * 4, arr = L.aPed.array; arr[k] = p.phase; arr[k + 1] = animSpeed; arr[k + 2] = flail; arr[k + 3] = p.variant;

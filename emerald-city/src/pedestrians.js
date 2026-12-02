@@ -67,7 +67,8 @@ export function pedMaterial(rig = { sh: 1.43, el: 1.15, hip: 0.93, kn: 0.50 }, h
       ${hi ? 'attribute float aAO;' : ''}
       const float SH = ${f(rig.sh)}, EL = ${f(rig.el)}, HIP = ${f(rig.hip)}, KN = ${f(rig.kn)};
       vec3 rX(vec3 p, float a, float py){ float c = cos(a), s = sin(a), y = p.y - py; return vec3(p.x, py + y * c - p.z * s, y * s + p.z * c); }
-      float gLimb, gSw, gWalk, gCup, gBend, thL, thR, knL, knR, arL, arR, elL, elR;
+      float gLimb, gSw, gWalk, gCup, gBend, gTwist, gHead, thL, thR, knL, knR, arL, arR, elL, elR;
+      vec3 rY(vec3 p, float a){ float c = cos(a), s = sin(a); return vec3(p.x * c + p.z * s, p.y, p.z * c - p.x * s); }
       // joint angles for this citizen this frame; shared by the normal and the position
       void pedPose(){
         gLimb = floor(aRig.x + 0.5);
@@ -85,10 +86,14 @@ export function pedMaterial(rig = { sh: 1.43, el: 1.15, hip: 0.93, kn: 0.50 }, h
         arR += -0.95 * phone; elR += -1.55 * phone;
         gCup = step(0.62, fract(var * 5.3)) * (1.0 - fl);                // coffee carriers keep the cup arm steady, walking or not
         arR = mix(arR, -0.25, gCup); elR = mix(elR, -1.32, gCup);
+        // the upper body turns against the legs as they stride; people standing about look around
+        float up = gLimb < 4.5 ? 1.0 : 0.0;
+        gTwist = up * (-0.13 * sw * walk + fl * sin(tw * 0.7) * 0.5) * smoothstep(HIP, SH, position.y);
+        gHead = gLimb < 0.5 ? smoothstep(SH + 0.10, SH + 0.17, position.y) * (idle * sin(uTime * (0.35 + 0.3 * fract(var * 9.1)) + aPed.x) * 0.55 + walk * 0.10 * sw) : 0.0;
       }
       vec3 pedNormal(vec3 n){
         float a = gLimb < 0.5 ? 0.0 : gLimb < 2.5 ? arL + elL * gBend : gLimb < 4.5 ? arR + elR * gBend : gLimb < 6.5 ? thL + knL * gBend : thR + knR * gBend;
-        float c = cos(a), s = sin(a); return vec3(n.x, n.y * c - n.z * s, n.y * s + n.z * c);
+        float c = cos(a), s = sin(a); return rY(vec3(n.x, n.y * c - n.z * s, n.y * s + n.z * c), gTwist + gHead);
       }`,
     vertBegin: /* glsl */ `
       float limb = gLimb, zone = floor(aRig.y + 0.5), var = aPed.w;
@@ -97,7 +102,8 @@ export function pedMaterial(rig = { sh: 1.43, el: 1.15, hip: 0.93, kn: 0.50 }, h
         if (limb < 2.5) q = rX(rX(q, elL * gBend, EL), arL, SH); else if (limb < 4.5) q = rX(rX(q, elR * gBend, EL), arR, SH);
         else if (limb < 6.5) q = rX(rX(q, knL * gBend, KN), thL, HIP); else q = rX(rX(q, knR * gBend, KN), thR, HIP);
       }
-      q.y += abs(gSw) * 0.028 * gWalk; q.x += gSw * 0.012 * gWalk * smoothstep(0.9, 1.5, q.y);
+      q = rY(q, gTwist + gHead);
+      q.y += abs(gSw) * 0.028 * gWalk; q.x += gSw * 0.022 * gWalk * smoothstep(0.2, 1.0, q.y);        // weight shifts over the standing foot
       // optional kit: collapse the pieces this citizen is not wearing
       if ((zone == 5.0 && fract(var * 3.7) < 0.58) || (zone == 6.0 && fract(var * 7.9) < 0.6) || (zone == 7.0 && fract(var * 11.3) < 0.72) || ((zone == 8.0 || (zone == 11.0 && limb == 4.0)) && gCup < 0.5)
         || (zone == 9.0 && fract(var * 17.3) < 0.72) || (zone == 10.0 && fract(var * 23.1) < 0.74)) q = vec3(0.0, 1.3, 0.0);

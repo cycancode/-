@@ -21,6 +21,7 @@ export function createHouses(placements, glows) {
     for (const [mname, { geometry, material }] of mergeByMaterial(G)) {
       const glass = /glass/.test(mname), siding = /siding/.test(mname);
       const base = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: glass ? 0.08 : 0.85, metalness: glass ? 0.9 : 0, map: glass ? null : material.map, normalMap: glass ? null : material.normalMap });
+      if (base.normalMap) base.normalScale.set(1.6, 1.6);
       const mat = patch(base, glass ? {
         frag: /* glsl */ `
           diffuseColor.rgb = vec3(0.10, 0.13, 0.16);
@@ -32,7 +33,7 @@ export function createHouses(placements, glows) {
       const m = new THREE.InstancedMesh(geometry, mat, list.length), mm = new THREE.Matrix4(), c = new THREE.Color();
       list.forEach((p, i) => {
         mm.makeRotationY(p.rot).setPosition(p.x, p.y, p.z); m.setMatrixAt(i, mm);
-        if (siding) { const k = PAINTS[p.paint % PAINTS.length]; m.setColorAt(i, c.setRGB(k[0], k[1], k[2])); }
+        if (siding) { const k = PAINTS[p.paint % PAINTS.length]; m.setColorAt(i, c.setRGB(Math.min(1, k[0] * 1.2), Math.min(1, k[1] * 1.2), Math.min(1, k[2] * 1.2))); }      // the bake is a little under neutral: lift the paint
       });
       m.castShadow = !glass; m.receiveShadow = true; m.frustumCulled = false;
       group.add(m);

@@ -33,8 +33,8 @@ export function parseGLB(u8) {
   const texCache = new Map();
   const texture = (ti, srgb) => {
     if (ti === undefined || ti === null) return null;
-    const key = ti + (srgb ? 's' : 'l'); if (texCache.has(key)) return texCache.get(key);
-    const src = images[json.textures[ti.index ?? ti].source]; if (!src) return null;
+    const si = json.textures[ti.index ?? ti].source, key = si + (srgb ? 's' : 'l'); if (texCache.has(key)) return texCache.get(key);       // one GPU texture per image
+    const src = images[si]; if (!src) return null;
     const t = new THREE.Texture(); t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     const img = new Image(); img.onload = () => { t.image = img; t.needsUpdate = true; }; img.src = src;
     texCache.set(key, t); return t;

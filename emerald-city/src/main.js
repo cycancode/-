@@ -16,6 +16,7 @@ import { Pearls } from './collect.js';
 import { Races } from './race.js';
 import { Particles } from './particles.js';
 import { Story } from './story.js';
+import { buildCityHeights } from './skyvis.js';
 import { Traffic } from './traffic.js';
 import { Pedestrians } from './pedestrians.js';
 import { Police } from './police.js';
@@ -79,6 +80,7 @@ function boot() {
   const needle = createNeedle(); scene.add(needle.group);
   const props = createProps(city, needle); scene.add(props.group);
   const rain = createRain(); scene.add(rain);
+  buildCityHeights();
   const player = new Player(scene);
   const plane = new Aircraft(scene);
   const diver = new Skydiver(scene);
@@ -114,6 +116,7 @@ function boot() {
     const W = Math.round(w * dpr), Hh = Math.round(h * dpr);
     renderer.setPixelRatio(1); renderer.setSize(W, Hh, false);
     post.setScreenSpace(q.ssr ? 2 : state.quality === 'Medium' ? 1 : 0);
+    U.uGI.value = q.ssr ? 1 : 0;
     post.setSamples(dpr >= 1.7 ? Math.min(q.samples, 2) : q.samples);      // supersampled already: fewer MSAA samples needed
     post.setSize(W, Hh); camera.aspect = w / h; camera.updateProjectionMatrix();
     state.bufH = Hh;

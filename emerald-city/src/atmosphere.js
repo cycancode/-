@@ -21,7 +21,9 @@ export const U = {
   uRain: { value: 0 },
   uCloud: { value: 0.40 },
   uSunDisc: { value: 1 },
-  tDetail: { value: makeDetailTexture() },   // micro-detail: R asphalt, G concrete, B grass, A grain
+  tDetail: { value: makeDetailTexture() },
+  tCity: { value: new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1) },   // city height map (see skyvis.js)
+  uCityBox: { value: new THREE.Vector4(0, 0, 1, 1) }, uGI: { value: 0 },   // micro-detail: R asphalt, G concrete, B grass, A grain
 };
 
 const UNIFORM_DECL = /* glsl */ `
@@ -134,7 +136,19 @@ float cascadeShadow() {
 
 // fragment-only helpers: the shared detail texture and derivative bump mapping
 const DETAIL_GLSL = /* glsl */ `
-uniform sampler2D tDetail;
+uniform sampler2D tDetail, tCity; uniform vec4 uCityBox; uniform float uGI;
+// fraction of the sky dome visible from p: six directions, three distances each, against the city height map
+float skyVis(vec3 p){
+  vec2 uv = (p.xz - uCityBox.xy) * uCityBox.zw;
+  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 1.0;
+  float occ = 0.0, y = p.y + 0.3;
+  for (int i = 0; i < 6; i++) {
+    float a = float(i) * 1.0471976 + 0.35; vec2 d = vec2(cos(a), sin(a)) * uCityBox.zw;
+    float t = max(max((texture2D(tCity, uv + d * 9.0).r - y) / 9.0, (texture2D(tCity, uv + d * 26.0).r - y) / 26.0), max((texture2D(tCity, uv + d * 70.0).r - y) / 70.0, 0.0));
+    occ += t * t / (1.0 + t * t);
+  }
+  return 1.0 - occ / 6.0;
+}
 const mat2 DROT = mat2(0.8, -0.6, 0.6, 0.8);
 const float DTEX = 1.5 / 1024.0;      // finite-difference step for detail gradients, in texture space
 // two rotated scales of one channel, so the tile never reads as a repeat
@@ -163,6 +177,7 @@ export function patch(mat, opt = {}) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + (opt.frag || ''))
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + (opt.mat || ''))
       .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nradiance *= gEnvOcc; iblIrradiance *= gAmbOcc;\n'
+        + 'if (uGI > 0.5) { float sv = skyVis(vWPos); iblIrradiance *= mix(0.5, 1.0, sv); radiance *= mix(0.6, 1.0, sv); iblIrradiance += uLightCol * vec3(1.0, 0.90, 0.78) * (0.21 * (1.0 - sv) * smoothstep(0.0, 0.3, uLightDir.y) * (1.0 - uNight)); }\n'
         // sunlight bounced off the ground: warms and lifts everything that faces sideways or down
         + 'iblIrradiance += uLightCol * vec3(1.0, 0.93, 0.84) * (0.11 * max(uLightDir.y, 0.0) * (1.0 - normalize(vWNrm).y)) * gAmbOcc * (1.0 - uNight);\n'
         // and off everything else: a street in shade is still lit by the sunlit walls and sky haze around it

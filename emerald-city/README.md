@@ -92,6 +92,7 @@ The budget goes to light, atmosphere and materials rather than to feature count.
 | Reflections | A small reflection probe travels with the hero car, one cube face per frame, so its paint, glass and chrome mirror the street it is actually in. |
 | Neighbourhood | Queen Anne lots get picket fences, cedar board fences, paths, patios, sheds, raised beds and flowering shrubs; pickets and board gaps are cut out analytically in the shader. Shops have fitted interiors behind the glass (shelves, counters, tiled floors) by interior mapping. |
 | People and traffic | Blender-modelled citizens and mid-detail cars near the camera, light stand-ins farther away, nothing at all beyond sight; instances are re-packed every frame. |
+| Indirect light | A height map of the whole city is sampled by every lit material (six directions, three distances) to estimate how much sky a point sees. Open ground keeps its sky light; street canyons lose it and gain warm light bounced from sunlit walls. |
 | Screen space | Ambient occlusion from the depth buffer at half resolution (a 4x4 rotation pattern averaged out by a 4x4 box, so no blur pass), and ray-marched reflections with hit refinement on whatever asks for them through the alpha channel: wet asphalt, puddles, the bay. |
 | Shadows | Two cascades from the sun: a tight, fine map around the action and a wide one behind it, blended in the lighting loop. |
 | Lens | 4x MSAA HDR target, contrast-adaptive sharpening, restrained bloom, screen-space light shafts, ACES tone mapping, colour grade, a light vignette, rain beads. Every detail level renders at the display's own resolution; lower levels give up shadows and anti-aliasing, never sharpness. |
@@ -127,6 +128,7 @@ src/
   yards.js        fences, paths, sheds, beds and shrubs for the residential lots
   errands.js      the bubble-tea delivery loop
   blocks.js       low-rise street buildings (instanced Blender models)
+  skyvis.js       city height map for sky visibility and bounce light
   particles.js    tyre smoke, spray, dust, splashes
   cafe.js         Pudding's Boba, the walk-in café
   story.js        Pudding's Big Day, the guided objective chain

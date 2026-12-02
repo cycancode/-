@@ -10,7 +10,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.normpath(os.path.join(HERE, '..', 'assets'))
 ALLOWED = {'paint', 'glass', 'trim_black', 'chrome', 'rubber', 'rim', 'brake_disc', 'caliper', 'headlight',
-           'taillight', 'indicator', 'interior', 'plate'}
+           'taillight', 'indicator', 'interior', 'plate', 'lamp_glass'}
 
 
 def read_glb(path):

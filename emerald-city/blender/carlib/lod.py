@@ -32,7 +32,9 @@ def build_lod(design, name='car', grid=None):
     reg('taillamp', REAR, 1.5, 2.9, 'taillight')
     reg('grille', FRONT, 1.6, 2.9, 'trim_black')
     reg('intake', FRONT, 1.6, 2.9, 'trim_black')
-    reg('diffuser', REAR, d['axles'][1] + 0.31, 2.9, 'trim_black')
+    reg('valance', REAR, d['axles'][1] + d['wheels'][1]['r_arch'] + 0.055, 2.9, 'trim_black')
+    if 'vent' in o:
+        reg('vent', SIDE, 0.5, 1.3, 'trim_black')
     for key in ('arch_f', 'arch_r'):
         geo.boolean(sb.skin, sb.cut(key, geo.resample(o[key], 0.11), SIDE, 0.52, 1.3), 'DIFFERENCE')
     objs = [sb.skin] + pieces

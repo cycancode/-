@@ -58,6 +58,16 @@ def lining(B, ref, sb):
         for c in cl:
             geo.boolean(lin, c, 'DIFFERENCE')
         geo.extrude_boundary(lin, reveal(sb.clear_frames[key]), old_keys=keys)
+    # pillar / header trim must be visible from outside too: back the reveal walls with flipped copies
+    bm = bmesh.new()
+    bm.from_mesh(lin.data)
+    wl = bm.faces.layers.int.get('wall')
+    if wl is not None:
+        walls = [f for f in bm.faces if f[wl] == 1]
+        res = bmesh.ops.duplicate(bm, geom=walls)
+        bmesh.ops.reverse_faces(bm, faces=[q for q in res['geom'] if isinstance(q, bmesh.types.BMFace)])
+    bm.to_mesh(lin.data)
+    bm.free()
     # orientation: normals must face the cabin axis
     me = lin.data
     acc = 0.0

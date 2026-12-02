@@ -50,7 +50,7 @@ def build_hero(design):
     extra.append(parts.taillights(B, ref))
     extra += parts.grille(B, ref, sb)
     extra.append(parts.aero(B, ref))
-    extra.append(parts.exterior_bits(B, ref))
+    extra += parts.exterior_bits(B, ref)
     lin, info = interior.lining(B, ref, sb)
     extra += lin
     extra.append(interior.furniture(B, info))

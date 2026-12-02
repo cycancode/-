@@ -7,9 +7,9 @@ import body as bodymod
 import geo
 from geo import Frame, SIDE, TOP, FRONT, REAR
 
-GAP = 0.0045      # panel gap width
-GAP_D = 0.007     # panel gap depth
-GLASS_D = 0.0035  # glazing sits this far below the body surface
+GAP = 0.006       # panel gap width
+GAP_D = 0.009     # panel gap depth
+GLASS_D = 0.005   # glazing sits this far below the body surface
 
 
 # --------------------------------------------------------------------------- outlines
@@ -113,7 +113,9 @@ def outlines(B):
     o['fuel'] = geo.rrect(fy - 0.075, fz - 0.065, fy + 0.075, fz + 0.065, 0.035, 6)
 
     hy, hz = d['handle']
-    o['handle'] = geo.rrect(hy - 0.095, hz - 0.017, hy + 0.095, hz + 0.017, 0.012, 4)
+    o['handle'] = geo.rrect(hy - 0.115, hz - 0.026, hy + 0.115, hz + 0.026, 0.02, 5)
+    if 'vent' in d:
+        o['vent'] = geo.fillet(d['vent'], 0.022, 5)
 
     # ---- arches
     o['arch_f'] = geo.ellipse(fa, d['wheels'][0]['z'], ra_, ra_, 72)
@@ -121,7 +123,7 @@ def outlines(B):
 
     # ---- front fascia (front view)
     gr = d['grille']
-    o['grille'] = geo.fillet(gr['main'], gr.get('main_r', 0.045), 6)
+    o['grille'] = geo.fillet(gr['main'], gr.get('main_r', 0.045), 5)
     o['intake'] = geo.fillet(gr['side'], gr.get('side_r', 0.03), 6)
     # ---- rear fascia (rear view, u = -x)
     tl = d['tail']
@@ -135,6 +137,14 @@ def outlines(B):
     o['plate_r'] = geo.rrect(-px, pz0, px, pz1, 0.03, 5)
     dx0, dx1, dz = tl['diffuser']
     o['diffuser'] = geo.fillet([(-dx1, 0.10), (dx1, 0.10), (dx0, dz), (-dx0, dz)], [0, 0, 0.05, 0.05], 6)
+    o['valance'] = geo.fillet(tl['valance'], [0, 0, 0.05, 0.05, 0.05, 0.05], 5) if 'valance' in tl else o['diffuser']
+    if 'diff_open' in tl:
+        o['diff_open'] = geo.fillet(tl['diff_open'], [0, 0, 0.04, 0.04], 5)
+        o['exh'] = geo.fillet([(-x, z) for x, z in tl['exh']], 0.03, 5)      # rear view: u = -x
+        o['bumper_line'] = np.array([(x, tl['line_z']) for x in np.linspace(-0.89, 0.89, 9)])
+    if 'plate' in gr:
+        px_, pz0_, pz1_ = gr['plate']
+        o['plate_f'] = geo.rrect(-px_, pz0_, px_, pz1_, 0.02, 4)
     return o
 
 
@@ -185,7 +195,7 @@ class SkinBuilder:
         self.ref = ref or make_ref(B)
         self.o = outlines(B)
         self.cutters = {}
-        gp = grid or (dict(n_cap=8, step=0.19, mult=0.42) if lod else dict(n_cap=24, step=0.046, mult=1.15))
+        gp = grid or (dict(n_cap=8, step=0.19, mult=0.42) if lod else dict(n_cap=28, step=0.04, mult=1.3))
         V, rows, Y = B.grid(**gp)
         self.skin = grid_object('skin', V, 'paint')
         self.skin0 = geo.dup(self.skin, 'skin0')

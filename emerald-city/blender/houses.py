@@ -4,6 +4,11 @@
     /home/user/.bpy/bin/python houses.py a          # just house A
     /home/user/.bpy/bin/python houses.py --fast     # 1024 atlas, low samples (iteration)
     /home/user/.bpy/bin/python houses.py --nobake   # geometry + stats only
+    /home/user/.bpy/bin/python houses.py --final    # highest AO sample count
+    /home/user/.bpy/bin/python houses.py --reexport # rebuild + export reusing the last baked textures
+    /home/user/.bpy/bin/python houses.py --review   # also render the review sheets (house_review.py)
+
+Bake intermediates go to $HOUSE_WORK (default: <tmp>/emerald_house_bake).
 
 Output: ../assets/house_{a,b,c}.glb   (front = Blender -Y = glTF +Z, metres, origin at ground centre)
 Materials: house_siding (neutral cladding, tint me), house_body (everything else), house_glass.
@@ -622,7 +627,7 @@ def house_c():
     lantern(b, wf, 2.22, zfl + 1.62)
     for dx in (-1.15, 1.15):
         window(b, wf, L / 2 + dx, 4.60, 0.80, 1.55, **W2)
-    window(b, wf, L / 2, 7.02, 0.56, 0.82, rail=0, upper=(2, 2), apron=0.0, cw=0.09, ch=0.10, cap=0.04)
+    window(b, wf, L / 2, 6.86, 0.56, 0.80, rail=0, upper=(2, 2), apron=0.0, cw=0.09, ch=0.10, cap=0.04)
     wf.build()
     b.box(mx0 + 0.14, mx1 - 0.14, my0 - 0.035, my0, zg0, zg1, 'trim', 0.6, skip='+y')
 
@@ -706,8 +711,9 @@ def house_c():
             rake_board(b, (xe, ye, ztm(xe) + 0.012), (xc, ye, zr + 0.026), o, h=0.24, t=0.035)
     # gable ornament (collar + king post) in the front rake plane
     yo = y0 - 0.03
-    b.box(xc - 0.95, xc + 0.95, yo - 0.05, yo, zr - 0.95 * pitch - 0.30, zr - 0.95 * pitch - 0.20, 'trim', 0.6, skip='')
-    b.box(xc - 0.045, xc + 0.045, yo - 0.05, yo, zr - 0.95 * pitch - 0.62, zr - 0.20, 'trim', 0.6, skip='+z')
+    hs = 0.62
+    b.box(xc - hs, xc + hs, yo - 0.05, yo, zr - hs * pitch - 0.31, zr - hs * pitch - 0.22, 'trim', 0.6, skip='')
+    b.box(xc - 0.045, xc + 0.045, yo - 0.05, yo, zr - hs * pitch - 0.50, zr - 0.20, 'trim', 0.6, skip='+z')
     # ---- wing roof (cross gable), clipped against the main roof's left plane
     i0 = b.mark()
     xw = wx0 - 0.35; ya = wy0 - ov; yb_ = my1 + ov
@@ -904,7 +910,7 @@ def validate(name, b):
     return ok and tris <= 6000
 
 
-def process(key, fast=False, nobake=False, quality=(85, 82), final=False):
+def process(key, fast=False, nobake=False, quality=(85, 82), final=False, reexport=False):
     t0 = time.time()
     fn, pal = HOUSES[key]
     name = 'house_' + key
@@ -925,33 +931,39 @@ def process(key, fast=False, nobake=False, quality=(85, 82), final=False):
     ob = b.to_object(name, keys)
     for k in keys:
         ob.data.materials.append(mats[k])
-    if fast:
-        res = hk.bake_all(ob, size, s_col=4, s_nrm=4, s_ao=16)
+    cpath = os.path.join(WORK, name + '_basecolor.jpg'); npath = os.path.join(WORK, name + '_normal.jpg')
+    if reexport and os.path.exists(cpath) and os.path.exists(npath):
+        # geometry/UVs are deterministic: reuse the textures of the last bake
+        col_img = hk.load_image(cpath); nrm_img = hk.load_image(npath, noncolor=True)
+        print('  re-export with existing bake', cpath)
     else:
-        res = hk.bake_all(ob, size, s_col=16, s_nrm=16, s_ao=(96 if final else 56))
-    # measured neutral albedo of the tintable cladding (contract: ~0.75), area-weighted random samples
-    rng = np.random.default_rng(1)
-    acc = {}
-    for f, uvs in zip(b.F, b.auv):
-        if EXPORT_OF.get(f.mat) != 'house_siding':
-            continue
-        p3 = f.pts
-        for i in range(1, len(uvs) - 1):
-            area = ((p3[i] - p3[0]).cross(p3[i + 1] - p3[0])).length / 2
-            n = max(1, int(area * 40))
-            r1 = np.sqrt(rng.random(n)); r2 = rng.random(n)
-            w0 = 1 - r1; w1 = r1 * (1 - r2); w2 = r1 * r2
-            uu = w0 * uvs[0][0] + w1 * uvs[i][0] + w2 * uvs[i + 1][0]
-            vv = w0 * uvs[0][1] + w1 * uvs[i][1] + w2 * uvs[i + 1][1]
-            px = res['color'][np.clip((vv * size).astype(int), 0, size - 1), np.clip((uu * size).astype(int), 0, size - 1)]
-            acc.setdefault(f.mat, []).append(hk.srgb2lin(px).mean(axis=1))
-    for k, v in acc.items():
-        v = np.concatenate(v)
-        print('  siding albedo %s (linear, baked incl. AO): mean %.3f  median %.3f  p90 %.3f' % (k, v.mean(), np.median(v), np.percentile(v, 90)))
-    os.makedirs(WORK, exist_ok=True)
-    col_img = hk.save_image(res['color'], os.path.join(WORK, name + '_basecolor.jpg'), quality=quality[0])
-    nrm_img = hk.save_image(res['normal'], os.path.join(WORK, name + '_normal.jpg'), noncolor=True, quality=quality[1])
-    hk.save_image(res['color'], os.path.join(WORK, name + '_basecolor_preview.png'), fmt='PNG')
+        if fast:
+            res = hk.bake_all(ob, size, s_col=4, s_nrm=4, s_ao=16)
+        else:
+            res = hk.bake_all(ob, size, s_col=16, s_nrm=16, s_ao=(96 if final else 56))
+        # measured neutral albedo of the tintable cladding (contract: ~0.75), area-weighted random samples
+        rng = np.random.default_rng(1)
+        acc = {}
+        for f, uvs in zip(b.F, b.auv):
+            if EXPORT_OF.get(f.mat) != 'house_siding':
+                continue
+            p3 = f.pts
+            for i in range(1, len(uvs) - 1):
+                area = ((p3[i] - p3[0]).cross(p3[i + 1] - p3[0])).length / 2
+                n = max(1, int(area * 40))
+                r1 = np.sqrt(rng.random(n)); r2 = rng.random(n)
+                w0 = 1 - r1; w1 = r1 * (1 - r2); w2 = r1 * r2
+                uu = w0 * uvs[0][0] + w1 * uvs[i][0] + w2 * uvs[i + 1][0]
+                vv = w0 * uvs[0][1] + w1 * uvs[i][1] + w2 * uvs[i + 1][1]
+                px = res['color'][np.clip((vv * size).astype(int), 0, size - 1), np.clip((uu * size).astype(int), 0, size - 1)]
+                acc.setdefault(f.mat, []).append(hk.srgb2lin(px).mean(axis=1))
+        for k, v in acc.items():
+            v = np.concatenate(v)
+            print('  siding albedo %s (linear, baked incl. AO): mean %.3f  median %.3f  p90 %.3f' % (k, v.mean(), np.median(v), np.percentile(v, 90)))
+        os.makedirs(WORK, exist_ok=True)
+        col_img = hk.save_image(res['color'], os.path.join(WORK, name + '_basecolor.jpg'), quality=quality[0])
+        nrm_img = hk.save_image(res['normal'], os.path.join(WORK, name + '_normal.jpg'), noncolor=True, quality=quality[1])
+        hk.save_image(res['color'], os.path.join(WORK, name + '_basecolor_preview.png'), fmt='PNG')
     # ---- final materials
     ms = hk.export_material('house_siding', col_img, nrm_img, rough=0.62)
     mb = hk.export_material('house_body', col_img, nrm_img, rough=0.80)
@@ -1010,10 +1022,13 @@ def main():
     fast = '--fast' in argv
     nobake = '--nobake' in argv
     for k in keys:
-        process(k, fast=fast, nobake=nobake, final=("--final" in argv))
+        process(k, fast=fast, nobake=nobake, final=('--final' in argv), reexport=('--reexport' in argv))
     if not nobake:
-        for k in keys:
-            check_glb(k)
+        ok = [check_glb(k) for k in keys]
+        print('ALL CONTRACT CHECKS', 'OK' if all(ok) else 'FAILED')
+    if '--review' in argv:
+        import subprocess
+        subprocess.run([sys.executable, os.path.join(HERE, 'house_review.py')] + keys + ['--tint'], check=False)
 
 
 if __name__ == '__main__':

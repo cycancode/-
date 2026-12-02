@@ -1379,6 +1379,15 @@ def bake_all(ob, size=ATLAS, s_col=12, s_nrm=12, s_ao=48, ao_dist=1.6, ao_streng
     return res
 
 
+def load_image(path, noncolor=False):
+    name = os.path.basename(path)
+    if name in bpy.data.images:
+        bpy.data.images.remove(bpy.data.images[name])
+    im = bpy.data.images.load(path)
+    im.colorspace_settings.name = 'Non-Color' if noncolor else 'sRGB'
+    return im
+
+
 def save_image(arr, path, noncolor=False, quality=85, fmt='JPEG'):
     """arr: HxWx3 float (display-encoded for colour).  Writes file and returns a FILE image datablock."""
     H, W, _ = arr.shape
@@ -1406,6 +1415,7 @@ def export_material(name, col_img, nrm_img, rough=0.8, glass=False):
         bpy.data.materials.remove(bpy.data.materials[name])
     m = bpy.data.materials.new(name)
     m.use_nodes = True
+    m.use_backface_culling = True          # -> glTF doubleSided:false (the mesh is modelled single sided)
     nt = m.node_tree
     bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
     bsdf.inputs['Metallic'].default_value = 0.0

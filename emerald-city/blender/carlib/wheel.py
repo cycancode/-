@@ -26,8 +26,35 @@ def build_wheel(name, R=0.35, W=0.27, front=True, mirror=False, seg=44):
     bead = 0.262 * k
     m = MB()
     # ---- tyre
-    m.lathe(tyre_profile(R, W, bead), seg, 'rubber', orient=('away', (0, 0, 0)))
+    # tyre: lathe with per-segment variation -> chamfered lateral shoulder grooves and raised
+    # abstract lettering blocks on the sidewall band
+    prof = np.array(tyre_profile(R, W, bead))
     hw = W / 2
+    s_ = R - bead
+    ax_, rr_ = np.abs(prof[:, 0]), prof[:, 1]
+    shoulder = (rr_ > R - 0.021) & (ax_ > hw - 0.062) & (rr_ > R - 0.0065 - 1e-9) | ((rr_ > R - 0.021) & (ax_ > hw - 0.03))
+    letter = (rr_ > bead + 0.39 * s_) & (rr_ < bead + 0.67 * s_)
+    tseg = 72
+    letters = set()
+    for base in (4, 40):
+        for q in range(0, 26, 3):
+            letters.update({base + q, base + q + 1})
+    verts = []
+    for i in range(tseg):
+        a = 2 * math.pi * i / tseg
+        c_, s2 = math.cos(a), math.sin(a)
+        pr_ = prof.copy()
+        if i % 3 == 2:
+            pr_[shoulder, 1] -= 0.0055
+        lift = 0.0016 if i in letters else 0.0
+        sgn = np.sign(pr_[letter, 0])
+        pr_[letter, 0] += sgn * (lift - 0.0012)
+        for x_, r_ in pr_:
+            verts.append((x_, r_ * c_, r_ * s2))
+    k_ = len(prof)
+    faces = [(i * k_ + q, ((i + 1) % tseg) * k_ + q, ((i + 1) % tseg) * k_ + q + 1, i * k_ + q + 1)
+             for i in range(tseg) for q in range(k_ - 1)]
+    m.add(verts, faces, 'rubber', ('away', (0, 0, 0)))
     # ---- rim: outer lip + barrel (inner surface) + inner lip
     lip = [(hw - 0.026, bead - 0.003), (hw - 0.012, bead + 0.003), (hw - 0.004, bead + 0.006), (hw - 0.001, bead + 0.002),
            (hw - 0.003, bead - 0.008), (hw - 0.014, bead - 0.016)]
@@ -86,6 +113,18 @@ def build_wheel(name, R=0.35, W=0.27, front=True, mirror=False, seg=44):
     m.lathe(disc[:3], 36, 'rim', orient=('dir', (1, 0.2, 0)))          # hat / bell
     # vent vanes (dark) inside the disc gap
     m.lathe([(xd - 0.009, rd - 0.010), (xd - 0.019, rd - 0.010)], 36, 'trim_black', orient=('away', (0, 0, 0)))
+    # slotted friction face
+    for j in range(10):
+        a0_ = 2 * math.pi * j / 10
+        pts = []
+        for (r_, da) in ((0.118 * k, 0.0), (rd - 0.012, 0.42), (rd - 0.012, 0.455), (0.118 * k, 0.045)):
+            pts.append((xd + 0.0006, r_ * math.cos(a0_ + da), r_ * math.sin(a0_ + da)))
+        m.add(pts, [(0, 1, 2, 3)], 'trim_black', ('dir', (1, 0, 0)))
+    # hat bolts
+    for j in range(8):
+        a0_ = 2 * math.pi * (j + 0.5) / 8
+        m.lathe([(xd + 0.016, 0.006), (xd + 0.020, 0.006), (xd + 0.021, 0.0)], 6, 'chrome', orient=('dir', (1, 0, 0)),
+                T=(0, 0.093 * k * math.cos(a0_), 0.093 * k * math.sin(a0_)))
     # ---- caliper
     ac = math.radians(18 if front else 162)
     span = math.radians(62 if front else 48)
@@ -93,6 +132,15 @@ def build_wheel(name, R=0.35, W=0.27, front=True, mirror=False, seg=44):
     cal = [(xd - 0.034, ri + 0.004), (xd + 0.022, ri + 0.004), (xd + 0.030, ri + 0.016), (xd + 0.030, ro - 0.014),
            (xd + 0.022, ro), (xd - 0.034, ro)]
     m.lathe(cal, 8, 'caliper', a0=ac - span / 2, a1=ac + span / 2, cap=True, closed_profile=True, orient='closed')
+    rm_ = (ri + ro) / 2
+    # pad slot across the outer face + bolt bosses at both ends
+    m.lathe([(xd + 0.0306, rm_ - 0.007), (xd + 0.0306, rm_ + 0.007)], 6, 'trim_black', a0=ac - span * 0.30,
+            a1=ac + span * 0.30, orient=('dir', (1, 0, 0)))
+    for sgn in (-1, 1):
+        ab = ac + sgn * span * 0.40
+        for rb in (rm_ - 0.022, rm_ + 0.022):
+            m.lathe([(xd + 0.030, 0.0075), (xd + 0.035, 0.0075), (xd + 0.036, 0.0)], 6, 'chrome',
+                    orient=('dir', (1, 0, 0)), T=(0, rb * math.cos(ab), rb * math.sin(ab)))
     ob = m.obj(name, 38.0)
     if mirror:
         me = ob.data

@@ -47,24 +47,28 @@ LEG_RT = 10.9               # pair centreline radius where it meets the bowl of 
 LEG_ZT = 150.1              # height where the leg centreline meets the bowl
 LEG_P_LO = 2.45             # profile exponent below the waist (r ~ t^p)
 LEG_P_HI = 3.0              # profile exponent above the waist
-LEG_SPACING = [(0.0, 1.75), (Z_WAIST, 0.90), (LEG_ZT, 1.65)]   # half distance between the two members
-LEG_WIDTH = [(0.0, 0.92), (Z_WAIST, 0.68), (LEG_ZT, 0.58)]     # member width (tangential)
-LEG_DEPTH = [(0.0, 1.55), (Z_WAIST, 1.08), (LEG_ZT, 0.88)]     # member depth (radial)
+LEG_SPACING = [(0.0, 1.80), (Z_WAIST, 0.98), (LEG_ZT, 1.60)]   # half distance between the two members
+LEG_L = 1.50                # side of the triangular leg tube at the base (three 36 in WF beams)
+LEG_BF = 0.34               # flange width of those beams
+LEG_TF = 0.07               # flange thickness as modelled
+LEG_SCALE = [(0.0, 1.0), (Z_WAIST, 0.87), (LEG_ZT, 0.78)]      # gentle taper of the member section
 
 # --- core ---------------------------------------------------------------------
-CORE_R = 3.30               # circumradius of the hexagonal core (flats face legs and elevators)
+# A triangular truss tower with truncated corners (irregular hexagon): long faces carry the elevators.
+CORE_AE = 2.30              # apothem of the three long (elevator) faces
+CORE_AL = 3.55              # apothem of the three short faces that look at the leg pairs
+CORE_POST = 1.18            # half spacing of the hoistway posts on a long face
 CORE_DZ = Z_SKY / 7.0       # 4.354 m bay height: level 7 = SkyLine, level 35 = restaurant floor
 CORE_LEVELS = 35
-CORE_AP = CORE_R * math.cos(math.radians(30))   # apothem 2.858
-RAIL_R = CORE_AP + 0.22     # radius of the elevator guide plane = cab back plane (cab origin)
+RAIL_R = CORE_AE + 0.22     # radius of the elevator guide plane = cab back plane (cab origin)
 
 # --- SkyLine level ------------------------------------------------------------
 SKY_R = 10.6                # radius of the three lobes between the legs
-SKY_NOTCH = 0.17            # fractional pull-in behind each leg pair
+SKY_NOTCH = 0.19            # fractional pull-in behind each leg pair
 SKY_H = 3.9                 # floor to roof
 
 # --- top house ----------------------------------------------------------------
-WELL_R = 5.6                # open well around the core where the elevators enter
+WELL_R = 5.0                # open well around the core where the elevators enter
 BOWL_Z0 = 146.7             # underside of the bowl at the well
 BOWL_R1 = 11.6              # slope break: white cone inside, glazed soffit outside
 BOWL_Z1 = 150.55
@@ -391,8 +395,8 @@ def railing(mb, r, z, h, nposts, mat=DARK, seg=96, a_off=0.0):
 # PARTS
 # =============================================================================
 def leg_stations():
-    z = [0.62]
-    while z[-1] < LEG_ZT + 1.1:
+    z = [0.75]
+    while z[-1] < LEG_ZT + 1.3:
         zz = z[-1]
         step = 1.6 if zz < 80 else (1.2 if zz < 122 else 0.75)
         z.append(zz + step)
@@ -412,131 +416,193 @@ def leg_frames(a, side, zs):
     return C, T, U, Vd
 
 
+def leg_section(k):
+    """Outline (u, v) of one leg member, scale k (array): a three-sided tube made of three 36 in
+    wide-flange beams welded flange tip to flange tip.  Flat face outward (+v), apex toward the core.
+    Each web face is flanked by the protruding flange lips; each corner is a shallow V groove."""
+    k = np.asarray(k, float)
+    L, bf, tf = LEG_L * k, LEG_BF * k, LEG_TF * k
+    h = L * math.sqrt(3) / 2
+    P = [(-L / 2, h / 3), (0 * L, -2 * h / 3), (L / 2, h / 3)]          # CCW: outer-left, apex, outer-right
+    x = bf * math.sqrt(3) / 2
+    out = []
+    for i in range(3):
+        p0, p1 = P[i], P[(i + 1) % 3]
+        ex, ey = (p1[0] - p0[0]) / L, (p1[1] - p0[1]) / L
+        nx, ny = ey, -ex                                                 # outward normal of a CCW polygon
+        cx, cy = -p0[0], -p0[1]                                          # toward the centroid (origin)
+        cl = np.sqrt(cx * cx + cy * cy)
+        g = (x - tf / 2) / (math.sqrt(3) / 2)
+        out.append((p0[0] + cx / cl * g, p0[1] + cy / cl * g))                                  # groove bottom
+        out.append((p0[0] + ex * (x - tf / 2) + nx * bf / 2, p0[1] + ey * (x - tf / 2) + ny * bf / 2))
+        out.append((p0[0] + ex * (x + tf / 2) + nx * bf / 2, p0[1] + ey * (x + tf / 2) + ny * bf / 2))
+        out.append((p0[0] + ex * (x + tf / 2), p0[1] + ey * (x + tf / 2)))
+        out.append((p1[0] - ex * (x + tf / 2), p1[1] - ey * (x + tf / 2)))
+        out.append((p1[0] - ex * (x + tf / 2) + nx * bf / 2, p1[1] - ey * (x + tf / 2) + ny * bf / 2))
+        out.append((p1[0] - ex * (x - tf / 2) + nx * bf / 2, p1[1] - ey * (x - tf / 2) + ny * bf / 2))
+    return out
+
+
 def build_legs(mb):
     zs = leg_stations()
-    wd = ease(zs, LEG_WIDTH)
-    dp = ease(zs, LEG_DEPTH)
+    kk = ease(zs, LEG_SCALE)
+    one = np.ones(len(zs))
     for a in A_LEGS:
         for side in (-1, 1):
             C, T, U, Vd = leg_frames(a, side, zs)
-            # built-up section: two flange plates proud of a web box (a fine shadow reveal)
-            A = wd / 2
-            B = wd / 2 - 0.055
-            Cc = dp / 2
-            Fl = np.minimum(0.11, dp * 0.09)
-            poly = [(-A, -Cc), (A, -Cc), (A, -Cc + Fl), (B, -Cc + Fl), (B, Cc - Fl), (A, Cc - Fl),
-                    (A, Cc), (-A, Cc), (-A, Cc - Fl), (-B, Cc - Fl), (-B, -Cc + Fl), (-A, -Cc + Fl)]
+            poly = leg_section(kk)
             m = len(poly)
-            for k in range(m):
-                u0, v0 = poly[k]
-                u1, v1 = poly[(k + 1) % m]
-                P0 = C + U * np.asarray(u0)[:, None] + Vd * np.asarray(v0)[:, None]
-                P1 = C + U * np.asarray(u1)[:, None] + Vd * np.asarray(v1)[:, None]
+            for j in range(m):
+                u0, v0 = poly[j]
+                u1, v1 = poly[(j + 1) % m]
+                P0 = C + U * (u0 * one)[:, None] + Vd * (v0 * one)[:, None]
+                P1 = C + U * (u1 * one)[:, None] + Vd * (v1 * one)[:, None]
                 Vv = np.empty((2 * len(zs), 3))
                 Vv[0::2] = P0
                 Vv[1::2] = P1
                 F = [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(zs) - 1)]
-                # orient with the 2D outward normal of this polygon edge
                 du, dv = float(np.mean(u1 - u0)), float(np.mean(v1 - v0))
-                n2 = dv * U[1] - du * Vd[1]
+                n2 = dv * U[1] - du * Vd[1]            # 2D outward normal of this polygon edge, in 3D
                 p = Vv[[0, 1, 3]]
-                nq = np.cross(p[1] - p[0], p[2] - p[0])
-                if np.dot(nq, n2) < 0:
+                if np.dot(np.cross(p[1] - p[0], p[2] - p[0]), n2) < 0:
                     F = [f[::-1] for f in F]
                 mb.add(Vv, F, W)
-        # diaphragm plates tying the two members of a pair (the "ladder")
-        zd = np.arange(1, 2 * CORE_LEVELS) * CORE_DZ / 2
-        zd = zd[(zd > 2.5) & (zd < LEG_ZT - 0.8)]
+        # bolted field-splice plates on the outer web every third core bay
+        zsp = np.arange(2, CORE_LEVELS, 3) * CORE_DZ + 1.3
+        zsp = zsp[zsp < LEG_ZT - 4.0]
+        for side in (-1, 1):
+            C, T, U, Vd = leg_frames(a, side, zsp)
+            ksp = ease(zsp, LEG_SCALE)
+            for i in range(len(zsp)):
+                L = LEG_L * ksp[i]
+                h = L * math.sqrt(3) / 2
+                c0 = C[i] + Vd[i] * (h / 3 + 0.015)
+                hw, hl = L / 2 - LEG_BF * ksp[i] * 0.866 - 0.12, 0.6
+                lo = [c0 - U[i] * hw - T[i] * hl - Vd[i] * 0.03, c0 + U[i] * hw - T[i] * hl - Vd[i] * 0.03,
+                      c0 + U[i] * hw + T[i] * hl - Vd[i] * 0.03, c0 - U[i] * hw + T[i] * hl - Vd[i] * 0.03]
+                hexa(mb, lo + [q + Vd[i] * 0.05 for q in lo], W)
+        # horizontal struts tying the two members of a pair, one per core bay (the "ladder")
+        zd = np.arange(2, CORE_LEVELS) * CORE_DZ
+        zd = zd[zd < LEG_ZT - 1.5]
         C, T, U, Vd = leg_frames(a, 0, zd)
         s = ease(zd, LEG_SPACING)
-        dpd = ease(zd, LEG_DEPTH)
+        kd = ease(zd, LEG_SCALE)
         for i in range(len(zd)):
-            hw = s[i]
-            hd = dpd[i] * 0.40
-            th = 0.07
-            lo = [C[i] - U[i] * hw - Vd[i] * hd - T[i] * th, C[i] + U[i] * hw - Vd[i] * hd - T[i] * th,
-                  C[i] + U[i] * hw + Vd[i] * hd - T[i] * th, C[i] - U[i] * hw + Vd[i] * hd - T[i] * th]
-            hi = [p + T[i] * 2 * th for p in lo]
-            hexa(mb, lo + hi, W, caps=(True, True))
+            hw = s[i]                                   # member centre to member centre
+            dep = 0.36 * kd[i]
+            th = 0.11 * kd[i]
+            c0 = C[i] + Vd[i] * 0.02
+            lo = [c0 - U[i] * hw - Vd[i] * dep - T[i] * th, c0 + U[i] * hw - Vd[i] * dep - T[i] * th,
+                  c0 + U[i] * hw + Vd[i] * dep - T[i] * th, c0 - U[i] * hw + Vd[i] * dep - T[i] * th]
+            hexa(mb, lo + [p + T[i] * 2 * th for p in lo], W)
 
 
-def core_vertex(k):
-    """Core column k (0..5) sits at azimuth k*60 deg (flats face the legs and elevators)."""
-    return rhat(math.radians(60.0 * k)) * CORE_R
+def core_vertices():
+    """The core is a triangle with truncated corners (an irregular hexagon): three long faces carry the
+    elevators, three short faces look at the leg pairs.  Returns the 6 corners (CCW) and face normals."""
+    faces = []
+    for k in range(6):
+        az = math.radians(30.0 + 60.0 * k)              # 30 leg, 90 elev, 150 leg, 210 elev, 270 leg, 330 elev
+        faces.append((az, CORE_AL if k % 2 == 0 else CORE_AE))
+    V = []
+    for k in range(6):
+        (a1, d1), (a2, d2) = faces[k], faces[(k + 1) % 6]
+        A = np.array([[math.cos(a1), math.sin(a1)], [math.cos(a2), math.sin(a2)]])
+        x, y = np.linalg.solve(A, np.array([d1, d2]))
+        V.append(np.array([x, y, 0.0]))
+    return V, faces
 
 
 def build_core(mb):
     ztop = CORE_LEVELS * CORE_DZ + 0.2
-    col = 0.42
+    V, faces = core_vertices()
+    col = 0.4
     for k in range(6):
-        p = core_vertex(k)
-        beam(mb, p, p + ZH * ztop, col, col, CORE, up=rhat(math.radians(60 * k)), nseg=CORE_LEVELS)
-    for lv in range(0, CORE_LEVELS + 1):
-        z = lv * CORE_DZ
-        for k in range(6):
-            p0, p1 = core_vertex(k), core_vertex((k + 1) % 6)
+        p = V[k]
+        beam(mb, p, p + ZH * ztop, col, col, CORE, up=p / np.linalg.norm(p), nseg=CORE_LEVELS)
+    for k in range(6):
+        p0, p1 = V[(k - 1) % 6], V[k]                   # face k runs from vertex k-1 to vertex k
+        az = faces[k][0]
+        n_ = rhat(az)
+        long_face = k % 2 == 1
+        e = (p1 - p0)
+        Lf = np.linalg.norm(e)
+        e = e / Lf
+        if long_face:
+            # two intermediate posts split the face into braced side panels and the open hoistway
+            q0, q1 = p0 + e * (Lf / 2 - CORE_POST), p0 + e * (Lf / 2 + CORE_POST)
+            for q in (q0, q1):
+                beam(mb, q, q + ZH * ztop, 0.24, 0.24, CORE, up=n_, nseg=CORE_LEVELS)
+        for lv in range(0, CORE_LEVELS + 1):
+            z = lv * CORE_DZ
             if lv > 0:
-                beam(mb, p0 + ZH * z, p1 + ZH * z, 0.26, 0.34, CORE, nseg=2)
-            if lv < CORE_LEVELS:
-                # X bracing in every bay
-                out = (p0 + p1)
-                out /= np.linalg.norm(out)
-                beam(mb, p0 + ZH * (z + 0.1), p1 + ZH * (z + CORE_DZ - 0.1), 0.15, 0.15, CORE, up=out, nseg=2)
-                beam(mb, p1 + ZH * (z + 0.1), p0 + ZH * (z + CORE_DZ - 0.1), 0.15, 0.15, CORE, up=out, nseg=2)
-    # the stair (848 steps): two switchback flights and two landings per bay
+                beam(mb, p0 + ZH * z, p1 + ZH * z, 0.24, 0.32, CORE, nseg=3 if long_face else 1)
+            if lv == CORE_LEVELS:
+                continue
+            zb, zt = z + 0.12, z + CORE_DZ - 0.12
+            if long_face:
+                for (s0, s1) in ((p0, q0), (q1, p1)):   # X bracing in the two side panels
+                    beam(mb, s0 + ZH * zb, s1 + ZH * zt, 0.14, 0.14, CORE, up=n_, nseg=2)
+                    beam(mb, s1 + ZH * zb, s0 + ZH * zt, 0.14, 0.14, CORE, up=n_, nseg=2)
+                # mid-bay strut behind the hoistway
+                beam(mb, q0 + ZH * (z + CORE_DZ / 2), q1 + ZH * (z + CORE_DZ / 2), 0.14, 0.18, CORE)
+            else:
+                s0, s1 = (p0, p1) if lv % 2 == 0 else (p1, p0)
+                beam(mb, s0 + ZH * zb, s1 + ZH * zt, 0.13, 0.13, CORE, up=n_, nseg=2)
+    # the two stairways (848 steps): switchback flights and landings in every bay
     for lv in range(CORE_LEVELS):
         z = lv * CORE_DZ
         hz = CORE_DZ / 2
-        fl = [(-1.45, -0.62, z + 0.12), (1.45, -0.62, z + hz)], [(1.45, 0.62, z + hz), (-1.45, 0.62, z + 2 * hz)]
-        for p0, p1 in fl:
-            beam(mb, p0, p1, 1.05, 0.14, CORE)
-        box(mb, (1.95, 0.0, z + hz - 0.07), (1.0, 2.3, 0.12), CORE)
-        box(mb, (-1.95, 0.0, z + 2 * hz - 0.07), (1.0, 2.3, 0.12), CORE)
-    # risers
-    for (x, y, r) in ((0.0, -1.75, 0.16), (0.45, 1.8, 0.11), (-0.45, 1.8, 0.11)):
+        for (yy, sgn) in ((-0.95, 1), (0.6, -1)):
+            x0, x1 = -1.25 * sgn, 1.25 * sgn
+            beam(mb, (x0, yy - 0.3, z + 0.14), (x1, yy - 0.3, z + hz), 0.55, 0.12, CORE)
+            beam(mb, (x1, yy + 0.3, z + hz), (x0, yy + 0.3, z + 2 * hz), 0.55, 0.12, CORE)
+            box(mb, (x1 + 0.3 * sgn, yy, z + hz - 0.06), (0.6, 1.2, 0.1), CORE)
+            box(mb, (x0 - 0.3 * sgn, yy, z + 2 * hz - 0.06), (0.6, 1.2, 0.1), CORE)
+    # utility risers
+    for (x, y, r) in ((0.0, 1.55, 0.17), (0.5, 1.6, 0.1), (-0.5, 1.6, 0.1), (0.0, -1.9, 0.12)):
         tube(mb, [(x, y, zz) for zz in np.linspace(0.0, ztop, 18)], r, CORE, sides=8, caps=False)
 
 
 def build_rails(mb):
-    """Elevator guide rails on the three free faces of the core."""
+    """Elevator guide rails, brackets and cable troughs on the three long faces of the core."""
     ztop = CORE_LEVELS * CORE_DZ
     for a in A_ELEV:
         r_, t_ = rhat(a), that(a)
         for s in (-0.82, 0.82):
-            p = r_ * (CORE_AP + 0.11) + t_ * s
-            beam(mb, p, p + ZH * ztop, 0.13, 0.22, CORE, up=r_, nseg=CORE_LEVELS)
-        # hoistway backing channel (cable trough) and brackets
-        p = r_ * (CORE_AP + 0.04)
-        beam(mb, p + ZH * 0.0, p + ZH * ztop, 0.55, 0.06, DARK, up=r_, nseg=CORE_LEVELS)
-        for lv in range(1, CORE_LEVELS + 1):
-            z = lv * CORE_DZ
-            beam(mb, r_ * (CORE_AP + 0.05) + t_ * -1.3 + ZH * z, r_ * (CORE_AP + 0.05) + t_ * 1.3 + ZH * z,
-                 0.16, 0.2, CORE, up=ZH)
+            p = r_ * (CORE_AE + 0.11) + t_ * s
+            beam(mb, p, p + ZH * ztop, 0.12, 0.2, CORE, up=r_, nseg=CORE_LEVELS)
+        p = r_ * (CORE_AE + 0.02)
+        beam(mb, p, p + ZH * ztop, 0.3, 0.05, DARK, up=r_, nseg=CORE_LEVELS)
+        for lv in range(1, 2 * CORE_LEVELS + 1):        # rail brackets twice per bay
+            z = lv * CORE_DZ / 2
+            for s in (-0.82, 0.82):
+                box(mb, r_ * (CORE_AE + 0.04) + t_ * s + ZH * z, (0.14, 0.34, 0.1), CORE, a)
 
 
 def build_ties(mb):
-    """Horizontal struts tying each leg member back to the nearest core column."""
+    """Horizontal struts tying each leg member back to the nearest corner of the core."""
+    V, faces = core_vertices()
     for lv in (10, 13, 16, 19, 21, 23, 25, 26, 27, 29, 31):
         z = lv * CORE_DZ
         zz = np.array([z - 0.5, z, z + 0.5])
-        for ia, a in enumerate(A_LEGS):
+        for a in A_LEGS:
+            k = [i for i in range(6) if abs(((faces[i][0] - a + math.pi) % TAU) - math.pi) < 1e-6][0]
+            cv = {-1: V[(k - 1) % 6], 1: V[k]}
             for side in (-1, 1):
                 C, T, U, Vd = leg_frames(a, side, zz)
-                d = float(ease(z, LEG_DEPTH))
-                p1 = C[1] - Vd[1] * (d / 2 - 0.15)
-                ang = a + side * math.radians(30)
-                p0 = rhat(ang) * CORE_R + ZH * z
-                beam(mb, p0, p1, 0.2, 0.3, W, nseg=3)
-            # a tie between the two members' inner flanges at the same level (closes the frame)
-    # hexagonal collar at the waist
-    z = 26 * CORE_DZ
+                kk = float(ease(z, LEG_SCALE))
+                h = LEG_L * kk * math.sqrt(3) / 2
+                p1 = C[1] - Vd[1] * (2 * h / 3 - 0.25)      # just inside the apex
+                p1 = np.array([p1[0], p1[1], z])
+                beam(mb, cv[side] + ZH * z, p1, 0.2, 0.3, W, nseg=3)
 
 
 def sky_k(theta):
     k = np.ones_like(theta, dtype=float)
     for a in A_LEGS:
         d = np.abs((theta - a + np.pi) % TAU - np.pi)
-        t = np.clip((d - math.radians(13)) / math.radians(17), 0, 1)
+        t = np.clip((d - math.radians(15.5)) / math.radians(15), 0, 1)
         t = t * t * (3 - 2 * t)
         k = np.minimum(k, 1 - SKY_NOTCH * (1 - t))
     return k
@@ -579,9 +645,10 @@ def build_skyline(mb):
         zso = lambda r: z0 - 1.25 + (r - r0) * (0.8 / ((R - 0.7) * k - r0))
         fin(mb, a, [r0, r1], [zso(r0) - 0.34, zso(r1) - 0.14], [zso(r0) + 0.02, zso(r1) + 0.02], 0.14, W, t1=0.1,
             top=False)
-    for k6 in range(6):
-        a = math.radians(60.0 * k6)
-        fin(mb, a, [CORE_R - 0.1, WELL_R + 0.4], [z0 - 2.6, z0 - 1.55], [z0 - 1.25, z0 - 1.15], 0.22, W)
+    for p in core_vertices()[0]:
+        a = math.atan2(p[1], p[0])
+        rv = float(np.linalg.norm(p))
+        fin(mb, a, [rv - 0.1, WELL_R + 0.5], [z0 - 2.6, z0 - 1.55], [z0 - 1.25, z0 - 1.12], 0.22, W)
     # small roof-edge downlights
     for i in range(36):
         a = TAU * (i + 0.5) / 36
@@ -601,7 +668,7 @@ def build_tophouse(mb):
     r_rim = REST_R0 - 0.15      # 14.35 inner face of the rim beam
     bz = lambda r: float(bowl_z(r))
     # ---- underside: the bowl ---------------------------------------------------
-    lathe(mb, [(CORE_AP - 0.2, Z_REST - 0.1), (WELL_R, Z_REST - 0.1)], DARK)                 # well ceiling
+    lathe(mb, [(1.2, Z_REST - 0.1), (WELL_R, Z_REST - 0.1)], DARK)                 # well ceiling
     lathe(mb, [(WELL_R, Z_REST - 0.1), (WELL_R, BOWL_Z0 + 0.05)], DARK)                      # well wall
     lathe(mb, [(WELL_R, BOWL_Z0 + 0.05), (WELL_R + 0.05, BOWL_Z0 - 0.22), (WELL_R + 0.3, BOWL_Z0 - 0.2),
                (WELL_R + 0.42, bz(WELL_R + 0.42))], W)                                       # lip ring at the well
@@ -632,13 +699,13 @@ def build_tophouse(mb):
         d0, d1 = (0.46, 0.2) if major else (0.3, 0.14)
         fin(mb, a, [REST_R0 + 0.1, HALO_RI + 0.06], [152.32 - d0, hz_i + 0.08 - d1], [152.32, hz_i + 0.08],
             0.12 if major else 0.08, W, t1=0.08 if major else 0.06, ends=(False, False))
-    halo = [(HALO_RI, hz_i - 0.15), (R_HALO - 0.1, hz_o - 0.03), (R_HALO, hz_o), (R_HALO - 0.1, hz_o + 0.04),
-            (HALO_RI, hz_i + 0.15)]
+    halo = [(HALO_RI, hz_i - 0.2), (HALO_RI + 0.5, hz_i - 0.27), (R_HALO - 0.1, hz_o - 0.03), (R_HALO, hz_o),
+            (R_HALO - 0.1, hz_o + 0.04), (HALO_RI + 0.12, hz_i + 0.2), (HALO_RI, hz_i + 0.14)]
     lathe(mb, halo, W, closed=True, crease=25)
     # rim lights on the brim (small fixtures; the game adds the glow)
     for i in range(N48):
         a = TAU * (i + 0.5) / N48
-        box(mb, rhat(a) * (R_HALO - 0.5) + ZH * (hz_o + 0.26), (0.14, 0.2, 0.08), LIGHT, a)
+        box(mb, rhat(a) * (R_HALO - 0.5) + ZH * (hz_o + 0.2), (0.12, 0.16, 0.07), LIGHT, a)
     # ---- restaurant level ----------------------------------------------------
     lathe(mb, [(REST_R0, Z_REST + 0.05), (REST_R1, REST_ZH)], GLASS)
     for i in range(2 * N48):
@@ -680,9 +747,8 @@ def build_tophouse(mb):
         mb.cur_alpha = 0.3
         hexa(mb, lo + hi, GLASS)
         mb.cur_alpha = 1.0
-        # base shoe clamps
-        for s in (-0.6, 0.6):
-            box(mb, b + t_ * s + ZH * 0.03, (0.16, 0.28, 0.22), DARK, a)
+        # slim stainless base shoe under each panel
+        beam(mb, b - t_ * (hw - 0.02) + ZH * -0.02, b + t_ * (hw - 0.02) + ZH * -0.02, 0.1, 0.16, CORE, up=ZH)
         # glass bench ("Skyriser") on every other panel
         mb.cur_alpha = 0.3
         if i % 2 == 0:
@@ -719,6 +785,8 @@ def build_tophouse(mb):
         hh = [0.34 - 0.24 * k / 6 for k in range(7)]
         fin(mb, a, rs, [float(roof_z(r)) - 0.03 for r in rs], [float(roof_z(r)) + h for r, h in zip(rs, hh)],
             0.14, W, t1=0.08, bottom=False)
+    for rr_ in (NEST_R + 0.55, 10.2, ROOF_RIM_R - 0.55):      # standing seams / gutter rings
+        ring_pipe(mb, rr_, float(roof_z(rr_)) + 0.03, 0.05, W, n=6)
     # roof-rim downlights over the deck
     for i in range(24):
         a = TAU * (i + 0.5) / 24
@@ -759,6 +827,23 @@ def build_tophouse(mb):
     for i in range(6):
         a = TAU * i / 6
         fin(mb, a, [1.15, 2.4], [SPIRE_Z0 - 0.02, SPIRE_Z0 - 0.02], [SPIRE_Z0 + 1.7, SPIRE_Z0 + 0.05], 0.06, W)
+    for zz in (173.2, 174.9, 176.4):               # plate seams on the spire cone
+        rr_ = 1.18 + (zz - (SPIRE_Z0 + 0.5)) * (0.46 - 1.18) / (177.6 - SPIRE_Z0 - 0.5)
+        ring_pipe(mb, rr_ + 0.005, zz, 0.028, W, seg=32, n=6)
+    # access ladder up the spire cone (az 60 deg)
+    al = math.radians(60.0)
+    rl, tl = rhat(al), that(al)
+    lad = lambda zz: (1.18 + (zz - (SPIRE_Z0 + 0.5)) * (0.46 - 1.18) / (177.6 - SPIRE_Z0 - 0.5)) + 0.1
+    za, zb_ = SPIRE_Z0 + 0.5, 177.7
+    for sgn in (-1, 1):
+        tube(mb, [rl * lad(za) + tl * sgn * 0.2 + ZH * za, rl * lad(zb_) + tl * sgn * 0.2 + ZH * zb_], 0.02, DARK,
+             sides=5)
+    for zz in np.arange(za + 0.3, zb_, 0.32):
+        beam(mb, rl * lad(zz) - tl * 0.2 + ZH * zz, rl * lad(zz) + tl * 0.2 + ZH * zz, 0.025, 0.025, DARK)
+    for i in range(6):                             # whip antennas / lightning rods on the upper platform
+        a = TAU * (i + 0.25) / 6
+        p = rhat(a) * (NEST2_R + 0.45)
+        tube(mb, [p + ZH * SPIRE_Z0, p + ZH * (SPIRE_Z0 + 2.6 + 0.5 * (i % 2))], 0.022, DARK, sides=5)
     # beacon
     lathe(mb, [(0.24, BEACON_Z), (0.17, BEACON_Z), (0.19, BEACON_Z + 0.2), (0.17, BEACON_Z + 0.42), (0.1, BEACON_Z + 0.5),
                (0.03, BEACON_Z + 0.5)], LIGHT, seg=20, crease=50)
@@ -780,21 +865,23 @@ def build_base(mb):
     # footings: one massive block per leg pair
     for a in A_LEGS:
         r_, t_ = rhat(a), that(a)
-        c = r_ * (LEG_RB + 0.15)
-        lo = [c - r_ * 2.3 - t_ * 3.5, c + r_ * 2.3 - t_ * 3.5, c + r_ * 2.3 + t_ * 3.5, c - r_ * 2.3 + t_ * 3.5]
-        mid = [p + ZH * 0.75 for p in lo]
-        hi = [c - r_ * 1.9 - t_ * 3.1 + ZH * 1.15, c + r_ * 1.9 - t_ * 3.1 + ZH * 1.15,
-              c + r_ * 1.9 + t_ * 3.1 + ZH * 1.15, c - r_ * 1.9 + t_ * 3.1 + ZH * 1.15]
+        c = r_ * (LEG_RB + 0.1)
+        hr, ht = 2.5, 4.3
+        lo = [c - r_ * hr - t_ * ht, c + r_ * hr - t_ * ht, c + r_ * hr + t_ * ht, c - r_ * hr + t_ * ht]
+        mid = [p + ZH * 0.8 for p in lo]
+        hi = [c - r_ * (hr - 0.45) - t_ * (ht - 0.45) + ZH * 1.2, c + r_ * (hr - 0.45) - t_ * (ht - 0.45) + ZH * 1.2,
+              c + r_ * (hr - 0.45) + t_ * (ht - 0.45) + ZH * 1.2, c - r_ * (hr - 0.45) + t_ * (ht - 0.45) + ZH * 1.2]
         hexa(mb, lo + mid, CONC, caps=(False, False))
         hexa(mb, mid + hi, CONC, caps=(False, True))
-        for side in (-1, 1):                       # steel shoes and anchor bolts
-            pc = r_ * float(leg_r(1.2)) + t_ * side * float(ease(1.2, LEG_SPACING)) + ZH * 1.2
-            box(mb, pc, (2.5, 1.5, 0.12), W, a)
-            for (dr, dt) in ((-1.1, -0.62), (-1.1, 0.62), (1.1, -0.62), (1.1, 0.62), (0, -0.62), (0, 0.62)):
-                box(mb, pc + r_ * dr + t_ * dt + ZH * 0.1, (0.09, 0.09, 0.14), DARK, a)
+        for side in (-1, 1):                       # steel base plates and anchor bolts
+            pc = r_ * float(leg_r(1.25)) + t_ * side * float(ease(1.25, LEG_SPACING)) + ZH * 1.25
+            box(mb, pc, (2.2, 2.2, 0.12), W, a)
+            for (dr, dt) in ((-0.95, -0.95), (-0.95, 0.95), (0.95, -0.95), (0.95, 0.95), (0, -0.95), (0, 0.95),
+                             (-0.95, 0), (0.95, 0)):
+                box(mb, pc + r_ * dr + t_ * dt + ZH * 0.1, (0.1, 0.1, 0.16), DARK, a)
         # flood lights washing the legs
-        for s in (-2.6, 2.6):
-            box(mb, c + t_ * s + r_ * 1.2 + ZH * 1.22, (0.3, 0.3, 0.14), LIGHT, a)
+        for s in (-3.4, 0.0, 3.4):
+            box(mb, c + t_ * s + r_ * 1.7 + ZH * 1.27, (0.3, 0.3, 0.14), LIGHT, a)
 
     def rmod(th, r, z):
         return np.where(r > 8.0, r * pav_r(th) / 12.0, r)
@@ -882,18 +969,17 @@ def build_cab():
     def ring(z, s, sx=None):
         sx = s if sx is None else sx
         return np.stack([out[:, 0] * sx, out[:, 1] * s, np.full(m, z)], -1)
-    # vertical profile: (z, scale) with rounded fairings
+    # vertical profile: (z, scale) with elliptical fairings top and bottom
     prof = []
-    for i in range(7):
-        t = i / 6
-        ang = t * math.pi / 2
-        prof.append((-CAB_BOT * math.cos(ang), 0.42 + 0.58 * math.sin(ang) ** 0.8))
-    zwin0, zwin1 = 0.78, 2.3
-    prof += [(0.38, 1.0), (zwin0, 1.0), (zwin1, 1.0), (CAB_H, 1.0)]
-    for i in range(1, 7):
-        t = i / 6
-        ang = t * math.pi / 2
-        prof.append((CAB_H + CAB_TOP * math.sin(ang), 0.36 + 0.64 * math.cos(ang) ** 0.8))
+    NF = 7
+    for i in range(NF):
+        ph = math.pi / 2 * (1 - i / NF)
+        prof.append((-CAB_BOT * math.sin(ph), 0.40 + 0.60 * math.cos(ph)))
+    zwin0, zwin1 = 0.5, 2.38
+    prof += [(0.0, 1.0), (zwin0, 1.0), (zwin1, 1.0), (CAB_H, 1.0)]
+    for i in range(1, NF + 1):
+        ph = math.pi / 2 * i / NF
+        prof.append((CAB_H + CAB_TOP * math.sin(ph), 0.36 + 0.64 * math.cos(ph)))
     rings = [ring(z, s) for z, s in prof]
     nr = len(rings)
     V = np.concatenate(rings)
@@ -1117,12 +1203,14 @@ def dims():
         return round((-math.degrees(a)) % 360.0, 1)
     d = {
         'leg_base_radius_centreline_y0': round(float(leg_r(0.0)), 2),
-        'leg_base_radius_outer_face_y0': round(float(leg_r(0.0)) + LEG_DEPTH[0][1] / 2, 2),
+        'leg_base_radius_outer_face_y0': round(float(leg_r(0.0)) + LEG_L * 0.2887, 2),
         'waist_y': round(Z_WAIST, 2),
         'waist_radius_centreline': LEG_RW,
-        'waist_radius_outer_face': round(LEG_RW + LEG_DEPTH[1][1] / 2, 2),
+        'waist_radius_outer_face': round(LEG_RW + LEG_L * LEG_SCALE[1][1] * 0.2887, 2),
+        'leg_member_section': 'triangular tube, side %.2f m at base, x%.2f at waist, x%.2f at top; flat face outward' % (LEG_L, LEG_SCALE[1][1], LEG_SCALE[2][1]),
+        'leg_pair_half_spacing': LEG_SPACING,
         'leg_top_y': LEG_ZT, 'leg_top_radius': LEG_RT,
-        'core_circumradius': CORE_R, 'core_apothem': round(CORE_AP, 3), 'core_bay_height': round(CORE_DZ, 3),
+        'core_apothem_elevator_faces': CORE_AE, 'core_apothem_leg_faces': CORE_AL, 'core_bay_height': round(CORE_DZ, 3),
         'skyline_floor_y': round(Z_SKY, 2), 'skyline_roof_y': round(Z_SKY + SKY_H + 0.05, 2),
         'skyline_radius_lobes': SKY_R + 0.1, 'skyline_radius_at_legs': round((SKY_R + 0.1) * (1 - SKY_NOTCH), 2),
         'halo_y': 152.05, 'halo_outer_radius': round(R_HALO, 3), 'halo_inner_radius': HALO_RI,

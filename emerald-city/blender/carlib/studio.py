@@ -7,6 +7,7 @@ MATS = {
     #  name        base colour            metal rough  extras
     'paint':      dict(col=(0.10, 0.30, 0.36), metal=0.85, rough=0.26, coat=1.0),
     'glass':      dict(col=(0.02, 0.03, 0.035), metal=0.0, rough=0.03, alpha=0.28, coat=1.0),
+    'lamp_glass': dict(col=(0.9, 0.92, 0.95), metal=0.0, rough=0.02, alpha=0.10, coat=1.0),
     'trim_black': dict(col=(0.012, 0.012, 0.014), metal=0.0, rough=0.38),
     'chrome':     dict(col=(0.85, 0.85, 0.86), metal=1.0, rough=0.08),
     'rubber':     dict(col=(0.028, 0.028, 0.03), metal=0.0, rough=0.62),
@@ -37,14 +38,14 @@ def make_materials(opaque_glass=False):
         if 'emit' in p:
             b.inputs['Emission Color'].default_value = (*p['emit'], 1)
             b.inputs['Emission Strength'].default_value = p['estr']
-        if 'alpha' in p and not opaque_glass:
+        if 'alpha' in p and not (opaque_glass and name == 'glass'):
             b.inputs['Alpha'].default_value = p['alpha']
             try:
                 m.surface_render_method = 'BLENDED'
             except Exception:
                 pass
         m.use_backface_culling = True
-        m.diffuse_color = (*p['col'], p.get('alpha', 1.0) if not opaque_glass else 1.0)
+        m.diffuse_color = (*p['col'], 1.0 if (opaque_glass and name == 'glass') else p.get('alpha', 1.0))
         out[name] = m
     return out
 

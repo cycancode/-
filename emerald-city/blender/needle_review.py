@@ -145,9 +145,10 @@ def setup(mode, samples, res):
     sc.render.resolution_x, sc.render.resolution_y = res
     sc.render.resolution_percentage = 100
     sc.render.image_settings.file_format = 'PNG'
-    sc.view_settings.view_transform = 'AgX'
+    sc.view_settings.view_transform = 'AgX' if mode != 'ao' else 'Standard'
     try:
-        sc.view_settings.look = 'AgX - Medium High Contrast'
+        if mode != 'ao':
+            sc.view_settings.look = 'AgX - Medium High Contrast'
     except Exception:
         pass
     sc.render.film_transparent = False
@@ -203,6 +204,12 @@ def bar(sc, p0, p1, th, mat):
 
 def elevation_overlay(sc):
     """Height scale and reference lines for the orthographic elevation (camera looks along +Y)."""
+    before = set(sc.objects)
+    _elevation_overlay(sc)
+    return [o for o in sc.objects if o not in before]
+
+
+def _elevation_overlay(sc):
     red = emission_mat('rv_red', (1.0, 0.08, 0.05), 1.0)
     blk = emission_mat('rv_blk', (0.0, 0.0, 0.0), 1.0)
     yb = 40.0      # behind the tower
@@ -271,12 +278,15 @@ def main():
     views = args[1:] or DEFAULT
     os.makedirs(OUT, exist_ok=True)
     sc, needle, cabs = setup(mode, samples, res)
-    overlay = False
+    overlay = []
     for v in views:
         loc, tgt, fov, ortho = VIEWS[v]
-        if ortho and not overlay and v == 'elev':
-            elevation_overlay(sc)
-            overlay = True
+        if ortho and not overlay:
+            overlay = elevation_overlay(sc)
+        elif not ortho and overlay:
+            for o in overlay:
+                bpy.data.objects.remove(o)
+            overlay = []
         if sc.camera:
             bpy.data.objects.remove(sc.camera)
         camera(sc, loc, tgt, fov, ortho)

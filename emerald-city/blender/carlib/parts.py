@@ -175,67 +175,80 @@ def taillights(B, ref):
 
 
 # --------------------------------------------------------------------------- grille
+def _on_front(pr, B, x, z, back=0.0):
+    h = pr.front(x, z)
+    return np.array([x, (h[1] if h is not None else B.y0 + 0.3) + back, z])
+
+
 def grille(B, ref, sb):
     pr = Probe(ref)
     o = sb.o
     gr = B.d['grille']
     objs = []
-    # main grille slats
+    # ---- main grille: thin horizontal bars + struts, set back behind a bright frame
     m = MB()
     zs = np.array([p[1] for p in gr['main']])
     xs_ = np.array([p[0] for p in gr['main']])
     z0, z1 = zs.min(), zs.max()
     xm = xs_.max() + 0.05
-    n = gr.get('slats', 6)
+    n = gr.get('slats', 8)
     for i in range(n):
         z = z0 + (z1 - z0) * (i + 0.5) / n
-        path = []
-        for x in np.linspace(-xm, xm, 25):
-            h = pr.front(x, z)
-            path.append((x, (h[1] if h is not None else B.y0 + 0.3) + 0.035, z))
-        m.bar(path, 0.034, 0.011, 'trim_black')
-    # vertical centre struts
-    for x in (-0.19, 0.19):
-        path = []
-        for z in np.linspace(z0 - 0.02, z1 + 0.02, 5):
-            h = pr.front(x, z)
-            path.append((x, (h[1] if h is not None else B.y0 + 0.3) + 0.032, z))
-        m.bar(path, 0.012, 0.03, 'trim_black', up=(0, 1, 0))
+        m.bar([_on_front(pr, B, x, z, 0.045) for x in np.linspace(-xm, xm, 29)], 0.030, 0.007, 'trim_black')
+    for x in (-0.50, -0.345, 0.345, 0.50):
+        m.bar([_on_front(pr, B, x, z, 0.043) for z in np.linspace(z0 - 0.02, z1 + 0.02, 5)], 0.009, 0.034,
+              'trim_black', up=(0, 1, 0))
     sl = m.obj('slats', None)
     geo.boolean(sl, sb.cut('grille', o['grille'], FRONT, 1.6, 2.6), 'INTERSECT', solid=True)
     geo.smooth_by_angle(sl, 35)
     objs.append(sl)
-    # side intake blades (built +X, mirrored)
+    # frame: bright bezel following the opening, sitting just inside the aperture
     m = MB()
+    ring = geo.resample(geo.offset(geo.ccw(o['grille']), -0.004), 0.03)
+    pts = [_on_front(pr, B, x, z, 0.006) for x, z in ring]
+    pts.append(pts[0])
+    m.bar(pts, 0.012, 0.007, 'chrome', up=(0, 1, 0), caps=False)
+    # ---- brake ducts: three raked vertical vanes + frame (built +X, mirrored)
     zi = np.array([p[1] for p in gr['side']])
     xi = np.array([p[0] for p in gr['side']])
-    for i in range(2):
-        z = zi.min() + (zi.max() - zi.min()) * (i + 0.75) / 2.5
-        path = []
-        for x in np.linspace(xi.min() - 0.04, xi.max() + 0.04, 9):
-            h = pr.front(x, z)
-            path.append((x, (h[1] if h is not None else B.y0 + 0.5) + 0.028, z))
-        m.bar(path, 0.03, 0.010, 'trim_black')
-    si = m.obj('intake_slats', None)
+    mi = MB()
+    for f in (0.25, 0.5, 0.75):
+        x = xi.min() + (xi.max() - xi.min()) * f
+        mi.bar([_on_front(pr, B, x + 0.03 * (z - zi.min()), z, 0.03) for z in np.linspace(zi.min() - 0.03, zi.max() + 0.03, 5)],
+               0.008, 0.045, 'trim_black', up=(0, 1, 0))
+    zmid = (zi.min() + zi.max()) / 2
+    mi.bar([_on_front(pr, B, x, zmid, 0.034) for x in np.linspace(xi.min() - 0.04, xi.max() + 0.04, 7)], 0.03, 0.008,
+           'trim_black')
+    si = mi.obj('intake_vanes', None)
     geo.boolean(si, sb.cut('intake', o['intake'], FRONT, 1.6, 2.6), 'INTERSECT', solid=True)
     geo.mirror_x(si)
     geo.smooth_by_angle(si, 35)
     objs.append(si)
-    # front plate on a plinth in the lower grille
-    m = MB()
-    zc = z0 + 0.105
-    h = pr.front(0.0, zc)
-    y = h[1] + 0.004
-    m.box((0, y + 0.012, zc), (0.335, 0.02, 0.172), 'trim_black', bevel=0.004, seg=1)
-    m.quad([(-0.1525, y, zc - 0.076), (0.1525, y, zc - 0.076), (0.1525, y, zc + 0.076), (-0.1525, y, zc + 0.076)],
+    for sx in (1, -1):
+        ring = geo.resample(geo.offset(geo.ccw(o['intake']), -0.003), 0.03)
+        pts = [_on_front(pr, B, x * sx, z, 0.005) for x, z in ring]
+        pts.append(pts[0])
+        m.bar(pts, 0.009, 0.006, 'trim_black', up=(0, 1, 0), caps=False)
+    # ---- plates in their recesses
+    px, pz0, pz1 = gr.get('plate', (0.17, z0 + 0.03, z0 + 0.18))
+    zc = (pz0 + pz1) / 2
+    y = _on_front(pr, B, 0.0, zc)[1] + 0.014 - 0.003
+    m.quad([(-0.1525, y, zc - 0.068), (0.1525, y, zc - 0.068), (0.1525, y, zc + 0.068), (-0.1525, y, zc + 0.068)],
            'plate', orient=('dir', (0, -1, 0)))
-    # rear plate in its recess
     tl = B.d['tail']
     zc = (tl['plate'][1] + tl['plate'][2]) / 2
     h = pr.rear(0.0, zc)
     y = h[1] - 0.018 + 0.003
     m.quad([(-0.1525, y, zc - 0.076), (0.1525, y, zc - 0.076), (0.1525, y, zc + 0.076), (-0.1525, y, zc + 0.076)],
            'plate', orient=('dir', (0, 1, 0)))
+    # raised lip round the rear plate pocket
+    ring = geo.resample(geo.offset(geo.ccw(sb.o['plate_r']), 0.006), 0.03)
+    pts = []
+    for u, z in ring:
+        hh = pr.rear(-u, z)
+        pts.append((-u, hh[1] + 0.001, z))
+    pts.append(pts[0])
+    m.bar(pts, 0.010, 0.006, 'trim_black', up=(0, 1, 0), caps=False)
     objs.append(m.obj('plates', 30))
     return objs
 
@@ -260,7 +273,7 @@ def aero(B, ref):
         nrm = -nrm                     # outward (forward at the nose)
     c += nrm * 0.002
     c[:, 2] -= 0.014
-    m.bar(c, 0.05, 0.018, 'trim_black')
+    m.bar(c, 0.056, 0.012, 'trim_black')
     # side skirts between the arches
     mid = K[(K[:, 1] > fa + d['wheels'][0]['r_arch'] + 0.01) & (K[:, 1] < ra - d['wheels'][1]['r_arch'] - 0.01)][::3]
     for sx in (1, -1):
@@ -268,35 +281,66 @@ def aero(B, ref):
         p[:, 0] = (p[:, 0] + 0.002) * sx
         p[:, 2] -= 0.010
         m.bar(p, 0.034, 0.028, 'trim_black')
-    # rear diffuser: ramp + back wall + fins
+    # splitter end plates
+    e = c[0], c[-1]
+    for q in e:
+        sx = 1 if q[0] > 0 else -1
+        m.box((q[0] + 0.004 * sx, q[1] + 0.02, q[2] + 0.03), (0.008, 0.11, 0.075), 'trim_black', bevel=0.002, seg=1)
+    # ---- rear diffuser inside the valance opening: ramp, back wall, seven thin fins
+    pr = Probe(ref)
     tl = d['tail']
-    dx0, dx1, dz = tl['diffuser']
-    yb = B.y1 - 0.20
-    y0 = ra + 0.30
-    zf = B.Z('U', y0) - 0.005
-    ramp = [(-dx1, y0, zf), (dx1, y0, zf), (dx0 + 0.02, yb, dz - 0.115), (-dx0 - 0.02, yb, dz - 0.115)]
-    m.quad(ramp, 'trim_black', orient=('dir', (0, 0, -1)))
-    wall = [(-dx0 - 0.03, yb, dz - 0.115), (dx0 + 0.03, yb, dz - 0.115), (dx0 + 0.03, yb + 0.02, dz + 0.02),
-            (-dx0 - 0.03, yb + 0.02, dz + 0.02)]
-    m.quad(wall, 'trim_black', orient=('dir', (0, 1, 0)))
-    for x in (-0.50, -0.25, 0.0, 0.25, 0.50):
-        z_at = lambda y: zf + (dz - 0.115 - zf) * (y - y0) / (yb - y0)
-        ya, yc = y0 + 0.12, yb + 0.075
-        fin = [[(x - 0.006, ya, z_at(ya) + 0.002), (x + 0.006, ya, z_at(ya) + 0.002), (x + 0.006, ya, z_at(ya) - 0.012),
-                (x - 0.006, ya, z_at(ya) - 0.012)],
-               [(x - 0.006, yb, z_at(yb) + 0.002), (x + 0.006, yb, z_at(yb) + 0.002), (x + 0.006, yb, z_at(yb) - 0.085),
-                (x - 0.006, yb, z_at(yb) - 0.085)],
-               [(x - 0.006, yc, z_at(yb) + 0.03), (x + 0.006, yc, z_at(yb) + 0.03), (x + 0.006, yc, z_at(yb) - 0.060),
-                (x - 0.006, yc, z_at(yb) - 0.060)]]
+    do = np.array(tl['diff_open'])
+    hw_top, ztop = do[2][0], do[2][1]
+    hw_bot = do[1][0]
+    yb = pr.rear(0.0, ztop - 0.06)[1] - 0.03
+    y0 = ra + d['wheels'][1]['r_arch'] + 0.115
+    zf = B.Z('U', y0) - 0.002
+    zr = ztop - 0.012
+    m.quad([(-hw_bot - 0.02, y0, zf), (hw_bot + 0.02, y0, zf), (hw_top + 0.02, yb, zr), (-hw_top - 0.02, yb, zr)],
+           'trim_black', orient=('dir', (0, 0, -1)))
+    z_at = lambda y: zf + (zr - zf) * (y - y0) / (yb - y0)
+    for x in np.linspace(-0.33, 0.33, 7):
+        ya, yc = y0 + 0.05, yb + 0.022
+        t = 0.0035
+        fin = [[(x - t, ya, z_at(ya) + 0.002), (x + t, ya, z_at(ya) + 0.002), (x + t, ya, z_at(ya) - 0.01),
+                (x - t, ya, z_at(ya) - 0.01)],
+               [(x - t, yb - 0.08, z_at(yb - 0.08) + 0.002), (x + t, yb - 0.08, z_at(yb - 0.08) + 0.002),
+                (x + t, yb - 0.08, z_at(yb - 0.08) - 0.07), (x - t, yb - 0.08, z_at(yb - 0.08) - 0.07)],
+               [(x - t, yc, zr + 0.004), (x + t, yc, zr + 0.004), (x + t, yc, zr - 0.095), (x - t, yc, zr - 0.095)]]
         m.loft(fin, 'trim_black')
-    # exhaust tips
+    # centre rear fog lamp in the valance
+    hf = pr.rear(0.0, ztop + 0.03)
+    m.box((0.0, hf[1] - 0.004, ztop + 0.03), (0.11, 0.012, 0.022), 'taillight', bevel=0.003, seg=1)
+    # ---- exhaust finishers: oval, double-walled, sitting inside the valance cut-outs
+    ex = np.array(tl['exh'])
+    cx, cz = ex[:, 0].mean(), ex[:, 1].mean()
     for sx in (1, -1):
-        cx, cz = 0.40 * sx, dz - 0.085
-        y1 = yb + 0.125
-        Rm = basis_from_x((0, 1, 0))
-        m.lathe([(-0.18, 0.050), (0.0, 0.056), (0.008, 0.056), (0.008, 0.049), (-0.12, 0.046)], 20, 'chrome',
-                orient=('away', (-0.05, 0, 0)), R=Rm, T=(cx, y1, cz))
-        m.lathe([(-0.12, 0.046), (-0.12, 0.0)], 20, 'trim_black', orient=('dir', (1, 0, 0)), R=Rm, T=(cx, y1, cz))
+        hs = pr.rear(cx * sx, cz)
+        y1 = hs[1] - 0.006
+        Rm = basis_from_x((0, 1, 0)) @ np.diag([1.0, 1.85, 1.0])
+        m.lathe([(-0.075, 0.041), (-0.004, 0.0445), (0.0, 0.043), (-0.002, 0.039), (-0.012, 0.037), (-0.075, 0.035)],
+                18, 'chrome', orient=('away', (-0.04, 0, 0)), R=Rm, T=(cx * sx, y1, cz))
+        m.lathe([(-0.012, 0.0335), (-0.07, 0.031), (-0.07, 0.0)], 18, 'trim_black', orient=('toward', (-0.03, 0, 0)),
+                R=Rm, T=(cx * sx, y1, cz))
+    # ---- side marker lamps
+    for sx in (1, -1):
+        for (y, z, mat) in ((fa - 0.47, 0.60, 'indicator'), (ra + 0.52, 0.66, 'taillight')):
+            pts = []
+            for yy in np.linspace(y - 0.045, y + 0.045, 4):
+                p = pr.side(yy, z, sx)
+                pts.append(p + np.array([0.0015 * sx, 0, 0]))
+            m.bar(pts, 0.005, 0.016, mat, up=(0, 0, 1))
+    # ---- side vent vanes
+    if 'vent' in d:
+        vv = np.array(d['vent'])
+        for sx in (1, -1):
+            for f in (0.3, 0.55, 0.8):
+                z = vv[:, 1].min() + (vv[:, 1].max() - vv[:, 1].min()) * f
+                pts = []
+                for yy in np.linspace(vv[:, 0].min() + 0.01 + 0.06 * f * 0.5, vv[:, 0].max() - 0.008, 4):
+                    p = pr.side(yy, z, sx)
+                    pts.append(p - np.array([0.012 * sx, 0, 0]))
+                m.bar(pts, 0.02, 0.009, 'paint', up=(0, 0, 1))
     return m.obj('aero', 40.0)
 
 
@@ -305,45 +349,56 @@ def exterior_bits(B, ref):
     pr = Probe(ref)
     g = B.d['gh']
     m = MB()
-    # ---- door mirrors (on the door shoulder at the A-pillar foot)
+    mm = MB()
+    # ---- door mirrors: wedge housing on a sculpted foot, separate mirror face, indicator strip
     ym = g['dlo'][0] + 0.115
     zm = B.Z('B', ym) - 0.012
-    import bmesh
     for sx in (1, -1):
         p = pr.side(ym, zm, sx)
-        base = np.array([p[0] - 0.012 * sx, ym, zm])
-        c = np.array([p[0] + 0.135 * sx, ym - 0.015, zm + 0.095])
+        x0 = p[0]
+        # foot: blends out of the door shoulder and sweeps up to the housing
         secs = []
-        for t in np.linspace(0, 1, 4):
-            q = base + (c - np.array([0.045 * sx, -0.01, 0.045]) - base) * np.array([t, t, t ** 0.6])
-            w, h = 0.085 - 0.035 * t, 0.026 - 0.006 * t
-            secs.append([q + (0, -w / 2, -h / 2), q + (0, w / 2, -h / 2), q + (0, w / 2, h / 2), q + (0, -w / 2, h / 2)])
+        for t, (w, h, dz, dy) in zip((-0.012, 0.03, 0.065), ((0.115, 0.034, 0.0, 0.0), (0.085, 0.026, 0.022, -0.006),
+                                                              (0.06, 0.022, 0.052, -0.012))):
+            cx = x0 + t * sx
+            secs.append([(cx, ym + dy - w * 0.5, zm + dz - h / 2), (cx, ym + dy + w * 0.42, zm + dz - h / 2),
+                         (cx, ym + dy + w * 0.5, zm + dz + h / 2), (cx, ym + dy - w * 0.35, zm + dz + h / 2)])
         m.loft(secs, 'trim_black')
-        bm = bmesh.new()
-        bmesh.ops.create_uvsphere(bm, u_segments=14, v_segments=9, radius=1.0)
-        v = np.array([q.co[:] for q in bm.verts])
-        f = [tuple(x.index for x in fc.verts) for fc in bm.faces]
-        bm.free()
-        v = np.sign(v) * np.abs(v) ** 0.70
-        v = v[:, [0, 2, 1]] * np.array([0.104, 0.080, 0.066])       # poles along Y
-        v[:, 1] = np.minimum(v[:, 1], 0.030)                        # flat back for the glass
-        k = np.clip((0.03 - v[:, 1]) / 0.11, 0, 1)                   # taper towards the front
-        v[:, 0] *= 1 - 0.22 * k
-        v[:, 2] *= 1 - 0.38 * k
-        v[:, 0] += 0.012 * sx * k                                    # sweep outward-forward
-        m.add(v, f, 'paint', 'closed', T=c)
-        e = geo.ellipse(0, 0, 0.090, 0.053, 16)
-        e = np.sign(e) * np.abs(e / np.array([0.090, 0.053])) ** 0.75 * np.array([0.090, 0.053])
-        ring = [(c[0] + q[0], c[1] + 0.0305, c[2] + q[1]) for q in e]
-        m.quad(ring, 'chrome', orient=('dir', (0, 1, 0)))
-    # ---- door handles: blade standing just proud of the pocket
+        # housing: sections across the car, flat rear face, pointed leading edge
+        yb_ = ym + 0.032                                  # rear (mirror) face plane
+        zc_ = zm + 0.108
+        secs = []
+        prof = ((0.050, 0.60, 0.050), (0.075, 0.90, 0.090), (0.150, 1.0, 0.118), (0.215, 0.92, 0.105), (0.243, 0.62, 0.060))
+        for (dx, hs, dep) in prof:
+            cx = x0 + dx * sx
+            hh = 0.062 * hs
+            sweep = 0.035 * (dx - 0.05) / 0.19            # outer end trails back slightly
+            yb2 = yb_ + sweep * 0.3
+            ring = [(cx, yb2, zc_ - hh), (cx, yb2, zc_ + hh * 0.92)]
+            for a in np.linspace(0.12, 0.88, 9) * math.pi:      # smooth nose from top round to bottom
+                ring.append((cx, yb2 - 0.012 - (dep - 0.012) * math.sin(a) ** 0.8,
+                             zc_ + hh * (1.0 if a < math.pi / 2 else 1.02) * math.cos(a)))
+            secs.append(ring)
+        mm.loft(secs, 'paint')
+        # mirror face (inset frame + glass)
+        fx0, fx1 = x0 + 0.082 * sx, x0 + 0.232 * sx
+        yf = yb_ + 0.0035
+        m.quad([(fx0, yf + 0.004, zc_ - 0.050), (fx1, yf + 0.006, zc_ - 0.046), (fx1, yf + 0.006, zc_ + 0.044),
+                (fx0, yf + 0.004, zc_ + 0.050)], 'chrome', orient=('dir', (0, 1, 0)))
+        m.box(((fx0 + fx1) / 2, yb_ + 0.001, zc_), (abs(fx1 - fx0) + 0.014, 0.008, 0.112), 'trim_black', bevel=0.003,
+              seg=1)
+        # indicator strip along the leading edge
+        m.bar([(x0 + 0.13 * sx, yb_ - 0.112, zc_ + 0.003), (x0 + 0.19 * sx, yb_ - 0.10, zc_ + 0.003),
+               (x0 + 0.232 * sx, yb_ - 0.066, zc_ + 0.003)], 0.006, 0.007, 'indicator', up=(0, 0, 1))
+    # ---- flush door handles: bright blade floating in a dark pocket
     hy, hz = B.d['handle']
     for sx in (1, -1):
         pts = []
-        for y in np.linspace(hy - 0.085, hy + 0.085, 5):
+        for y in np.linspace(hy - 0.095, hy + 0.095, 5):
             p = pr.side(y, hz + 0.004, sx)
-            pts.append(p + np.array([0.001 * sx, 0, 0]))
-        m.bar(pts, 0.009, 0.020, 'paint', up=(0, 0, 1))
+            pts.append(p + np.array([-0.003 * sx, 0, 0]))
+        m.bar(pts, 0.010, 0.026, 'paint', up=(0, 0, 1))
+        m.bar([q + np.array([0.0045 * sx, 0, -0.008]) for q in pts[1:4]], 0.003, 0.005, 'chrome', up=(0, 0, 1))
     # ---- wipers (tandem, parked along the screen base)
     xa = B.X('R', g['a_base'])
     base_y = lambda x: g['ws_base'] + 0.03 + g['ws_sweep'] * (abs(x) / xa) ** 2
@@ -375,4 +430,4 @@ def exterior_bits(B, ref):
         secs.append([(-w, y, z0), (-w * 0.55, y + 0.012 * t, z0 + h * 0.75), (0, y + 0.02 * t, z0 + h),
                      (w * 0.55, y + 0.012 * t, z0 + h * 0.75), (w, y, z0)])
     m.loft(secs, 'trim_black', closed_ring=True, caps=True, orient='closed')
-    return m.obj('bits', 42.0)
+    return [m.obj('bits', 42.0), mm.obj('mirror_housings', 72.0)]

@@ -81,10 +81,10 @@ const mountainMat = () => new THREE.ShaderMaterial({
 
 function buildRainier() {
   // warped grid: cells shrink toward the summit, so the part you fly around and land on is dense
-  const N = 400, R = RAINIER.r;
+  const N = 520, R = RAINIER.r;
   const pos = new Float32Array(N * N * 3), aH = new Float32Array(N * N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const u = i / (N - 1) * 2 - 1, v = j / (N - 1) * 2 - 1, s = Math.max(Math.abs(u), Math.abs(v)), k = Math.pow(s, 0.62);
+    const u = i / (N - 1) * 2 - 1, v = j / (N - 1) * 2 - 1, s = Math.max(Math.abs(u), Math.abs(v)), k = Math.pow(s, 0.72);
     const x = u * k * R, z = v * k * R, kk = j * N + i, h = rainierHeight(x, z);
     pos[kk * 3] = x; pos[kk * 3 + 1] = h; pos[kk * 3 + 2] = z; aH[kk] = h / RAINIER.h;
   }

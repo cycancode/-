@@ -273,7 +273,15 @@ float lampDist2(vec2 q){
     vec2 hs = mix(vec2(0.24, 0.22) + 0.12 * hash22(lc + 5.0), vec2(0.42, 0.40), indus);
     float inRoof = 1.0 - smoothstep(0.0, mpp / lotS.x + 0.004, max(abs(lf.x) - hs.x, abs(lf.y) - hs.y));
     float roofM = inRoof * step(0.20 - indus * 0.1, lh) * step(9.0, rd2);
-    vec3 roofC = mix(vec3(0.085, 0.085, 0.095), vec3(0.27, 0.24, 0.21), hash21(lc + 7.0));
+    // each neighbourhood has its own roofs (dark composition, red tile, grey, cedar), and each block can be something else:
+    // a park, a school field, a parking lot, a strip of shops
+    float hoodR = fbm3(p * 0.0011 + 61.0);
+    vec3 roofA = hoodR < 0.42 ? vec3(0.09, 0.09, 0.10) : hoodR < 0.52 ? vec3(0.30, 0.14, 0.10) : hoodR < 0.62 ? vec3(0.22, 0.22, 0.23) : vec3(0.24, 0.18, 0.12);
+    vec3 roofC = mix(roofA, vec3(0.27, 0.24, 0.21), hash21(lc + 7.0) * 0.55) * (0.85 + 0.3 * hash21(lc + 11.0));
+    vec2 bk = floor((pw + vec2(50.0, -ST_Z0 + 60.0)) / vec2(100.0, 120.0)); float bh = hash21(bk + 17.0);
+    float park = step(bh, 0.10) * (1.0 - indus), lot = step(0.10, bh) * step(bh, 0.17), shops = step(0.17, bh) * step(bh, 0.24) * (1.0 - indus);
+    roofM *= (1.0 - park) * (1.0 - lot);
+    roofC = mix(roofC, vec3(0.30, 0.30, 0.31) * (0.9 + 0.2 * hash21(lc + 3.0)), shops);
     roofC = mix(roofC, mix(vec3(0.34, 0.35, 0.36), vec3(0.16, 0.20, 0.24), hash21(lc + 3.0)), indus);
     roofC *= 0.78 + 0.44 * step(0.0, (hash21(lc + 1.0) > 0.5 ? lf.x : lf.y));                      // two pitches, two tones
     vec3 yard = mix(vec3(0.04, 0.085, 0.028), vec3(0.085, 0.125, 0.04), vnoise(p * 0.07));
@@ -281,6 +289,10 @@ float lampDist2(vec2 q){
     vec2 tq = pw / 9.0; float canopy = smoothstep(0.36, 0.24, length(fract(tq) - 0.5 - (hash22(floor(tq)) - 0.5) * 0.35)) * step(0.42, hash21(floor(tq) + 2.0)) * (1.0 - indus);
     vec3 sub = mix(yard, vec3(0.020, 0.048, 0.024) * (0.7 + 0.6 * hash21(floor(tq))), canopy * (1.0 - roofM));
     sub = mix(sub, roofC, roofM);
+    vec2 bf = fract((pw + vec2(50.0, -ST_Z0 + 60.0)) / vec2(100.0, 120.0)) - 0.5;
+    float field = smoothstep(0.30, 0.28, length(bf * vec2(1.0, 1.25))) * step(0.5, hash21(bk + 4.0));
+    sub = mix(sub, mix(vec3(0.05, 0.11, 0.035), vec3(0.11, 0.17, 0.06), field) * (0.85 + 0.3 * vnoise(p * 0.05)), park * (1.0 - canopy * 0.6));
+    sub = mix(sub, vec3(0.16, 0.16, 0.165) * (1.0 - 0.35 * step(0.82, fract(pw.x / 2.8)) * step(abs(bf.y), 0.35)), lot);
     sub = mix(sub, vec3(0.20, 0.195, 0.185), walkM);
     sub = mix(sub, vec3(0.055, 0.055, 0.06), roadM);
     sub = mix(sub, vec3(0.5), roadM * (1.0 - smoothstep(0.12, 0.12 + mpp * 0.5, rd2)) * smoothstep(8.0, 2.0, mpp) * 0.5);

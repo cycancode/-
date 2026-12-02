@@ -296,7 +296,7 @@ export function createCity() {
   };
   // entrances and awnings on the faces that meet a sidewalk
   // Blender-built base bays along the street faces of a tower (see basekit.js)
-  const KIT = hasBaseKit(), basePlacements = [];
+  const KIT = hasBaseKit(), basePlacements = [], cornerDone = new Set();
   const baseBays = (l, blk, tint, floorH) => {
     const sy = clamp(floorH * 1.4 / BASE.h, 0.85, 1.15);
     const faces = [[-1, 0, l.x0 - blk.x0], [1, 0, blk.x1 - l.x1], [0, -1, l.z0 - blk.z0], [0, 1, blk.z1 - l.z1]];
@@ -315,7 +315,11 @@ export function createCity() {
         basePlacements.push({ x, y, z, rot, sx, sy, type, tint });
       }
       // corner piers at both ends of a street face
-      if (street) for (const e of [a0, a1]) { const x = dx ? f : e, z = dx ? e : f; basePlacements.push({ x: x - (dx ? 0 : Math.sign(e - (a0 + a1) / 2) * 0.2), y: Math.min(H(x, z), H(x + dx, z + dz)) + 0.02, z: z - (dx ? Math.sign(e - (a0 + a1) / 2) * 0.2 : 0), rot, sx: 1, sy, type: 5, tint }); }
+      if (street) for (const e of [a0, a1]) {
+        const sg = Math.sign(e - (a0 + a1) / 2), x = dx ? f + dx * 0.05 : e + sg * 0.05, z = dx ? e + sg * 0.05 : f + dz * 0.05, key = Math.round(x * 4) + ':' + Math.round(z * 4);
+        if (cornerDone.has(key)) continue; cornerDone.add(key);
+        basePlacements.push({ x, y: Math.min(H(x, z), H(x + dx, z + dz)) + 0.02, z, rot, sx: 1, sy, type: 5, tint });
+      }
     }
   };
   const dressStreet = (l, blk, grand) => {

@@ -25,7 +25,7 @@ export function createBaseKit(placements) {
           diffuseColor.rgb = vec3(0.07, 0.10, 0.13);
           // lobbies and shops stay lit: warm by night, a dim glow by day
           float cell = hash21(floor(vWPos.xz / 6.0));
-          totalEmissiveRadiance += mix(vec3(1.0, 0.78, 0.50), vec3(0.85, 0.92, 1.0), step(0.7, cell)) * (0.05 + uNight * (0.7 + 0.9 * cell));
+          totalEmissiveRadiance += mix(vec3(1.0, 0.78, 0.50), vec3(0.85, 0.92, 1.0), step(0.7, cell)) * (0.17 * (0.6 + 0.8 * cell) + uNight * (0.7 + 0.9 * cell));
           gEnvOcc = 0.6;`, key: 'baseglass',
       } : { frag: `gAmbOcc = 0.8; gEnvOcc = 0.45; diffuseColor.rgb *= 0.9 + 0.2 * triDetail(vWPos, normalize(vWNrm), 1.1).a;`, key: 'basebody' });
       const m = new THREE.InstancedMesh(geometry, mat, list.length), mm = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);

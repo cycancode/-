@@ -30,7 +30,12 @@ export function createBlocks(placements) {
           // shops glow all evening, some flats above them too
           float lit = step(0.45, hash21(floor(vWPos.xz * 0.4) + floor(vWPos.y * 0.3)));
           totalEmissiveRadiance += vec3(1.0, 0.76, 0.46) * lit * uNight * 1.4;
+          // by day the shop floor shows a lit interior: a soft vertical falloff with shelf-height bands
+          float shopH = smoothstep(4.6, 3.4, vWPos.y - vBaseY);
+          float band = 0.75 + 0.25 * step(0.5, fract(vWPos.y * 1.6)) ;
+          totalEmissiveRadiance += vec3(0.95, 0.80, 0.58) * 0.10 * shopH * band * (0.6 + 0.8 * hash21(floor(vWPos.xz * 0.3))) * (1.0 - uNight);
           gEnvOcc = 0.6;`, key: 'blockglass',
+        vertPars: `flat varying float vBaseY;`, vert: `vBaseY = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;`, fragPars: `flat varying float vBaseY;`,
       } : { frag: `gAmbOcc = 0.88; gEnvOcc = 0.5; diffuseColor.rgb *= 0.9 + 0.2 * triDetail(vWPos, normalize(vWNrm), 1.1).a;`, key: 'blockbody' });
       const m = new THREE.InstancedMesh(geometry, mat, list.length), mm = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
       list.forEach((p, i) => {

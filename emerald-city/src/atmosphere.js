@@ -159,13 +159,13 @@ export function patch(mat, opt = {}) {
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = transpose(mat3(viewMatrix)) * mvPosition.xyz + cameraPosition;\n'
         + (lit ? 'vWNrm = transpose(mat3(viewMatrix)) * transformedNormal;\n' : '') + (opt.vert || ''));
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;\n' + ATM_GLSL + DETAIL_GLSL + 'float gEnvOcc = 1.0; float gAmbOcc = 1.0;\n' + (opt.fragPars || ''))
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNrm;\n' + ATM_GLSL + DETAIL_GLSL + 'float gEnvOcc = 1.0; float gAmbOcc = 1.0; float gSSR = 0.0;\n' + (opt.fragPars || ''))
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + (opt.frag || ''))
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + (opt.mat || ''))
       .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nradiance *= gEnvOcc; iblIrradiance *= gAmbOcc;\n'
         // sunlight bounced off the ground: warms and lifts everything that faces sideways or down
         + 'iblIrradiance += uLightCol * vec3(1.0, 0.93, 0.84) * (0.11 * max(uLightDir.y, 0.0) * (1.0 - normalize(vWNrm).y)) * gAmbOcc * (1.0 - uNight);\n' + (opt.post || ''))
-      .replace('#include <fog_fragment>', (opt.final || '') + '\ngl_FragColor.rgb = applyFog(gl_FragColor.rgb, vWPos);');
+      .replace('#include <fog_fragment>', (opt.final || '') + '\ngl_FragColor.rgb = applyFog(gl_FragColor.rgb, vWPos);\n#ifdef OPAQUE\ngl_FragColor.a = 1.0 - gSSR;\n#endif');
   };
   const key = strHash((opt.mat || '') + (opt.vertPars || '') + (opt.vertBegin || '') + (opt.vert || '') + (opt.fragPars || '') + (opt.frag || '') + (opt.post || '') + (opt.final || '') + (opt.key || ''));
   mat.customProgramCacheKey = () => key;

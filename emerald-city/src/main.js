@@ -12,6 +12,7 @@ import { Skydiver, DiveCam } from './skydiver.js';
 import { Walker, WalkCam } from './hero.js';
 import { Errands } from './errands.js';
 import { ReflectionProbe } from './probe.js';
+import { Pearls } from './collect.js';
 import { Traffic } from './traffic.js';
 import { Pedestrians } from './pedestrians.js';
 import { Police } from './police.js';
@@ -35,8 +36,8 @@ const PRESETS = [
 // Detail levels trade shadows and anti-aliasing, not sharpness: every level renders at least one buffer pixel per
 // CSS pixel, and as many device pixels as its budget allows (up to 2x).
 const QUALITY = {
-  Ultra: { px: 8.4e6, min: 1, probe: true, shadow: 4096, range: 230, near: 4096, nearRange: 60, treeShadows: true, samples: 4 },
-  High: { px: 4.4e6, min: 1, probe: true, shadow: 2048, range: 210, near: 4096, nearRange: 56, treeShadows: true, samples: 4 },
+  Ultra: { px: 8.4e6, min: 1, probe: true, ssr: true, shadow: 4096, range: 230, near: 4096, nearRange: 60, treeShadows: true, samples: 4 },
+  High: { px: 4.4e6, min: 1, probe: true, ssr: true, shadow: 2048, range: 210, near: 4096, nearRange: 56, treeShadows: true, samples: 4 },
   Medium: { px: 2.6e6, min: 1, shadow: 2048, range: 190, near: 2048, nearRange: 44, treeShadows: true, samples: 4 },
   Low: { px: 1.6e6, min: 0.85, shadow: 2048, range: 110, near: 0, nearRange: 44, treeShadows: false, samples: 2 },
 };
@@ -83,6 +84,7 @@ function boot() {
   const police = new Police(scene);
   const fun = createFun(scene, props.ferry);
   const errands = new Errands(scene);
+  const pearls = new Pearls(scene, mtn.summit);
   const probe = new ReflectionProbe(renderer, scene); probe.attach(player.root);
   const rig = new CameraRig(camera), flyCam = new FlightCam(camera), diveCam = new DiveCam(camera);
   const post = new Post(renderer, scene, camera);
@@ -104,6 +106,7 @@ function boot() {
     const q = QUALITY[state.quality], w = Math.max(innerWidth, 2), h = Math.max(innerHeight, 2), dpr = Math.min(devicePixelRatio || 1, 2, Math.max(Math.sqrt(q.px / (w * h)), q.min));
     const W = Math.round(w * dpr), Hh = Math.round(h * dpr);
     renderer.setPixelRatio(1); renderer.setSize(W, Hh, false);
+    post.ssr.enabled = !!q.ssr;
     post.setSamples(dpr >= 1.7 ? Math.min(q.samples, 2) : q.samples);      // supersampled already: fewer MSAA samples needed
     post.setSize(W, Hh); camera.aspect = w / h; camera.updateProjectionMatrix();
     state.bufH = Hh;
@@ -437,6 +440,9 @@ function boot() {
       const who = mode === 'drive' ? player : mode === 'walk' ? walker : null;
       const ev = errands.update(sdt, t, who ? who.pos : null, who ? who.speed : 0);
       if (ev) { hud.say(ev.say, ev.secs); if (ev.paid) sound.chime?.(); else if (ev.failed) sound.thud(0.4); }
+      const whoP = mode === 'walk' ? walker.pos : mode === 'drive' ? _a.copy(player.pos).setY(player.y + 0.6) : mode === 'dive' ? diver.pos : mode === 'fly' ? plane.pos : null;
+      const got = pearls.update(t, whoP, mode === 'fly' ? 14 : mode === 'drive' ? 3 : 2.2);
+      if (got) { sound.chime?.(); hud.say(pearls.found === pearls.total ? `Golden pearl from ${got.name} · that is all ${pearls.total}. The city is yours.` : `Golden pearl from ${got.name} · ${pearls.found} of ${pearls.total}`, 6); }
     }
     player.driver.root.visible = state.inCar !== false; if (player.driver.root.visible) player.driver.pose(sdt, { sit: 1, turn: player.input.steer * 2.2 });
     if (player.impact > 0.25 && t - lastImpact > 0.25) { sound.thud(player.impact); lastImpact = t; }
@@ -508,7 +514,7 @@ function boot() {
       hudO.x = walker.pos.x; hudO.z = walker.pos.z; hudO.heading = walker.heading; hudO.big = Math.round(walker.speed * 2.237); hudO.unit = 'MPH';
       hudO.chip = walker.tumble > 0 ? 'OOF' : walker.swimming ? 'SWIM' : walker.gliding ? 'GLIDE' : walker.onGround ? 'FOOT' : 'AIR';
       const up = walker.pos.y - Math.max(H(walker.pos.x, walker.pos.z), 0);
-      hudO.sub = `${errands.status()}   ${up > 6 ? `${fmt(up)} M UP   ` : ''}${nearCar() ? 'E DRIVE' : 'R CALL CAR'}`;
+      hudO.sub = `${errands.status()}   PEARLS ${pearls.found}/${pearls.total}   ${up > 6 ? `${fmt(up)} M UP   ` : ''}${nearCar() ? 'E DRIVE' : 'R CALL CAR'}`;
       hudO.air = up > 30; hudO.label = ''; hudO.range = clamp(260 + up * 2.2, 260, 3000); hudO.target = errands.target();
       hud.update(dt, hudO, atm, skyName());
     } else if (mode === 'dive') {
@@ -543,7 +549,7 @@ function boot() {
     if (s === 'fly') startFly(n); else if (s === 'dive') startDive(n); else if (s === 'photo') setMode('photo'); else if (s === 'walk') startWalk(); else startDrive();
     $('hud').classList.toggle('off', !playing(state.mode) || params.has('nohud')); $('title').classList.add('gone');
   } else setMode('title');
-  window.__g = { camera, atm, scene, player, plane, diver, errands, walker, walkCam, startWalk, diveCam, flyCam, hud, peds, police, fun, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
+  window.__g = { camera, atm, scene, player, plane, diver, errands, pearls, walker, walkCam, startWalk, diveCam, flyCam, hud, peds, police, fun, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
   requestAnimationFrame((n) => { last = n; frame(n); });
   setTimeout(() => $('loading').classList.add('gone'), SHOT ? 0 : 350);
 }

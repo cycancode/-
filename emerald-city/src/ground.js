@@ -358,6 +358,7 @@ float lampDist2(vec2 q){
     }
   }
   totalEmissiveRadiance += emis;
+  gSSR = clamp(wet * 0.34 + pud * 0.62, 0.0, 0.92) * smoothstep(900.0, 250.0, camD);
 }
 `,
   });

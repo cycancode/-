@@ -55,7 +55,8 @@ export function createWater() {
           col += lc * streak * shore * shore * 0.30 * uNight * (0.15 + fres) * 2.0;
         }
         col = applyFog(col, vW);
-        gl_FragColor = vec4(col, 1.0);
+        // ask the reflection pass for the skyline, the ferry and the wheel, strongest at grazing angles
+        gl_FragColor = vec4(col, 1.0 - clamp(fres * 1.1, 0.0, 0.8) * smoothstep(2600.0, 500.0, length(vW - cameraPosition)));
       }`,
   });
   const m = new THREE.Mesh(g, mat);

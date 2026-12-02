@@ -39,6 +39,8 @@ Things to try:
 
 - Run bubble tea. A gold beam marks a shop with an order waiting; get it to the green beam before the ice melts.
   The radar points the way, and it works by car or on foot.
+- Find the twelve golden pearls. Each sits under a thin gold beam: on rooftops, on top of the Space Needle, at the
+  summit of Rainier. Some you can only reach by parachute or by gliding.
 - Land a parachute on a roof or on the Space Needle, then walk to the edge, jump and glide down.
 - Step in front of traffic. Dragons bounce.
 - Hit an orange ramp at speed. In the air, throttle and brake flip the car and steering spins it; the landing is scored.

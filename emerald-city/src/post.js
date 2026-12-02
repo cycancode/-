@@ -90,6 +90,64 @@ const FinalShader = {
     }`,
 };
 
+// Screen-space reflections for the surfaces that ask for them. A material asks by writing (1 - reflectivity) into
+// the alpha of the HDR target: wet asphalt, puddles and the bay do; everything else leaves alpha at 1.
+const SSRShader = {
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uTime: { value: 0 }, uAmount: { value: 1 } },
+  vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    precision highp float;
+    uniform sampler2D tDiffuse, tDepth; uniform mat4 uProj, uProjInv; uniform float uTime, uAmount;
+    varying vec2 vUv;
+    vec3 viewPos(vec2 uv){ vec4 v = uProjInv * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
+    float h21(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+    void main(){
+      vec4 src = texture2D(tDiffuse, vUv);
+      float mask = clamp(1.0 - src.a, 0.0, 1.0) * uAmount;
+      vec3 col = src.rgb;
+      if (mask > 0.04) {
+        vec3 P = viewPos(vUv);
+        vec3 N = normalize(cross(dFdx(P), dFdy(P))); if (N.z < 0.0) N = -N;
+        vec3 V = normalize(P);
+        // rougher (less reflective) surfaces scatter the ray a little
+        float j = h21(gl_FragCoord.xy + fract(uTime) * 61.0);
+        vec3 R = normalize(reflect(V, N) + (vec3(h21(gl_FragCoord.yx + 7.0), j, h21(gl_FragCoord.xy * 1.7 + 3.0)) - 0.5) * 0.018 * (1.0 - mask));
+        if (R.z < 0.35) {                                      // rays coming back at the camera have nothing on screen to hit
+          float stepLen = max(0.25, -P.z * 0.035), thick = 1.0;
+          vec3 p = P + R * stepLen * (0.75 + 0.25 * j), prev = P; vec2 hit = vec2(-1.0); float travelled = 0.0;
+          for (int i = 0; i < 30; i++) {
+            vec4 c = uProj * vec4(p, 1.0);
+            if (c.w <= 0.0) break;
+            vec2 s = c.xy / c.w * 0.5 + 0.5;
+            if (s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) break;
+            float sz = viewPos(s).z;
+            if (p.z < sz) {
+              if (sz - p.z < thick + stepLen * 1.5) {
+                // refine between the last point in front and this one behind, so the image does not band or sparkle
+                vec3 a = prev, b = p;
+                for (int k = 0; k < 5; k++) { vec3 m = (a + b) * 0.5; vec4 cm = uProj * vec4(m, 1.0); vec2 sm = cm.xy / cm.w * 0.5 + 0.5; if (m.z < viewPos(sm).z) b = m; else a = m; }
+                vec4 cb = uProj * vec4(b, 1.0); hit = cb.xy / cb.w * 0.5 + 0.5;
+              }
+              break;
+            }
+            prev = p; travelled += stepLen; p += R * stepLen; stepLen *= 1.13;
+          }
+          if (hit.x >= 0.0) {
+            vec3 rc = texture2D(tDiffuse, hit).rgb;
+            float F = 0.06 + 0.94 * pow(1.0 - max(dot(-V, N), 0.0), 5.0);
+            vec2 e = smoothstep(vec2(0.0), vec2(0.08), hit) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - hit);
+            float w = mask * (0.30 + 0.70 * F) * e.x * e.y * smoothstep(0.35, 0.1, R.z);
+            col += min(rc, vec3(12.0)) * w;
+          }
+        }
+      }
+      gl_FragColor = vec4(col, 1.0);
+    }`,
+};
+class SSRPass extends ShaderPass {
+  render(renderer, writeBuffer, readBuffer, dt, mask) { this.uniforms.tDepth.value = readBuffer.depthTexture; super.render(renderer, writeBuffer, readBuffer, dt, mask); }
+}
+
 export class Post {
   constructor(renderer, scene, camera) {
     this.renderer = renderer;
@@ -99,6 +157,10 @@ export class Post {
     this.composer = new EffectComposer(renderer, rt);
     this.composer.setPixelRatio(1);
     this.composer.addPass(new RenderPass(scene, camera));
+    // scene depth, for reflections
+    for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) { t.depthTexture = new THREE.DepthTexture(size.x, size.y); t.depthTexture.type = THREE.UnsignedIntType; }
+    this.ssr = new SSRPass(SSRShader); this.camera = camera;
+    this.composer.addPass(this.ssr);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.2, 0.55, 1.25);
     this.composer.addPass(this.bloom);
     this.final = new ShaderPass(FinalShader);
@@ -113,5 +175,8 @@ export class Post {
     n = Math.min(n, this.renderer.capabilities.maxSamples);
     for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) if (rt.samples !== n) { rt.samples = n; rt.dispose(); }
   }
-  render(dt) { this.composer.render(dt); }
+  render(dt) {
+    if (this.ssr.enabled) { const u = this.ssr.uniforms; u.uProj.value.copy(this.camera.projectionMatrix); u.uProjInv.value.copy(this.camera.projectionMatrixInverse); u.uTime.value = this.u.uTime.value; }
+    this.composer.render(dt);
+  }
 }

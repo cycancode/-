@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Review renders of assets/citizen.glb (what the game gets), Cycles CPU.
 
-  python citizen_review.py <tag> [shots...] [--samples N] [--res WxH] [--list]
+  python citizen_review.py <tag> [shots...] [--samples N] [--res WxH] [--list] [--ao | --limb | --backface]
 
 The GLB is parsed directly; limb / zone / AO are decoded from COLOR_0 exactly as the game's shader
 does, optional kit is hidden per shot, and poses are applied by rotating each limb's vertices about
@@ -112,8 +112,8 @@ CAMS = {
     'headf':  ((0.0, 1.59, 1.00), (0, 1.585, 0.01), 21.0),
     'heads':  ((1.0, 1.60, 0.10), (0, 1.585, 0.0), 21.0),
     'headb':  ((-0.45, 1.68, -0.90), (0, 1.575, 0.0), 22.0),
-    'hands':  ((0.70, 0.88, 0.40), (0.18, 0.79, 0.01), 17.0),
-    'handsS': ((0.85, 0.82, 0.12), (0.18, 0.77, 0.01), 14.0),
+    'hands':  ((0.78, 0.86, 0.42), (0.175, 0.775, 0.01), 17.0),
+    'handsS': ((0.95, 0.80, 0.14), (0.18, 0.765, 0.01), 14.0),
     'handsP': ((-0.25, 0.80, 0.30), (0.17, 0.77, 0.01), 22.0),
     'handsR': ((-0.25, 0.95, 0.75), (-0.19, 0.80, 0.02), 20.0),
     'shoes':  ((0.55, 0.30, 0.75), (0.03, 0.065, 0.04), 24.0),
@@ -121,7 +121,8 @@ CAMS = {
     'torso':  ((0.55, 1.30, 1.55), (0, 1.16, 0), 26.0),
     'torsob': ((-0.65, 1.35, -1.55), (0, 1.16, 0), 26.0),
     'legs':   ((0.9, 0.75, 1.9), (0, 0.5, 0), 28.0),
-    'cupc':   ((-0.75, 1.25, 0.95), (-0.17, 1.08, 0.2), 24.0),
+    'cupc':   ((-0.70, 1.22, 1.00), (-0.14, 1.07, 0.22), 26.0),
+    'hipR':   ((-0.65, 1.00, 0.75), (-0.10, 0.88, 0.05), 20.0),
 }
 # shot: (kit, pose, camera, palette)
 SHOTS = {
@@ -161,11 +162,13 @@ SHOTS = {
     'extreme_back': ('bare', 'extreme2', 'b34', 'grey'),
     'cup_walk':     ('pack', 'cup', 'q34r', 'mustard'),
     'cup_close':    ('pack', 'cup', 'cupc', 'mustard'),
+    'hipR':         ('pack', 'cup', 'hipR', 'mustard'),
     'phone':        ('pack', 'phone', 'q34r', 'mustard'),
     'game':         ('scarf', 'walk', 'game', 'red'),
 }
-DEFAULT = ['front', 'q34', 'side', 'back', 'head', 'heads', 'hands', 'shoes', 'kit_bare', 'kit_pack', 'kit_pack_b',
-           'kit_scarf', 'kit_scarf_b', 'walk_side', 'walk_q34', 'extreme_side', 'extreme_q34', 'cup_walk']
+DEFAULT = ['front', 'q34', 'side', 'back', 'head', 'heads', 'headb', 'hands', 'handsS', 'shoes', 'shoesb', 'kit_bare',
+           'kit_pack', 'kit_pack_b', 'kit_pack_head', 'kit_scarf', 'kit_scarf_b', 'kit_scarf_head', 'walk_side', 'walk_q34',
+           'walk_back', 'extreme_side', 'extreme_q34', 'extreme_back', 'cup_walk', 'cup_close', 'game']
 
 
 def g2b(p):
@@ -217,6 +220,7 @@ def setup(samples, res):
     sc.collection.objects.link(so)
     so.rotation_mode = 'QUATERNION'
     so.rotation_quaternion = SUN_DIR.to_track_quat('Z', 'Y')
+    sc['rv_sun'] = so.name
     sc.render.engine = 'CYCLES'
     sc.cycles.device = 'CPU'
     sc.cycles.samples = samples
@@ -258,7 +262,25 @@ def setup(samples, res):
     a.layer_name = 'zcol'
     nt.links.new(a.outputs['Color'], e.inputs['Color'])
     nt.links.new(e.outputs[0], out.inputs['Surface'])
-    return sc, m, ma
+    # backface check: anything the game's back-face culling would show as a hole glows magenta
+    mb = bpy.data.materials.new('rv_backface')
+    mb.use_nodes = True
+    nt = mb.node_tree
+    b = nt.nodes['Principled BSDF']
+    out = [n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL'][0]
+    a = nt.nodes.new('ShaderNodeVertexColor')
+    a.layer_name = 'zcol'
+    nt.links.new(a.outputs['Color'], b.inputs['Base Color'])
+    g = nt.nodes.new('ShaderNodeNewGeometry')
+    e = nt.nodes.new('ShaderNodeEmission')
+    e.inputs['Color'].default_value = (1, 0, 1, 1)
+    e.inputs['Strength'].default_value = 3.0
+    mix = nt.nodes.new('ShaderNodeMixShader')
+    nt.links.new(g.outputs['Backfacing'], mix.inputs[0])
+    nt.links.new(b.outputs[0], mix.inputs[1])
+    nt.links.new(e.outputs[0], mix.inputs[2])
+    nt.links.new(mix.outputs[0], out.inputs['Surface'])
+    return sc, m, ma, mb
 
 
 def make(sc, data, kit, pose_name, pal, mat, mode='beauty'):
@@ -330,7 +352,7 @@ def main():
     if '--list' in args:
         print('\n'.join(SHOTS))
         return
-    for flag in ('--ao', '--limb'):
+    for flag in ('--ao', '--limb', '--backface'):
         if flag in args:
             mode = flag[2:]
             args.remove(flag)
@@ -346,11 +368,15 @@ def main():
     shots = args[1:] or DEFAULT
     os.makedirs(OUT, exist_ok=True)
     data = load()
-    sc, mat, mat_ao = setup(samples, res)
+    sc, mat, mat_ao, mat_bf = setup(samples, res)
     for s in shots:
         kit, pose_name, cam, pal = SHOTS[s]
-        make(sc, data, kit, pose_name, pal, mat if mode == 'beauty' else mat_ao, mode)
+        make(sc, data, kit, pose_name, pal, {'beauty': mat, 'backface': mat_bf}.get(mode, mat_ao), mode)
         camera(sc, *CAMS[cam])
+        # keep the sun on the camera's side of the figure (front-left, or back-right for rear views)
+        cp = CAMS[cam][0]
+        sd = Vector((SUN_DIR.x if cp[0] > -0.2 else -SUN_DIR.x, SUN_DIR.y if cp[2] > -0.2 else -SUN_DIR.y, SUN_DIR.z))
+        bpy.data.objects[sc['rv_sun']].rotation_quaternion = sd.to_track_quat('Z', 'Y')
         path = os.path.join(OUT, f'{tag}_{s}.png')
         sc.render.filepath = path
         t0 = time.time()

@@ -15,6 +15,7 @@ export class Sound {
     this.engLP.connect(this.engGain); this.engGain.connect(this.master);
     // noise bed
     const len = c.sampleRate * 2, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
+    this.noiseBuf = buf;
     let b0 = 0; for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; b0 = 0.98 * b0 + 0.02 * w; d[i] = w * 0.35 + b0 * 4; }
     const mk = (type, f, q) => { const s = c.createBufferSource(); s.buffer = buf; s.loop = true; const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(fl); fl.connect(g); g.connect(this.master); s.start(); return { g, fl }; };
     this.wind = mk('bandpass', 500, 0.6); this.rain = mk('highpass', 2600, 0.3); this.city = mk('lowpass', 160, 0.4); this.skid = mk('bandpass', 1500, 5);
@@ -31,6 +32,14 @@ export class Sound {
       for (const k of [1, 1.26]) { const o = c.createOscillator(), g = c.createGain(); o.type = 'square'; o.frequency.value = f * k; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.11, t + 0.015); g.gain.setValueAtTime(0.11, t + d * 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + d); o.connect(g); g.connect(this.master); o.start(t); o.stop(t + d + 0.02); }
       t += d + 0.03;
     }
+  }
+  // soft pat of a small foot
+  step(speed = 3) {
+    const c = this.ctx; if (!c || this.muted || !this.noiseBuf) return;
+    const t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; f.type = 'bandpass'; f.frequency.value = 420 + Math.random() * 160; f.Q.value = 1.1;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05 + Math.min(speed, 8) * 0.008, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    s.connect(f); f.connect(g); g.connect(this.master); s.start(t, Math.random() * 0.5, 0.12);
   }
   // cash-register chime for a finished errand
   chime() {

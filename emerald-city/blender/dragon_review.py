@@ -4,8 +4,8 @@
   python dragon_review.py <tag> [views...] [--clay] [--ao] [--backface] [--noao]
                           [--samples N] [--res WxH]
 
-Views: front f34 side back b34 face top under walk sit lids closed game  (default: the first six
-plus walk, sit).  Poses are made exactly the way the game will make them: by setting the rotation
+Views: front f34 side back b34 face walk sit (the default set), plus game top under walkb sitb wild
+wildb rest glide glideb lids closed snout feet backd.  Poses are made exactly the way the game will make them: by setting the rotation
 of the imported part objects about their own origins - nothing is re-modelled.
 Modes:  beauty (base colour x baked AO), --noao (base colour only), --clay (glossy grey, shows
 lumps and facets), --ao (vertex colours only), --backface (back faces glow magenta).
@@ -19,7 +19,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import bpy
-from mathutils import Euler, Vector
+from mathutils import Euler, Matrix, Vector
 
 import dragon as G
 
@@ -42,6 +42,11 @@ POSES = {
              'tail': (0, 0, 32), 'head': (8, 0, 38), 'wing_L': (0, 0, -25), 'wing_R': (0, 0, 25)},
     'sit': {'leg_L': (-85, 0, 0), 'leg_R': (-85, 0, 0), 'arm_L': (-25, 0, 0), 'arm_R': (-25, 0, 0),
             'tail': (0, 0, -40), 'head': (-10, 0, -20), 'root': (0.0, 0.0, -0.118)},
+    # the two below use the game's own numbers (src/hero.js): ('game', rx, ry, rz) = three.js Euler XYZ in radians
+    'rest': {'wing_L': ('game', 0, -0.15, 0.25), 'wing_R': ('game', 0, 0.15, -0.25)},
+    'glide': {'head': ('game', -0.6, 0, 0), 'leg_L': ('game', 0.9, 0, 0), 'leg_R': ('game', 0.9, 0, 0),
+              'arm_L': ('game', 0, 0, 0.55), 'arm_R': ('game', 0, 0, -0.55), 'tail': ('game', 0.5, 0, 0),
+              'wing_L': ('game', 0, -0.525, 1.0), 'wing_R': ('game', 0, 0.525, -1.0)},
     'wild': {'leg_L': (60, 0, 0), 'leg_R': (-60, 0, 0), 'arm_L': (-60, 0, 0), 'arm_R': (60, 0, 20),
              'tail': (25, 0, 60), 'head': (20, 15, -60), 'wing_L': (0, 40, -40), 'wing_R': (0, -40, 40)},
 }
@@ -64,6 +69,9 @@ VIEWS = {
     'sitb':  (150, 24, 4.6, (0, 0, 0.48), 17.5, 'sit', LID_OPEN),
     'wild':  (40, 12, 4.9, (0, 0, 0.58), 17.5, 'wild', LID_OPEN),
     'wildb': (200, 25, 4.9, (0, 0, 0.58), 17.5, 'wild', LID_OPEN),
+    'rest':  (150, 26, 4.6, (0, 0.05, 0.55), 17.5, 'rest', LID_OPEN),
+    'glide': (40, 14, 4.9, (0, 0.05, 0.60), 17.5, 'glide', LID_OPEN),
+    'glideb': (155, 26, 4.9, (0, 0.05, 0.60), 17.5, 'glide', LID_OPEN),
     'lids':  (12, 2, 2.6, (0, 0, 0.86), 15.0, 'bind', -62.0),
     'closed': (12, 2, 2.6, (0, 0, 0.86), 15.0, 'bind', 0.0),
     'snout': (28, 0, 1.6, (0, -0.22, 0.80), 13.0, 'bind', LID_OPEN),
@@ -200,7 +208,12 @@ def apply_pose(objs, bind, pose, lid_deg):
     for name, o in objs.items():
         o.location = bind[name] + root
         r = P.get(name, (0, 0, 0))
-        o.rotation_euler = Euler([math.radians(a) for a in r], 'XYZ')
+        if r[0] == 'game':
+            # three.js: R = Rx * Ry * Rz about game axes; game Y is Blender Z, game Z is Blender -Y
+            m = Matrix.Rotation(r[1], 3, 'X') @ Matrix.Rotation(r[2], 3, 'Z') @ Matrix.Rotation(-r[3], 3, 'Y')
+            o.rotation_euler = m.to_euler('XYZ')
+        else:
+            o.rotation_euler = Euler([math.radians(a) for a in r], 'XYZ')
     head = objs['head']
     hm = head.rotation_euler.to_matrix()
     for s in ('lid_L', 'lid_R'):

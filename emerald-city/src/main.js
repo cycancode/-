@@ -403,6 +403,7 @@ function boot() {
       else if (ev === 'thud') { sound.thud(0.7); hud.say('Landed on the belly. It is built for that.', 3); }
       else if (ev === 'splash') { sound.thud(0.5); hud.say('Dragons float. Good to know.', 3); }
       else if (ev === 'land') sound.thud(0.18);
+      if (walker.stepped) { walker.stepped = false; sound.step?.(walker.speed); }
       if (walker.speed > 4.5 && walker.onGround && (state.bumpT = (state.bumpT || 0) - sdt) < 0) { state.bumpT = 0.5; peds.startle(walker.pos.x, walker.pos.z, 1.6); }
     }
     // ---- saucer, stunts, splashes, the law ----

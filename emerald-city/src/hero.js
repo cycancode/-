@@ -10,11 +10,11 @@ import { clamp, damp, lerp, smoothstep } from './util.js';
 
 const PART_NAMES = ['body', 'head', 'arm_L', 'arm_R', 'leg_L', 'leg_R', 'tail', 'wing_L', 'wing_R', 'lid_L', 'lid_R'];
 const LOOK = {
-  dragon_skin: { color: 0xf4c230, roughness: 0.46, clearcoat: 0.35, clearcoatRoughness: 0.45, sheen: 0.5 },
+  dragon_skin: { color: 0xf5cf4e, roughness: 0.46, clearcoat: 0.35, clearcoatRoughness: 0.45, sheen: 0.5 },
   dragon_belly: { color: 0xfbeebf, roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.5, sheen: 0.4 },
-  dragon_horn: { color: 0xf7ecd2, roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.3 },
-  dragon_spine: { color: 0x1fa79a, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.4 },
-  dragon_wing: { color: 0x2cb8a8, roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.5, side: THREE.DoubleSide },
+  dragon_horn: { color: 0x9c4a17, roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.3 },
+  dragon_spine: { color: 0xb5571b, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.4 },
+  dragon_wing: { color: 0xd8742a, roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.5, side: THREE.DoubleSide },
   dragon_eye: { color: 0x0b0a0d, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.03 },
   dragon_glint: { color: 0xffffff, roughness: 0.3, emissive: 0xffffff, emissiveIntensity: 0.55 },
   dragon_mouth: { color: 0x3a1a12, roughness: 0.6 },
@@ -130,7 +130,7 @@ export function createHero() {
     const bob = Math.abs(sw) * 0.035 * amp + breath * 0.006 * idle + Math.abs(Math.sin(beat)) * 0.07 * dn;
     hip.position.set(bp.x, bp.y + bob - a.sit * 0.02 - a.squash * 0.06, bp.z);
     hip.rotation.set(
-      amp * (0.10 + 0.20 * runK) + a.glide * 0.75 + a.swim * 0.95 - a.sit * 0.10 + a.fall * 0.0 + can * 0.05,
+      amp * (0.10 + 0.20 * runK) + a.glide * 0.75 + a.swim * 0.8 - a.sit * 0.10 + a.fall * 0.0 + can * 0.05,
       cw * 0.10 * amp + Math.sin(beat * 0.5) * 0.5 * dn,
       -sw * 0.11 * amp - a.turn * 0.05 * a.moveK + Math.sin(beat) * 0.10 * dn, 'YXZ');
     const sq = 1 - a.squash * 0.16; hip.scale.set(1 + a.squash * 0.10, sq, 1 + a.squash * 0.10);
@@ -153,17 +153,17 @@ export function createHero() {
     armR.rotation.set(-armA - a.sit * 1.15 + paddle - a.swim * 0.9 - a.roar * 0.5, 0, -up + flail - dn * (0.9 - 0.5 * Math.sin(beat)) - runK * amp * 0.25 - idle * breath * 0.03);
 
     // ---- head: steadies itself, looks into turns, bobs to the beat ----
-    head.rotation.set(-(amp * 0.10 + a.glide * 0.6 + a.swim * 0.85) + breath * 0.02 * idle - a.roar * 0.35 + a.fall * -0.5 + Math.sin(beat) * 0.10 * dn + can * 0.25,
+    head.rotation.set(-(amp * 0.10 + a.glide * 0.32 + a.swim * 0.6) + breath * 0.02 * idle - a.roar * 0.35 + a.fall * -0.5 + Math.sin(beat) * 0.10 * dn + can * 0.25,
       -cw * 0.06 * amp + clamp(a.turn * 0.16, -0.5, 0.5) + Math.sin(T * 0.6) * 0.20 * idle, sw * 0.05 * amp + Math.sin(beat * 0.5) * 0.14 * dn, 'YXZ');
     head.scale.setScalar(1 + a.roar * 0.05);
 
     // ---- tail: follows the hips late, wags when idle or happy ----
-    tail.rotation.set(0.10 * amp + a.glide * 0.5 + a.air * 0.3 - a.sit * 0.55 + a.fall * 0.5 + Math.sin(T * 1.7) * 0.05 * idle,
+    tail.rotation.set(0.10 * amp + a.glide * 0.5 + a.air * 0.3 + a.sit * 0.75 + a.fall * 0.5 + Math.sin(T * 1.7) * 0.05 * idle,
       Math.sin(ph - 1.1) * 0.45 * amp + Math.sin(T * 2.6) * 0.30 * idle + Math.sin(beat) * 0.6 * dn + a.turn * 0.12 + Math.sin(T * 9) * 0.35 * a.swim, 0, 'YXZ');
 
     // ---- wings: far too small, they try anyway ----
-    const flap = Math.sin(T * 46) * (0.75 * a.glide + 0.5 * a.air * (1 - a.glide) + 0.35 * a.fall) + Math.sin(T * 30) * 0.3 * runK * amp + Math.sin(T * 3.1) * 0.10 * idle + Math.sin(beat * 2) * 0.4 * dn;
-    wingL.rotation.set(0, -0.15 - flap * 0.5, 0.25 + flap); wingR.rotation.set(0, 0.15 + flap * 0.5, -0.25 - flap);
+    const flap = Math.sin(T * 46) * (0.42 * a.glide + 0.38 * a.air * (1 - a.glide) + 0.3 * a.fall) + Math.sin(T * 30) * 0.3 * runK * amp + Math.sin(T * 3.1) * 0.10 * idle + Math.sin(beat * 2) * 0.4 * dn;
+    wingL.rotation.set(0, -0.15 - flap * 0.4, 0.12 + flap * 0.8); wingR.rotation.set(0, 0.15 + flap * 0.4, -0.12 - flap * 0.8);
 
     // ---- blink ----
     a.blinkT -= dt; if (a.blinkT < 0) { a.blink = 0.13; a.blinkT = 1.6 + Math.random() * 3.8; }
@@ -335,6 +335,8 @@ export class Walker {
     if (this.tumble > 0) { _q.setFromAxisAngle(this.tumbleAxis, this.tumbleA); r.quaternion.premultiply(_q); r.position.y += 0.45; }
     h.pose(dt, { speed: this.speed, run: this.input.run, air: !this.onGround && this.air > 0.06, vy: this.vel.y, glide: this.gliding, swim: this.swimming, dance: this.dance, turn: this.turnRate, tumble: this.tumble, roar: this.roar, land: this.landK });
     this.landK = 0;
+    // footfalls: one per half stride
+    const st = Math.floor(h.anim.phase / Math.PI); if (st !== this.stepN) { this.stepN = st; if (this.onGround && this.speed > 1 && !this.swimming && this.tumble <= 0) this.stepped = true; }
   }
 }
 const _q = new THREE.Quaternion();

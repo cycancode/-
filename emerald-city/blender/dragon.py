@@ -6,23 +6,30 @@ Run end to end:   /home/user/.bpy/bin/python dragon.py [--no-ao] [--no-export]
 Builds eleven rigid parts (no skeleton; the game rotates them about their origins):
     body head arm_L arm_R leg_L leg_R tail wing_L wing_R lid_L lid_R
 bakes a soft per-vertex ambient occlusion into COLOR_0, exports assets/dragon.glb
-and re-reads it to validate.  Review renders: dragon_review.py.
+and parses the file again to validate it.  Review renders: dragon_review.py.
 
 Blender units are metres, Z up, soles at Z=0.  The character faces -Y (glTF +Z),
 its own left is +X.  "_L" parts are built at +X and mirrored to make "_R".
+Every object keeps identity rotation / unit scale; its location is the joint pivot
+(pelvis, neck, shoulders, hips, tail root, wing roots, eye centres).  Limb roots are
+balls centred on the pivot and buried in the neighbouring part.
 
-How the surfaces are made (everything is deterministic, numpy only):
+How the surfaces are made (deterministic, numpy only):
   * skin volumes (head, body, arms, legs) are signed distance fields - smooth unions
     of ellipsoids / round cones - wrapped by a relaxed cube-sphere quad mesh; their
     vertex normals are the analytic SDF gradients.
-  * tail, horns, wing bones, mouth line and fang are swept tubes with round caps.
-  * spines, wing membranes and the tail spade are "pillows": a rounded outline
-    inflated with a super-elliptic thickness profile.
-  * belly panel, blush, nostrils and catch-lights are thin raised shells that follow
-    the surface underneath (edges buried, so no z-fighting).
-  * eyes are spheres; each eyelid is a spherical lune concentric with its eye,
-    modelled CLOSED.  Rotating a lid about its local X by about -LID_OPEN_DEG
-    (negative = upward) slides it completely under the head skin.
+  * tail, horns, wing bones, smile line, fang and lash lines are swept tubes with
+    round caps; back spines are ring-built round cones.
+  * wing membranes and the tail spade are "pillows": an outline inflated with a
+    super-elliptic thickness profile.
+  * belly panel and blush are thin raised shells that follow the surface underneath
+    (edges buried, so no z-fighting); nostrils are dark plugs in carved dimples.
+  * each eye is an exact sphere cap (glossy) sitting on a skin "socket dome" that is
+    concentric with it, with two domed white catch-lights.  Each eyelid is a
+    spherical lune concentric with its eye, modelled CLOSED, with a dark lash line
+    on its lower edge.  Rotating a lid about its own X axis by a negative angle
+    lifts it; at the angle stored in the node extras ("open_rotation_x_deg", also
+    printed by this script) it is completely under the head skin.
 """
 import json
 import math
@@ -1093,6 +1100,8 @@ def bake_ao(parts, pivots, ndirs=96, d_self=0.25, d_other=0.40, w_other=0.80):
                 cnt = np.bincount(E[:, 0], None, len(ao)) + np.bincount(E[:, 1], None, len(ao))
                 ao = 0.5 * ao + 0.5 * acc / np.maximum(cnt, 1)
             pc.ao = 0.40 + 0.60 * np.clip(ao, 0, 1) ** 1.35
+            if pc.mat == GLINT:
+                pc.ao[:] = 1.0                           # catch-lights stay pure white
     print(f'[ao] baked {sum(len(p.V) for n in names for p in parts[n])} vertices in {time.time() - t0:.1f}s')
 
 
@@ -1109,6 +1118,7 @@ def make_materials():
         b.inputs['Base Color'].default_value = (*col, 1.0)
         b.inputs['Metallic'].default_value = metal
         b.inputs['Roughness'].default_value = rough
+        m.use_backface_culling = True            # exported as single-sided: every shell is wound outward
         out[name] = m
     return out
 

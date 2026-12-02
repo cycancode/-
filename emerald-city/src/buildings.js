@@ -1,6 +1,7 @@
 // Procedural city: massing generator + one facade shader (curtain wall, ribbon, punched,
 // brick, fins, houses) with interior mapping, lit rooms, storefronts and fake skyline reflections.
 import * as THREE from 'three';
+import { hasBlockAssets, BLOCK } from './blocks.js';
 import { MB, rng, rectPts, chamferPts, ellipsePts, roundRectPts, smoothstep, lerp } from './util.js';
 import { H, aveX, stZ, N_AVE, N_ST, BLOCK_INSET, addCollider } from './world.js';
 import { patch } from './atmosphere.js';
@@ -328,7 +329,7 @@ export function createCity() {
   };
   const R = rng(206);
   const pick = (a) => a[Math.floor(R() * a.length)];
-  const beacons = [], lots = [], yards = [], housePlacements = [];
+  const beacons = [], lots = [], yards = [], housePlacements = [], blockPlacements = [], BLK = hasBlockAssets();
 
   const setStyle = (style, tint, glass, floorH, bayW, top) => {
     mb.set('aInfo', Math.floor(R() * 997), style, floorH, bayW).set('aTint', ...tint).set('aGlass', ...glass).set('aTop', top);
@@ -664,6 +665,23 @@ export function createCity() {
         if (j >= 20) h = Math.min(h, lerp(14, 30, R()));
         h = Math.max(h, 9);
         const brickBias = (j === 5 || j >= 20 || aveX(i) < 150) && h < 34 && R() < 0.75;
+        // low-rise lots: a row of Blender-built street buildings facing the avenue, when the assets are there
+        if (BLK && h < 23 && !whole) {
+          const len = l.z1 - l.z0, nb = Math.max(1, Math.round(len / BLOCK.w)), bw = len / nb, sx = bw / BLOCK.w;
+          const west = hx0 === x0, depth = Math.min(hx1 - hx0, BLOCK.d * 1.2), sz = depth / BLOCK.d;
+          if (sx > 0.72 && sx < 1.3) {
+            for (let b = 0; b < nb; b++) {
+              const type = Math.floor(R() * 3), bz = l.z0 + bw * (b + 0.5), bx = west ? hx0 + depth / 2 : hx1 - depth / 2;
+              const bx0 = bx - depth / 2, bx1 = bx + depth / 2, bz0 = bz - bw / 2, bz1 = bz + bw / 2;
+              const gy = Math.max(H(bx0, bz0), H(bx1, bz0), H(bx0, bz1), H(bx1, bz1)), gmin = Math.min(H(bx0, bz0), H(bx1, bz0), H(bx0, bz1), H(bx1, bz1));
+              blockPlacements.push({ x: bx, y: gy, z: bz, rot: west ? -Math.PI / 2 : Math.PI / 2, sx, sz, type, paint: Math.floor(R() * 8) });
+              // a stone footing takes up the slope of the street
+              if (gy - gmin > 0.05) { setStyle(2, [0.30, 0.29, 0.28], [0.10, 0.12, 0.15], 9, 9, 1); mb.prism(rectPts(bx0 + 0.05, bz0 + 0.05, bx1 - 0.05, bz1 - 0.05), gmin - 1.5, gy + 0.02, { vBase: gmin - 30 }); }
+              addCollider(bx0, bz0, bx1, bz1, gy + BLOCK.h[type]); lots.push({ x0: bx0, z0: bz0, x1: bx1, z1: bz1, h: BLOCK.h[type], g: gy });
+            }
+            continue;
+          }
+        }
         tower(l, h, brickBias ? { style: 3, blk: { x0, z0, x1, z1 } } : { blk: { x0, z0, x1, z1 } });
       }
     }
@@ -693,5 +711,5 @@ export function createCity() {
   const roofMesh = new THREE.Mesh(rf.build(), roofMat);
   roofMesh.castShadow = true; roofMesh.receiveShadow = true;
   const group = new THREE.Group(); group.add(mesh, roofMesh);
-  return { group, beacons, lots, yards, glows, housePlacements };
+  return { group, beacons, lots, yards, glows, housePlacements, blockPlacements };
 }

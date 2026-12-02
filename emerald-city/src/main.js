@@ -14,6 +14,7 @@ import { Errands } from './errands.js';
 import { ReflectionProbe } from './probe.js';
 import { Pearls } from './collect.js';
 import { Races } from './race.js';
+import { Particles } from './particles.js';
 import { Traffic } from './traffic.js';
 import { Pedestrians } from './pedestrians.js';
 import { Police } from './police.js';
@@ -87,6 +88,7 @@ function boot() {
   const errands = new Errands(scene);
   const pearls = new Pearls(scene, mtn.summit);
   const races = new Races(scene);
+  const fx = new Particles(scene);
   const probe = new ReflectionProbe(renderer, scene); probe.attach(player.root);
   const rig = new CameraRig(camera), flyCam = new FlightCam(camera), diveCam = new DiveCam(camera);
   const post = new Post(renderer, scene, camera);
@@ -409,10 +411,10 @@ function boot() {
       for (let i = 0; i < 2; i++) walker.update(sdt / 2, traffic, player);
       const ev = walker.event; walker.event = null;
       if (ev === 'hit') { hud.say(walker.ouch(), 3.5); sound.thud(0.9); }
-      else if (ev === 'bounce') sound.thud(0.5);
-      else if (ev === 'thud') { sound.thud(0.7); hud.say('Landed on the belly. It is built for that.', 3); }
-      else if (ev === 'splash') { sound.thud(0.5); hud.say('Dragons float. Good to know.', 3); }
-      else if (ev === 'land') sound.thud(0.18);
+      else if (ev === 'bounce') { sound.thud(0.5); fx.burst(8, walker.pos.x, walker.pos.y + 0.1, walker.pos.z, 2.2, 0.8, { size: 0.4, grow: 1.6, alpha: 0.22, shade: 0.4, life: 0.9 }); }
+      else if (ev === 'thud') { fx.burst(16, walker.pos.x, walker.pos.y + 0.1, walker.pos.z, 3.2, 1.0, { size: 0.5, grow: 2.0, alpha: 0.26, shade: 0.4, life: 1.2 }); sound.thud(0.7); hud.say('Landed on the belly. It is built for that.', 3); }
+      else if (ev === 'splash') { fx.burst(22, walker.pos.x, 0.1, walker.pos.z, 2.6, 5.5, { size: 0.3, grow: 0.9, alpha: 0.5, shade: 0.95, life: 0.9 }); sound.thud(0.5); hud.say('Dragons float. Good to know.', 3); }
+      else if (ev === 'land') { sound.thud(0.18); if (walker.surface !== 'water') fx.burst(5, walker.pos.x, walker.pos.y + 0.05, walker.pos.z, 1.4, 0.4, { size: 0.3, grow: 1.2, alpha: 0.16, shade: 0.45, life: 0.7 }); }
       if (walker.stepped) { walker.stepped = false; sound.step?.(walker.speed); }
       if (walker.speed > 4.5 && walker.onGround && (state.bumpT = (state.bumpT || 0) - sdt) < 0) { state.bumpT = 0.5; peds.startle(walker.pos.x, walker.pos.z, 1.6); }
     }
@@ -422,7 +424,7 @@ function boot() {
     if (fe.abductStart) hud.say('Uh oh.', 4); if (fe.abductEnd) { hud.say('Returned. Warranty void.', 5); player.lift = null; }
     if (fe.fled && mode === 'fly') hud.say('It saw you. It left.', 4);
     if (player.stunt) { const s = player.stunt; player.stunt = null; if (s.t > 1.05 && mode === 'drive' && !s.wet) hud.say(`${s.t > 2.6 ? 'HUGE AIR' : 'AIR'} ${s.t.toFixed(1)} s · ${Math.round(s.dist)} m${s.flips ? ` · ${s.flips} flip${s.flips > 1 ? 's' : ''}` : ''}${s.spins ? ` · ${s.spins * 360}° spin` : ''}${s.clean ? '' : ' · landed on the roof, mostly'}`, 5); }
-    if (player.splash) { player.splash = false; if (mode === 'drive') { hud.say('Not a boat.', 3.5); sound.thud(0.8); } }
+    if (player.splash) { fx.burst(40, player.pos.x, 0.2, player.pos.z, 5, 8, { size: 0.5, grow: 1.4, alpha: 0.55, shade: 0.95, life: 1.2 }); player.splash = false; if (mode === 'drive') { hud.say('Not a boat.', 3.5); sound.thud(0.8); } }
     if (player.inWater > 3.4 && mode === 'drive') { player.place(-1.75, clamp(player.pos.z, -900, 1600), 0); rig.snap(); state.flash = 1; hud.say('Towed out of Elliott Bay · $127 fee', 5); }
     if (player.pedHit) { police.addHeat(0.45 * player.pedHit); player.pedHit = 0; }
     state.heatT -= dt; if (player.hitCar) { player.hitCar = false; if (state.heatT <= 0) { police.addHeat(0.3); state.heatT = 1.2; } }
@@ -482,6 +484,19 @@ function boot() {
     if (QUALITY[state.quality].probe && (mode === 'drive' || mode === 'walk' || mode === 'photo' || mode === 'title')) { if (mode === 'drive' || !probe.on || frames % 4 === 0) probe.update(_b.copy(player.pos).setY(player.y + 0.9), [player.root]); }
     else probe.clear();
     glowU.uPx.value = state.bufH / (2 * Math.tan(camera.fov * Math.PI / 360));
+    // ---- smoke, spray, dust ----
+    if (mode === 'drive' && !player.air && player.inWater <= 0) {
+      const fxs = Math.sin(player.heading), fzs = Math.cos(player.heading), sp = player.speed;
+      const smoke = clamp((player.slip - 3.5) / 6, 0, 1) * clamp(sp / 8, 0, 1) + (player.input.hand && sp > 6 ? 0.5 : 0) + (player.input.boost && player.input.gas ? 0.25 : 0);
+      state.fxA = (state.fxA || 0) + sdt * (smoke * 70 + state.rain * clamp(sp / 20, 0, 1) * 60);
+      while (state.fxA > 1) {
+        state.fxA -= 1; const side = Math.random() < 0.5 ? 0.8 : -0.8, wx = player.pos.x - fxs * 1.35 + fzs * side, wz = player.pos.z - fzs * 1.35 - fxs * side;
+        if (Math.random() * (smoke * 70 + state.rain * 60 + 1e-3) < smoke * 70) fx.emit(wx, player.y + 0.15, wz, player.vel.x * 0.25 + (Math.random() - 0.5), 0.6 + Math.random() * 0.8, player.vel.z * 0.25 + (Math.random() - 0.5), { size: 0.5, grow: 2.8, alpha: 0.30, shade: 0.35, life: 1.3 + Math.random() * 0.8 });
+        else fx.emit(wx, player.y + 0.1, wz, player.vel.x * 0.55 + (Math.random() - 0.5) * 2, 1.2 + Math.random() * 1.6, player.vel.z * 0.55 + (Math.random() - 0.5) * 2, { size: 0.35, grow: 1.6, alpha: 0.22, shade: 0.75, life: 0.7 + Math.random() * 0.4 });
+      }
+    }
+    if (mode === 'fly' && plane.spray > 0.15) for (let k = 0; k < 3; k++) fx.emit(plane.pos.x + (Math.random() - 0.5) * 3, 0.3, plane.pos.z + (Math.random() - 0.5) * 3, plane.vel.x * 0.4 + (Math.random() - 0.5) * 4, 2 + Math.random() * 3 * plane.spray, plane.vel.z * 0.4 + (Math.random() - 0.5) * 4, { size: 0.8, grow: 3, alpha: 0.35, shade: 0.9, life: 1.1 });
+    fx.update(sdt, glowU.uPx.value);
     rain.visible = state.rain > 0.02;
 
     // ---------- post ----------
@@ -553,7 +568,7 @@ function boot() {
     if (s === 'fly') startFly(n); else if (s === 'dive') startDive(n); else if (s === 'photo') setMode('photo'); else if (s === 'walk') startWalk(); else startDrive();
     $('hud').classList.toggle('off', !playing(state.mode) || params.has('nohud')); $('title').classList.add('gone');
   } else setMode('title');
-  window.__g = { camera, atm, scene, player, plane, diver, errands, pearls, races, walker, walkCam, startWalk, diveCam, flyCam, hud, peds, police, fun, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
+  window.__g = { camera, atm, scene, player, plane, diver, errands, pearls, races, fx, walker, walkCam, startWalk, diveCam, flyCam, hud, peds, police, fun, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
   requestAnimationFrame((n) => { last = n; frame(n); });
   setTimeout(() => $('loading').classList.add('gone'), SHOT ? 0 : 350);
 }

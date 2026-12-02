@@ -37,12 +37,17 @@ vec3 fogColorDir(vec3 dir){
   float s = pow(max(dot(dir, uSunDir), 0.0), uFogP.w);
   return mix(uFogCol, uFogSun, s);
 }
+vec3 skyColor(vec3 dir, float q);
 vec3 applyFogK(vec3 col, vec3 wpos, float k){
   vec3 v = wpos - cameraPosition; float d = length(v); vec3 dir = v / max(d, 1e-4);
   float b = uFogP.y; float dy = dir.y; if (abs(dy) < 1e-4) dy = 1e-4;
   float od = k * uFogP.x * exp(-b * max(cameraPosition.y, 0.0)) * (1.0 - exp(-b * d * dy)) / (b * dy);
   float f = min(1.0 - exp(-od), uFogP.z);
-  return mix(col, fogColorDir(dir), f);
+  col = mix(col, fogColorDir(dir), f);
+  // the last stretch before the far plane dissolves into the sky itself, so the land has no visible rim
+  float rim = smoothstep(30000.0, 56000.0, d);
+  if (rim > 0.0) col = mix(col, skyColor(vec3(dir.x, 0.0, dir.z), 0.0), rim);
+  return col;
 }
 vec3 applyFog(vec3 col, vec3 wpos){ return applyFogK(col, wpos, 1.0); }
 

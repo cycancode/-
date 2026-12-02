@@ -11,6 +11,7 @@ export const PARK = { x0: 200, x1: 500, z0: -240, z1: 120 };       // Seattle Ce
 export const NEEDLE = { x: 350, z: -70 };
 export const KERRY = { x: 150, z: -690 };
 export const WHEEL = { x: -118, z: 905 };
+export const CAFE = { x: -25, z: 556 };        // Pudding's Boba, on the waterfront promenade
 export const RAINIER = { x: -900, z: 14500, r: 9000, h: 2800 };
 export const BOUNDS = { x0: -29.5, x1: 872, z0: -1012, z1: 1732 };
 export const LAMP_OFF = 8.7, LAMP_H = 8.6;

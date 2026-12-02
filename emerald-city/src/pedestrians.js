@@ -2,7 +2,7 @@
 // sidewalk routing with signal-obeying crossings, and slapstick (non-violent) reactions to the player's car.
 import * as THREE from 'three';
 import { MB, rng, lerp, clamp, smoothstep } from './util.js';
-import { H, aveX, stZ, N_AVE, N_ST, inPark, NEEDLE, KERRY, RAINIER, groundHeight } from './world.js';
+import { H, aveX, stZ, N_AVE, N_ST, inPark, NEEDLE, KERRY, RAINIER, CAFE, groundHeight } from './world.js';
 import { patch } from './atmosphere.js';
 import { parseGLB, mergeByMaterial } from './glb.js';
 import ASSETS from './assets.gen.js';
@@ -67,10 +67,12 @@ export function pedMaterial(rig = { sh: 1.43, el: 1.15, hip: 0.93, kn: 0.50 }, h
       ${hi ? 'attribute float aAO;' : ''}
       const float SH = ${f(rig.sh)}, EL = ${f(rig.el)}, HIP = ${f(rig.hip)}, KN = ${f(rig.kn)};
       vec3 rX(vec3 p, float a, float py){ float c = cos(a), s = sin(a), y = p.y - py; return vec3(p.x, py + y * c - p.z * s, y * s + p.z * c); }
-      float gLimb, gSw, gWalk, gCup, thL, thR, knL, knR, arL, arR, elL, elR;
+      float gLimb, gSw, gWalk, gCup, gBend, thL, thR, knL, knR, arL, arR, elL, elR;
       // joint angles for this citizen this frame; shared by the normal and the position
       void pedPose(){
         gLimb = floor(aRig.x + 0.5);
+        // elbows and knees bend over a few centimetres instead of hinging on a line
+        gBend = gLimb < 4.5 ? smoothstep(EL + 0.045, EL - 0.045, position.y) : smoothstep(KN + 0.055, KN - 0.055, position.y);
         float ph = uTime * aPed.y * 5.0 + aPed.x, walk = step(0.02, aPed.y), fl = aPed.z, var = aPed.w;
         float sw = sin(ph), cw = cos(ph), tw = uTime * 19.0 + aPed.x * 7.0;
         gSw = sw; gWalk = walk;
@@ -85,16 +87,16 @@ export function pedMaterial(rig = { sh: 1.43, el: 1.15, hip: 0.93, kn: 0.50 }, h
         arR = mix(arR, -0.25, gCup); elR = mix(elR, -1.32, gCup);
       }
       vec3 pedNormal(vec3 n){
-        float a = gLimb == 1.0 ? arL : gLimb == 2.0 ? arL + elL : gLimb == 3.0 ? arR : gLimb == 4.0 ? arR + elR : gLimb == 5.0 ? thL : gLimb == 6.0 ? thL + knL : gLimb == 7.0 ? thR : gLimb == 8.0 ? thR + knR : 0.0;
+        float a = gLimb < 0.5 ? 0.0 : gLimb < 2.5 ? arL + elL * gBend : gLimb < 4.5 ? arR + elR * gBend : gLimb < 6.5 ? thL + knL * gBend : thR + knR * gBend;
         float c = cos(a), s = sin(a); return vec3(n.x, n.y * c - n.z * s, n.y * s + n.z * c);
       }`,
     vertBegin: /* glsl */ `
       float limb = gLimb, zone = floor(aRig.y + 0.5), var = aPed.w;
       vec3 q = transformed;
-      if (limb == 1.0) q = rX(q, arL, SH); else if (limb == 2.0) q = rX(rX(q, elL, EL), arL, SH);
-      else if (limb == 3.0) q = rX(q, arR, SH); else if (limb == 4.0) q = rX(rX(q, elR, EL), arR, SH);
-      else if (limb == 5.0) q = rX(q, thL, HIP); else if (limb == 6.0) q = rX(rX(q, knL, KN), thL, HIP);
-      else if (limb == 7.0) q = rX(q, thR, HIP); else if (limb == 8.0) q = rX(rX(q, knR, KN), thR, HIP);
+      if (limb > 0.5) {
+        if (limb < 2.5) q = rX(rX(q, elL * gBend, EL), arL, SH); else if (limb < 4.5) q = rX(rX(q, elR * gBend, EL), arR, SH);
+        else if (limb < 6.5) q = rX(rX(q, knL * gBend, KN), thL, HIP); else q = rX(rX(q, knR * gBend, KN), thR, HIP);
+      }
       q.y += abs(gSw) * 0.028 * gWalk; q.x += gSw * 0.012 * gWalk * smoothstep(0.9, 1.5, q.y);
       // optional kit: collapse the pieces this citizen is not wearing
       if ((zone == 5.0 && fract(var * 3.7) < 0.58) || (zone == 6.0 && fract(var * 7.9) < 0.6) || (zone == 7.0 && fract(var * 11.3) < 0.72) || ((zone == 8.0 || (zone == 11.0 && limb == 4.0)) && gCup < 0.5)
@@ -182,6 +184,9 @@ export class Pedestrians {
     for (let i = 0; i < 9; i++) idle(lerp(120, 180, R()), KERRY.z + 9.6 + R() * 0.6, 0 + (R() - 0.5) * 0.5);
     for (let i = 0; i < 16; i++) { const a = R() * 6.283, r = lerp(22, 44, R()); idle(NEEDLE.x + Math.cos(a) * r, NEEDLE.z + Math.sin(a) * r, Math.atan2(-Math.cos(a), -Math.sin(a))); }
     for (let i = 0; i < 8; i++) { const a = R() * 6.283; idle(285 + Math.cos(a) * 19.5, 30 + Math.sin(a) * 19.5, Math.atan2(-Math.cos(a), -Math.sin(a))); }
+    // staff and regulars at Pudding's Boba
+    const cafe = (dx, dz, face) => { const p = this.make(null, 0, 1, 0); p.x = CAFE.x + dx; p.z = CAFE.z + dz; p.heading = face; p.fixed = true; p.y = H(CAFE.x, CAFE.z) + 0.17; this.peds.push(p); };
+    cafe(-3.2, -1.2, Math.PI / 2); cafe(-1.3, -2.6, -Math.PI / 2); cafe(-1.2, 0.6, -Math.PI / 2 + 0.3); cafe(0.3, 4.3, 0.2);
     // and one resident of the mountain
     this.squatch = this.make(null, 0, 1, 0); Object.assign(this.squatch, { x: RAINIER.x + 1450, z: RAINIER.z - 2350, heading: 2.2, fixed: true, scale: 1.55, squatch: true }); this.peds.push(this.squatch);
 

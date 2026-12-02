@@ -58,11 +58,11 @@ const FinalShader = {
       }
       // crepuscular light shafts: march toward the sun, gather unoccluded sky
       if (uShafts > 0.001) {
-        const int N = 28;
+        const int N = 36;
         vec2 d = (uSunScreen - uv);
         float dl = length(d * vec2(uAspect, 1.0));
         vec2 stp = d / float(N) * min(1.0, 0.75 / max(dl, 1e-3));
-        float j = h21(uv * 913.0 + fract(uTime) * 37.0);
+        float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));     // interleaved gradient noise: far less visible than white noise
         vec2 p = uv + stp * j; vec3 acc = vec3(0.0); float w = 1.0, ws = 0.0;
         for (int i = 0; i < N; i++) {
           vec3 s = texture2D(tDiffuse, clamp(p, 0.001, 0.999)).rgb;

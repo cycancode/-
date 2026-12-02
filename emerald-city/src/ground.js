@@ -358,7 +358,8 @@ float lampDist2(vec2 q){
     }
   }
   totalEmissiveRadiance += emis;
-  gSSR = clamp(wetAmt * smoothstep(0.4, 0.9, uWet) * 0.36 + pud * 0.62, 0.0, 0.92) * smoothstep(900.0, 250.0, camD);
+  // mirror-like only once it has actually rained; a merely damp street keeps its soft sky reflection
+  gSSR = clamp(wetAmt * 0.36 + pud * 0.62, 0.0, 0.92) * smoothstep(0.42, 0.9, uWet) * smoothstep(900.0, 250.0, camD);
 }
 `,
   });

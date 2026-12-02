@@ -13,6 +13,7 @@ import { Walker, WalkCam } from './hero.js';
 import { Errands } from './errands.js';
 import { ReflectionProbe } from './probe.js';
 import { Pearls } from './collect.js';
+import { Races } from './race.js';
 import { Traffic } from './traffic.js';
 import { Pedestrians } from './pedestrians.js';
 import { Police } from './police.js';
@@ -85,6 +86,7 @@ function boot() {
   const fun = createFun(scene, props.ferry);
   const errands = new Errands(scene);
   const pearls = new Pearls(scene, mtn.summit);
+  const races = new Races(scene);
   const probe = new ReflectionProbe(renderer, scene); probe.attach(player.root);
   const rig = new CameraRig(camera), flyCam = new FlightCam(camera), diveCam = new DiveCam(camera);
   const post = new Post(renderer, scene, camera);
@@ -440,6 +442,8 @@ function boot() {
       const who = mode === 'drive' ? player : mode === 'walk' ? walker : null;
       const ev = errands.update(sdt, t, who ? who.pos : null, who ? who.speed : 0);
       if (ev) { hud.say(ev.say, ev.secs); if (ev.paid) sound.chime?.(); else if (ev.failed) sound.thud(0.4); }
+      const rv = races.update(sdt, mode === 'drive' ? player : null);
+      if (rv) { if (rv.say) hud.say(rv.say, rv.secs); if (rv.good) sound.chime?.(); }
       const whoP = mode === 'walk' ? walker.pos : mode === 'drive' ? _a.copy(player.pos).setY(player.y + 0.6) : mode === 'dive' ? diver.pos : mode === 'fly' ? plane.pos : null;
       const got = pearls.update(t, whoP, mode === 'fly' ? 14 : mode === 'drive' ? 3 : 2.2);
       if (got) { sound.chime?.(); hud.say(pearls.found === pearls.total ? `Golden pearl from ${got.name} · that is all ${pearls.total}. The city is yours.` : `Golden pearl from ${got.name} · ${pearls.found} of ${pearls.total}`, 6); }
@@ -498,9 +502,9 @@ function boot() {
     // ---------- HUD ----------
     if (mode === 'drive') {
       hudO.x = player.pos.x; hudO.z = player.pos.z; hudO.heading = player.heading; hudO.big = Math.round(Math.abs(player.vf) * 2.237); hudO.unit = 'MPH';
-      hudO.chip = player.vf < -0.5 ? 'R' : Math.abs(player.vf) < 0.3 ? 'N' : 'D'; hudO.air = false; hudO.range = 420; hudO.target = errands.target();
+      hudO.chip = player.vf < -0.5 ? 'R' : Math.abs(player.vf) < 0.3 ? 'N' : 'D'; hudO.air = false; hudO.range = 420; hudO.target = races.target() || errands.target();
       const nb2 = Math.round(player.nitro * 6);
-      hudO.sub = `${errands.status()}   ${police.stars ? '★'.repeat(police.stars) + '☆'.repeat(3 - police.stars) + '   ' : ''}${peds.hits ? `BOWLED ${peds.hits}   ` : ''}NITRO ${'▮'.repeat(nb2)}${'▯'.repeat(6 - nb2)}`;
+      hudO.sub = `${races.active >= 0 ? races.status() : errands.status()}   ${police.stars ? '★'.repeat(police.stars) + '☆'.repeat(3 - police.stars) + '   ' : ''}${peds.hits ? `BOWLED ${peds.hits}   ` : ''}NITRO ${'▮'.repeat(nb2)}${'▯'.repeat(6 - nb2)}`;
       hud.update(dt, hudO, atm, skyName());
     } else if (mode === 'fly') {
       const agl = plane.pos.y - KEEL - Math.max(groundHeight(plane.pos.x, plane.pos.z), 0);
@@ -549,7 +553,7 @@ function boot() {
     if (s === 'fly') startFly(n); else if (s === 'dive') startDive(n); else if (s === 'photo') setMode('photo'); else if (s === 'walk') startWalk(); else startDrive();
     $('hud').classList.toggle('off', !playing(state.mode) || params.has('nohud')); $('title').classList.add('gone');
   } else setMode('title');
-  window.__g = { camera, atm, scene, player, plane, diver, errands, pearls, walker, walkCam, startWalk, diveCam, flyCam, hud, peds, police, fun, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
+  window.__g = { camera, atm, scene, player, plane, diver, errands, pearls, races, walker, walkCam, startWalk, diveCam, flyCam, hud, peds, police, fun, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
   requestAnimationFrame((n) => { last = n; frame(n); });
   setTimeout(() => $('loading').classList.add('gone'), SHOT ? 0 : 350);
 }

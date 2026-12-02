@@ -39,6 +39,8 @@ Things to try:
 
 - Run bubble tea. A gold beam marks a shop with an order waiting; get it to the green beam before the ice melts.
   The radar points the way, and it works by car or on foot.
+- Race the clock. Three time trials start at the white chequered beams (Belltown, Kerry Park, Pioneer Square):
+  drive in, then through the rings. Best times are kept on your device.
 - Find the twelve golden pearls. Each sits under a thin gold beam: on rooftops, on top of the Space Needle, at the
   summit of Rainier. Some you can only reach by parachute or by gliding.
 - Land a parachute on a roof or on the Space Needle, then walk to the edge, jump and glide down.
@@ -119,6 +121,8 @@ src/
   police.js, fun.js   the law; ramps, saucer, rubber duck, gulls
   yards.js        fences, paths, sheds, beds and shrubs for the residential lots
   errands.js      the bubble-tea delivery loop
+  race.js         time trials
+  collect.js      golden pearls
   probe.js        moving reflection probe for the hero car
   viewer.js       model viewer (?view=...)
   vehicle.js      player handling, collisions, camera rig

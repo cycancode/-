@@ -37,6 +37,9 @@ Four ways to move through the city, switchable at any time:
 
 Things to try:
 
+- Follow *Pudding's Big Day*, the six objectives shown under the district name: a walk to the café, a delivery by
+  car, a flight over the Needle, a parachute into Seattle Center, a glide to the bullseye, and the summit of Rainier.
+
 - Run bubble tea. A gold beam marks a shop with an order waiting; get it to the green beam before the ice melts.
   The radar points the way, and it works by car or on foot.
 - Race the clock. Three time trials start at the white chequered beams (Belltown, Kerry Park, Pioneer Square):
@@ -126,6 +129,7 @@ src/
   blocks.js       low-rise street buildings (instanced Blender models)
   particles.js    tyre smoke, spray, dust, splashes
   cafe.js         Pudding's Boba, the walk-in café
+  story.js        Pudding's Big Day, the guided objective chain
   race.js         time trials
   collect.js      golden pearls
   probe.js        moving reflection probe for the hero car
@@ -142,6 +146,6 @@ src/
 
 ## Limits
 
-This is a vertical slice, not a full game: one interior, three small activities and no story, traffic keeps to straight lanes,
+This is a vertical slice, not a full game: one interior, a six-step guided chain and three small activities, traffic keeps to straight lanes,
 and the city is an impression of Seattle rather than a survey of it. Detail steps down automatically if the frame
 rate drops; pick a level by hand on the title screen to stop that.

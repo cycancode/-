@@ -612,7 +612,7 @@ function boot() {
       const who = mode === 'drive' ? player : mode === 'walk' ? walker : null;
       const ev = errands.update(sdt, t, who ? who.pos : null, who ? who.speed : 0);
       if (ev) { hud.say(ev.say, ev.secs); if (ev.paid) sound.chime?.(); else if (ev.failed) sound.thud(0.4); }
-      if (playing(mode)) { const sl = story.update({ mode, walker, player, plane, diver, needleBase: needle.base }); if (sl) { hud.say(sl, 9); sound.chime?.(); } }
+      if (playing(mode)) { const sl = story.update({ mode, walker, player, plane, diver, needleBase: needle.base, dev: state.dev }); if (sl) { hud.say(sl, 9); sound.chime?.(); } }
       const rv = races.update(sdt, mode === 'drive' ? player : null);
       if (rv) { if (rv.say) hud.say(rv.say, rv.secs); if (rv.good) sound.chime?.(); }
       const whoP = mode === 'walk' ? walker.pos : mode === 'drive' ? _a.copy(player.pos).setY(player.y + 0.6) : mode === 'dive' ? diver.pos : mode === 'fly' ? plane.pos : null;

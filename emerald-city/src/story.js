@@ -3,6 +3,16 @@
 import { CAFE, KERRY, NEEDLE, PARK } from './world.js';
 
 const KEY = 'ec-story';
+// the hints are written for the keyboard; on a gamepad or a phone the same advice names their buttons
+const SAY_AS = {
+  pad: [['F 下车', 'Y 下车'], ['按 F 上车', '按 Y 上车'], ['R 把车叫过来', '十字键↓ 把车叫过来'], ['M 打开地图', 'View 打开地图'], ['按 G 开水上飞机（或者 Esc 菜单里选）', 'Menu 菜单里选「开水上飞机」'],
+    ['Esc 菜单', 'Menu 菜单'], ['按 J 跳伞', '按 RB 跳伞'], ['空格 开伞', 'A 开伞'], ['A/D 转向', '左摇杆转向'], ['按住 S 拉平', '左摇杆往后拉平'], ['按空格从这里步行', '按 A 从这里步行'],
+    ['按住空格可以滑翔', '按住 A 可以滑翔'], ['按 G 开飞机，再按 J 跳伞', 'Menu 菜单里选「跳伞」'], ['按 5 从山顶上空重新跳', 'Menu 菜单里选「跳伞」'], ['按 J 跳伞，再按 5 选山顶', 'Menu 菜单里选「跳伞」，再到山顶上空']],
+  touch: [['F 下车', '点「下车」'], ['按 F 上车', '点「上车」'], [' · R 把车叫过来', ''], ['M 打开地图', '点「地图」'], ['按 G 开水上飞机（或者 Esc 菜单里选）', '「菜单」里选「开水上飞机」'],
+    ['Esc 菜单里选', '「菜单」里选'], ['按 J 跳伞', '点「跳伞」'], ['空格 开伞', '点「开伞」'], ['A/D 转向', '摇杆转向'], ['按住 S 拉平', '摇杆往下拉平'], ['按空格从这里步行', '点「步行」'],
+    ['按住空格可以滑翔', '按住「跳」可以滑翔'], ['按 G 开飞机，再按 J 跳伞', '「菜单」里选「跳伞」'], ['按 5 从山顶上空重新跳', '「菜单」里选「跳伞」'], ['按 J 跳伞，再按 5 选山顶', '「菜单」里选「跳伞」']],
+};
+const asDevice = (t, dev) => { for (const [a, b] of SAY_AS[dev] || []) t = t.split(a).join(b); return t; };
 const near = (p, x, z, r) => Math.hypot(p.x - x, p.z - z) < r;
 
 export class Story {
@@ -31,11 +41,11 @@ export class Story {
   restart() { this.i = 0; this.shown = ''; try { localStorage.removeItem(KEY); } catch { /* fine */ } }
   /** Returns a line for the HUD toast when a step completes. */
   update(c) {
-    const key = this.i + c.mode;
+    const key = this.i + c.mode + (c.dev || '');
     if (this.shown !== key) {
       this.shown = key;
       this.el.innerHTML = this.finished ? '<span class="lab">主线完成</span>这座城是你的了，随便逛'
-        : `<span class="lab">主线 ${this.i + 1}/${this.steps.length}</span>${this.steps[this.i].text}<span class="sub">${this.steps[this.i].hint(c.mode)}</span>`;
+        : `<span class="lab">主线 ${this.i + 1}/${this.steps.length}</span>${this.steps[this.i].text}<span class="sub">${asDevice(this.steps[this.i].hint(c.mode), c.dev)}</span>`;
     }
     if (this.finished) return null;
     const s = this.steps[this.i];

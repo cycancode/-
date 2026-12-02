@@ -2,7 +2,7 @@
 // sidewalk routing with signal-obeying crossings, and slapstick (non-violent) reactions to the player's car.
 import * as THREE from 'three';
 import { MB, rng, lerp, clamp, smoothstep } from './util.js';
-import { H, aveX, stZ, N_AVE, N_ST, inPark, NEEDLE, KERRY, RAINIER, CAFE, groundHeight } from './world.js';
+import { H, aveX, stZ, N_AVE, N_ST, inPark, NEEDLE, KERRY, RAINIER, SHOPS, groundHeight } from './world.js';
 import { patch } from './atmosphere.js';
 import { parseGLB, mergeByMaterial } from './glb.js';
 import ASSETS from './assets.gen.js';
@@ -185,8 +185,11 @@ export class Pedestrians {
     for (let i = 0; i < 16; i++) { const a = R() * 6.283, r = lerp(22, 44, R()); idle(NEEDLE.x + Math.cos(a) * r, NEEDLE.z + Math.sin(a) * r, Math.atan2(-Math.cos(a), -Math.sin(a))); }
     for (let i = 0; i < 8; i++) { const a = R() * 6.283; idle(285 + Math.cos(a) * 19.5, 30 + Math.sin(a) * 19.5, Math.atan2(-Math.cos(a), -Math.sin(a))); }
     // staff and regulars at Pudding's Boba
-    const cafe = (dx, dz, face) => { const p = this.make(null, 0, 1, 0); p.x = CAFE.x + dx; p.z = CAFE.z + dz; p.heading = face; p.fixed = true; p.y = H(CAFE.x, CAFE.z) + 0.17; this.peds.push(p); };
-    cafe(-3.2, -1.2, Math.PI / 2); cafe(-1.3, -2.6, -Math.PI / 2); cafe(-1.2, 0.6, -Math.PI / 2 + 0.3); cafe(0.3, 4.3, 0.2);
+    for (const S of SHOPS) {
+      let y0 = -1e9; for (const [dx, dz] of [[-4, -6.5], [4, -6.5], [-4, 6.5], [4, 6.5], [0, 0]]) y0 = Math.max(y0, H(S.x + dx, S.z + dz));
+      const cafe = (dx, dz, face) => { const p = this.make(null, 0, 1, 0); p.x = S.x + dx; p.z = S.z + dz; p.heading = face; p.fixed = true; p.y = y0 + 0.17; this.peds.push(p); };
+      cafe(-3.2, -1.2, Math.PI / 2); cafe(-1.3, -2.6, -Math.PI / 2); cafe(-1.2, 0.6, -Math.PI / 2 + 0.3); cafe(0.3, 4.3, 0.2);
+    }
     // and one resident of the mountain
     this.squatch = this.make(null, 0, 1, 0); Object.assign(this.squatch, { x: RAINIER.x + 1450, z: RAINIER.z - 2350, heading: 2.2, fixed: true, scale: 1.55, squatch: true }); this.peds.push(this.squatch);
 

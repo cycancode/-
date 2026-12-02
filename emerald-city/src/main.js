@@ -17,6 +17,7 @@ import { Races } from './race.js';
 import { Particles } from './particles.js';
 import { Story } from './story.js';
 import { buildCityHeights } from './skyvis.js';
+import { updateShopLight } from './cafe.js';
 import { Traffic } from './traffic.js';
 import { Pedestrians } from './pedestrians.js';
 import { Police } from './police.js';
@@ -486,6 +487,7 @@ function boot() {
     else if (mode === 'dive') _focus.copy(diver.pos);
     else if (mode === 'walk') _focus.copy(walker.pos);
     else { camera.getWorldDirection(_a); _focus.copy(camera.position).addScaledVector(_a, 90); _focus.y = Math.max(H(_focus.x, _focus.z), 0); }
+    updateShopLight(_focus);
     atm.updateEnv(); atm.update(camera, _focus);
     // the car's own view of the street, for its paint, glass and chrome
     if (!NORENDER && QUALITY[state.quality].probe && (mode === 'drive' || mode === 'walk' || mode === 'photo' || mode === 'title')) { if (mode === 'drive' || !probe.on || frames % 4 === 0) probe.update(_b.copy(player.pos).setY(player.y + 0.9), [player.root]); }

@@ -44,8 +44,8 @@ Things to try:
   The radar points the way, and it works by car or on foot.
 - Race the clock. Three time trials start at the white chequered beams (Belltown, Kerry Park, Pioneer Square):
   drive in, then through the rings. Best times are kept on your device.
-- Walk into Pudding's Boba on the waterfront promenade (just north of Pike Street). It is a real room: counter,
-  menu, tables, people. Dragons drink free.
+- Walk into the shops on the waterfront promenade: Pudding's Boba (just north of Pike Street), Emerald Books
+  further south and Rainier Records up toward Belltown. They are real rooms: counter, shelves, tables, people.
 - Find the twelve golden pearls. Each sits under a thin gold beam: on rooftops, on top of the Space Needle, at the
   summit of Rainier. Some you can only reach by parachute or by gliding.
 - Land a parachute on a roof or on the Space Needle, then walk to the edge, jump and glide down.
@@ -130,7 +130,7 @@ src/
   blocks.js       low-rise street buildings (instanced Blender models)
   skyvis.js       city height map for sky visibility and bounce light
   particles.js    tyre smoke, spray, dust, splashes
-  cafe.js         Pudding's Boba, the walk-in café
+  cafe.js         the walk-in shops on the promenade
   story.js        Pudding's Big Day, the guided objective chain
   race.js         time trials
   collect.js      golden pearls
@@ -155,6 +155,6 @@ runs the game without drawing, so it finishes in about a minute on a machine wit
 
 ## Limits
 
-This is a vertical slice, not a full game: one interior, a six-step guided chain and three small activities, traffic keeps to straight lanes,
+This is a vertical slice, not a full game: three small interiors, a six-step guided chain and three small activities, traffic keeps to straight lanes,
 and the city is an impression of Seattle rather than a survey of it. Detail steps down automatically if the frame
 rate drops; pick a level by hand on the title screen to stop that.

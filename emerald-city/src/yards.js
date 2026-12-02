@@ -1,0 +1,179 @@
+// Queen Anne yards: what makes a row of houses a neighbourhood. White picket fences and front paths on the street
+// side; cedar board fences enclosing the back gardens; patios, sheds, raised beds and shrubs behind them.
+// Everything is flat quads with the detail drawn in the shader (pickets and board gaps are cut out analytically).
+import * as THREE from 'three';
+import { H, addCollider } from './world.js';
+import { patch } from './atmosphere.js';
+import { rng, lerp, splitInstanced } from './util.js';
+
+export function createYards(placements) {
+  const R = rng(1962), P = [], N = [], U = [], K = [], I = [];
+  const quad = (a, b, c, d, uv, kind) => {
+    const k = P.length / 3, ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    for (const p of [a, b, c, d]) { P.push(p[0], p[1], p[2]); N.push(nx, ny, nz); K.push(kind); }
+    U.push(uv[0], uv[1], uv[2], uv[1], uv[2], uv[3], uv[0], uv[3]);
+    I.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  };
+  // a fence run following the ground, in panels of about two metres
+  const fence = (x0, z0, x1, z1, h, kind, solid = true) => {
+    const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / 2.2)); if (len < 0.4) return;
+    for (let i = 0; i < n; i++) {
+      const t0 = i / n, t1 = (i + 1) / n, ax = lerp(x0, x1, t0), az = lerp(z0, z1, t0), bx = lerp(x0, x1, t1), bz = lerp(z0, z1, t1), ay = H(ax, az) - 0.05, by = H(bx, bz) - 0.05;
+      quad([ax, ay, az], [bx, by, bz], [bx, by + h + 0.05, bz], [ax, ay + h + 0.05, az], [t0 * len, -0.05, t1 * len, h], kind);
+    }
+    if (solid) addCollider(Math.min(x0, x1) - 0.08, Math.min(z0, z1) - 0.08, Math.max(x0, x1) + 0.08, Math.max(z0, z1) + 0.08, Math.max(H(x0, z0), H(x1, z1)) + h);
+  };
+  // a slab lying on the ground (paths, patios), following the slope
+  const slab = (x0, z0, x1, z1, kind, lift = 0.035) => {
+    const y = (x, z) => H(x, z) + lift;
+    quad([x0, y(x0, z1), z1], [x1, y(x1, z1), z1], [x1, y(x1, z0), z0], [x0, y(x0, z0), z0], [0, 0, x1 - x0, z1 - z0], kind);
+  };
+  const box = (cx, cz, w, d, y0, h, sideKind, topKind) => {
+    const x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2, y1 = y0 + h;
+    quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, w, h], sideKind); quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, w, h], sideKind);
+    quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [0, 0, d, h], sideKind); quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [0, 0, d, h], sideKind);
+    if (topKind >= 0) quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 0, w, d], topKind);
+  };
+  const shrubs = [];
+  const done = new Set();
+  for (const p of placements) {
+    const L = p.lot; if (!L) continue;
+    const f = p.face, xF = f < 0 ? L.x0 : L.x1, xB = f < 0 ? L.x1 : L.x0, hf = p.x + f * 6.3;     // street edge, back edge, house front line
+    const fx = xF - f * 0.35;
+    // picket fence along the street with a gate gap at the path, and short returns to the house line
+    fence(fx, L.z0 + 0.15, fx, p.z - 0.85, 0.98, 0); fence(fx, p.z + 0.85, fx, L.z1 - 0.15, 0.98, 0);
+    for (const [line, z] of [[L.z0, L.z0 + 0.12], [L.z1, L.z1 - 0.12]]) {
+      const key = Math.round(xF * 4) + ':' + Math.round(line * 4); if (done.has(key)) continue; done.add(key);
+      fence(fx, z, hf, z, 0.98, 0);
+      fence(hf, z, xB, z, 1.75, 1);                                  // cedar boards from the house line back
+    }
+    if (f < 0) fence(xB, L.z0, xB, L.z1, 1.75, 1);                   // rear fence shared with the lot behind
+    // front path and a patio behind the house
+    slab(Math.min(xF, hf), p.z - 0.65, Math.max(xF, hf), p.z + 0.65, 2);
+    const bx = p.x - f * 6.3, pw = lerp(3.2, 4.6, R()), pd = lerp(4, 6.5, R()), pz0 = p.z + (R() - 0.5) * 3;
+    slab(Math.min(bx, bx - f * pw), pz0 - pd / 2, Math.max(bx, bx - f * pw), pz0 + pd / 2, 2);
+    // garden shed, raised beds
+    if (R() < 0.42) {
+      const sx = xB + f * lerp(2.4, 4.5, R()), sz = R() < 0.5 ? L.z0 + 2.6 : L.z1 - 2.6, y0 = Math.min(H(sx - 1.3, sz - 1.6), H(sx + 1.3, sz + 1.6)) - 0.1, w = 2.6, d = 3.2, h = 2.1;
+      box(sx, sz, w, d, y0, h + 0.1, 5, -1);
+      // pitched roof, ridge along z
+      const e = 0.2, yr = y0 + h + 0.1, rp = 0.7;
+      quad([sx - w / 2 - e, yr, sz + d / 2 + e], [sx, yr + rp, sz + d / 2 + e], [sx, yr + rp, sz - d / 2 - e], [sx - w / 2 - e, yr, sz - d / 2 - e], [0, 0, 1.6, d], 6);
+      quad([sx, yr + rp, sz + d / 2 + e], [sx + w / 2 + e, yr, sz + d / 2 + e], [sx + w / 2 + e, yr, sz - d / 2 - e], [sx, yr + rp, sz - d / 2 - e], [0, 0, 1.6, d], 6);
+      addCollider(sx - w / 2, sz - d / 2, sx + w / 2, sz + d / 2, yr + rp * 0.5);
+    }
+    if (R() < 0.6) {
+      const n = 1 + Math.floor(R() * 3);
+      for (let i = 0; i < n; i++) { const cx = p.x - f * lerp(10.5, 13.5, R()), cz = lerp(L.z0 + 2.5, L.z1 - 2.5, (i + 0.5) / n); box(cx, cz, 1.2, 2.6, H(cx, cz) - 0.15, 0.48, 3, 4); }
+    }
+    // shrubs along the front of the house, by the gate and in the back corners
+    const sh = (x, z, s) => shrubs.push({ x, z, s, c: R() });
+    for (let i = 0; i < 3; i++) if (R() < 0.8) { const z = p.z + (R() < 0.5 ? -1 : 1) * lerp(2.0, 5.2, R()); sh(hf + f * lerp(0.6, 1.1, R()), z, lerp(0.55, 1.0, R())); }
+    if (R() < 0.5) sh(fx - f * 0.9, p.z + (R() < 0.5 ? -1.9 : 1.9), lerp(0.5, 0.75, R()));
+    if (R() < 0.7) sh(xB + f * lerp(1.2, 2.2, R()), lerp(L.z0 + 1.5, L.z1 - 1.5, R()), lerp(0.9, 1.5, R()));
+    if (R() < 0.5) sh(p.x - f * lerp(8, 16, R()), R() < 0.5 ? L.z0 + 1.2 : L.z1 - 1.2, lerp(0.7, 1.2, R()));
+  }
+
+  const group = new THREE.Group(); if (!P.length) return group;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  geo.setAttribute('aUv', new THREE.Float32BufferAttribute(U, 2)); geo.setAttribute('aKind', new THREE.Float32BufferAttribute(K, 1)); geo.setIndex(I);
+  const mat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide }), {
+    vertPars: `attribute vec2 aUv; attribute float aKind; varying vec2 vQ; flat varying float vKind;`,
+    vert: `vQ = aUv; vKind = aKind;`,
+    fragPars: `varying vec2 vQ; flat varying float vKind;`,
+    frag: /* glsl */ `
+      float k = floor(vKind + 0.5); vec2 q = vQ; vec3 c = vec3(0.5); float rg = 0.8;
+      float near = smoothstep(90.0, 20.0, length(vWPos - cameraPosition));
+      if (k < 0.5) {
+        // white pickets with pointed tops on two rails
+        float pk = fract(q.x / 0.15) / 0.62;
+        bool rail = abs(q.y - 0.30) < 0.045 || abs(q.y - 0.72) < 0.045;
+        // far away a picket is thinner than a pixel: stop cutting gaps and let the fence read as a pale band
+        float far = smoothstep(0.035, 0.10, fwidth(q.x));
+        if (q.y > 0.98 - abs(min(pk, 1.0) - 0.5) * 0.18 * (1.0 - far) - 0.03 * far || (pk > 1.0 && !rail && far < 0.5)) discard;
+        float pid = floor(q.x / 0.15);
+        c = vec3(0.80, 0.80, 0.76) * (0.90 + 0.10 * hash11(pid * 3.7)) * (pk > 1.0 ? 0.72 : 0.84 + 0.16 * smoothstep(0.0, 0.2, min(pk, 1.0 - pk)));
+        c *= mix(0.72, 1.0, smoothstep(0.0, 0.22, q.y));                    // splash-back grime
+        c = mix(c, vec3(0.80, 0.80, 0.76) * 0.72, far);
+        rg = 0.6;
+      } else if (k < 1.5) {
+        // cedar boards, dog-eared, each its own tone, grain running up
+        float b = floor(q.x / 0.14), bf = fract(q.x / 0.14), h1 = hash11(b * 7.31);
+        float ear = max(0.0, abs(bf - 0.5) - 0.34) * 0.5;
+        if (q.y > 1.75 - 0.02 * h1 - ear) discard;
+        c = mix(vec3(0.27, 0.17, 0.10), vec3(0.44, 0.31, 0.19), h1) * (0.72 + 0.56 * vnoise(vec2(q.x * 26.0 + h1 * 9.0, q.y * 1.7)));
+        c = mix(c, vec3(0.34, 0.34, 0.32), 0.35 * hash11(b * 2.3 + 5.0));     // weathered silver here and there
+        c *= mix(0.45, 1.0, smoothstep(0.0, 0.07, min(bf, 1.0 - bf)) * near + 1.0 - near);
+        c *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.012, abs(q.y - 1.45))) * near;   // nail line
+        c *= mix(0.7, 1.0, smoothstep(0.0, 0.3, q.y));
+        rg = 0.9;
+      } else if (k < 2.5) {
+        // concrete paths and patios
+        float j = 1.0 - smoothstep(0.0, 0.02, abs(fract(q.x / 1.2 + 0.5) - 0.5) * 1.2) * smoothstep(0.0, 0.02, abs(fract(q.y / 1.2 + 0.5) - 0.5) * 1.2);
+        c = vec3(0.34, 0.33, 0.31) * (0.66 + 0.68 * detail2(vWPos.xz, 1.3).g) * (1.0 - 0.4 * j * near);
+        rg = 0.85;
+      } else if (k < 3.5) {
+        c = mix(vec3(0.20, 0.13, 0.08), vec3(0.30, 0.21, 0.13), vnoise(vec2(q.x * 3.0, q.y * 30.0)));                 // sleepers round a raised bed
+        c *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.012, abs(fract(q.y / 0.16) - 0.5) * 0.16));
+      } else if (k < 4.5) {
+        // soil and rows of greens
+        float row = smoothstep(0.25, 0.1, abs(fract(q.x / 0.4) - 0.5)) * step(0.3, vnoise(vec2(floor(q.x / 0.4) * 3.1, q.y * 3.0)));
+        float lf = detail2(vWPos.xz, 0.7).b;
+        c = mix(vec3(0.07, 0.05, 0.035) * (0.6 + 0.8 * detail2(vWPos.xz, 0.9).r), mix(vec3(0.05, 0.16, 0.03), vec3(0.20, 0.36, 0.08), lf), row * smoothstep(0.3, 0.55, lf + 0.2));
+        rg = 0.95;
+      } else if (k < 5.5) {
+        // shed: painted lap siding, a door on the long side
+        float lap = fract(q.y / 0.16);
+        c = vec3(0.50, 0.52, 0.48) * (0.80 + 0.20 * lap) * (0.9 + 0.2 * vnoise(q * vec2(2.0, 9.0)));
+        float door = step(abs(q.x - 1.3), 0.45) * step(q.y, 1.85) * step(2.9, q.x + 1.7);
+        c = mix(c, vec3(0.20, 0.25, 0.22), door);
+      } else {
+        // shed roof: three-tab shingles
+        vec2 sq = vec2(q.y / 0.3 + 0.5 * floor(q.x / 0.14), q.x / 0.14); vec2 sf = fract(sq);
+        c = vec3(0.085, 0.085, 0.09) * (0.75 + 0.5 * hash21(floor(sq))) * (0.7 + 0.3 * smoothstep(0.0, 0.25, sf.y)) * (0.8 + 0.2 * smoothstep(0.0, 0.06, sf.x));
+        rg = 0.95;
+      }
+      diffuseColor.rgb = c; roughnessFactor = rg; gAmbOcc = 0.85; gEnvOcc = 0.5;`,
+    key: 'yards',
+  });
+  const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = true; mesh.receiveShadow = true;
+  group.add(mesh);
+
+  // shrubs: lumpy mounds, some in flower
+  if (shrubs.length) {
+    const sg = new THREE.IcosahedronGeometry(1, 3), sp = sg.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < sp.count; i++) {
+      v.fromBufferAttribute(sp, i); const n = v.clone().normalize();
+      const d = 1 + 0.16 * Math.sin(n.x * 7.1 + n.y * 3.3) * Math.cos(n.z * 6.3 + n.y * 2.1) + 0.10 * Math.sin(n.x * 13.0 + n.z * 11.0 + n.y * 9.0);
+      v.copy(n).multiplyScalar(d); v.y = v.y * 0.78 + 0.55; if (v.y < 0) v.y = 0; sp.setXYZ(i, v.x, v.y, v.z);
+    }
+    sg.computeVertexNormals();
+    const sm = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), {
+      vertPars: `varying vec3 vLp; flat varying vec3 vTint;`, vertBegin: `vLp = position; vTint = instanceColor;`,
+      fragPars: `varying vec3 vLp; flat varying vec3 vTint;`,
+      frag: /* glsl */ `
+        vec3 wn = normalize(vWNrm);
+        vec4 d = triDetail(vWPos, wn, 0.45);
+        float lf = d.b, cl = vnoise(vWPos.xz * 5.0 + vWPos.y * 4.0);
+        vec3 c = mix(vec3(0.018, 0.055, 0.016), vec3(0.11, 0.24, 0.05), lf * (0.55 + 0.6 * cl));
+        // flowers: clusters toward the top, in the plant's own colour (green tint means none)
+        float bloom = step(0.25, vTint.r + vTint.b - vTint.g) * smoothstep(0.62, 0.74, triDetail(vWPos, wn, 0.9).a * 0.6 + 0.4 * vnoise(vWPos.xz * 9.0 + vWPos.y * 7.0)) * smoothstep(0.2, 0.7, vLp.y);
+        c = mix(c, vTint, bloom);
+        c *= mix(0.35, 1.0, smoothstep(0.0, 0.9, vLp.y));                       // dark inside and underneath
+        normal = normalize(normal + (vec3(lf, cl, d.a) - 0.5) * 0.9);
+        diffuseColor.rgb = c; gAmbOcc = mix(0.45, 1.0, smoothstep(0.0, 1.0, vLp.y)); gEnvOcc = 0.3;`,
+      key: 'shrub',
+    });
+    const im = new THREE.InstancedMesh(sg, sm, shrubs.length), m = new THREE.Matrix4(), col = new THREE.Color();
+    const FLOWERS = [[0.55, 0.12, 0.42], [0.30, 0.32, 0.75], [0.80, 0.70, 0.75], [0.75, 0.25, 0.20], [0.85, 0.75, 0.25]];
+    shrubs.forEach((s, i) => {
+      m.makeRotationY(s.c * 40).scale(new THREE.Vector3(s.s * (0.9 + 0.3 * ((s.c * 7) % 1)), s.s, s.s)).setPosition(s.x, H(s.x, s.z) - 0.08, s.z); im.setMatrixAt(i, m);
+      const fl = s.c < 0.45 ? FLOWERS[Math.floor(s.c / 0.45 * FLOWERS.length)] : [0.1, 0.3, 0.1]; im.setColorAt(i, col.setRGB(fl[0], fl[1], fl[2]));
+    });
+    im.castShadow = true; im.receiveShadow = true;
+    group.add(...splitInstanced(im, 220));
+  }
+  return group;
+}

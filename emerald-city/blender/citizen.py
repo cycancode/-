@@ -46,7 +46,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT_GLB = os.path.normpath(os.path.join(HERE, '..', 'assets', 'citizen.glb'))
+OUT_GLB = os.environ.get('CITIZEN_GLB') or os.path.normpath(os.path.join(HERE, '..', 'assets', 'citizen.glb'))   # env: work-in-progress exports
 PI = math.pi
 TAU = 2 * math.pi
 RAD = PI / 180.0
@@ -1468,161 +1468,230 @@ def build_long_hair():
 # =============================================================================
 # HANDS
 # =============================================================================
+HAND_TILT = 9.0 * RAD            # the wrist is cocked back a little, so curled fingers hang clear of the thigh
+HAND_W = np.array([ARM_X + 0.007, WRIST_Y, 0.0])
+#          z       splay  Lk     l1     l2     l3     r_base  r_tip
+FINGERS = [(0.0285, 3.0, 0.090, 0.038, 0.023, 0.019, 0.0088, 0.0073),     # index
+           (0.0098, 0.5, 0.093, 0.042, 0.026, 0.020, 0.0092, 0.0076),     # middle
+           (-0.0088, -2.0, 0.088, 0.039, 0.024, 0.019, 0.0086, 0.0071),   # ring
+           (-0.0262, -5.0, 0.080, 0.031, 0.018, 0.017, 0.0077, 0.0064)]   # little
+#        hand-local (L along the hand, n toward the palm side, z toward the thumb side)
+THUMB = [(0.020, 0.005, 0.020), (0.050, 0.013, 0.042), (0.072, 0.024, 0.054), (0.087, 0.033, 0.060)]   # CMC, MCP, IP, tip centre
+THUMB_R = (0.0150, 0.0118, 0.0102, 0.0090)
+# The relaxed curl of the fingers is the curl that rests them on the take-away cup, so the same hand reads as
+# "hanging loose" without the cup and "holding" with it.  Cup axis in the hand's (L, n) plane, cup along +Z:
+CUP_AXIS = (0.105, 0.0455)
+CUP_Z0 = -0.0695                 # cup base; the lid's top sits right under the pad of the thumb
+
+
+def cup_radius(sz):
+    """Outer radius of the cup (with sleeve / lid band) at height sz above its base."""
+    r = 0.0265 + (0.0372 - 0.0265) * min(max(sz, 0.0), 0.110) / 0.110
+    return r + (0.0024 if 0.0305 <= sz <= 0.080 else 0.0) + (0.0024 if sz >= 0.1065 else 0.0)
+
+
+def finger_curl(f):
+    """Cumulative curl (rad) of the three phalanges: each joint and the tip rest on the cup wall."""
+    z, splay, Lk, l1, l2, l3, rb, rt = FINGERS[f]
+    A = np.array(CUP_AXIS)
+    Rc = cup_radius(z - CUP_Z0)
+    P = np.array([Lk, -0.0005])
+    out = []
+    lo = 0.0
+    for l, rho in ((l1, Rc + rb + 0.0020), (l2, Rc + 0.5 * (rb + rt) + 0.0020), (l3, Rc + rt + 0.0005)):
+        a = np.linspace(lo, lo + 1.9, 2000)
+        Q = P + l * np.stack([np.cos(a), np.sin(a)], -1)
+        dist = np.hypot(Q[:, 0] - A[0], Q[:, 1] - A[1]) - rho
+        k = int(np.argmax(dist <= 0)) if (dist <= 0).any() else int(np.argmin(dist))    # first touch while curling in
+        lo = float(a[k])
+        P = Q[k]
+        out.append(lo)
+    return out
+
+
+def hand_axes():
+    """Left hand frame: d0 along the hand (down), n0 out of the palm (toward the thigh), ez toward the thumb (front)."""
+    c, sn = math.cos(HAND_TILT), math.sin(HAND_TILT)
+    return np.array([sn, -c, 0.0]), np.array([-c, -sn, 0.0]), np.array([0.0, 0.0, 1.0])
+
+
+def hand_pt(L, n, z):
+    d0, n0, ez = hand_axes()
+    return HAND_W + np.asarray(L)[..., None] * d0 + np.asarray(n)[..., None] * n0 + np.asarray(z)[..., None] * ez
+
+
+def finger_chain(f):
+    """Knuckle, joints and tip centre of finger f, with the direction and palm-normal of each phalanx."""
+    z, splay, Lk, l1, l2, l3, rb, rt = FINGERS[f]
+    curl = finger_curl(f)
+    d0, n0, ez = hand_axes()
+    sp = splay * RAD
+    df = math.cos(sp) * d0 + math.sin(sp) * ez
+    side = math.cos(sp) * ez - math.sin(sp) * d0
+    dirs = [math.cos(a) * df + math.sin(a) * n0 for a in curl]
+    K = hand_pt(Lk, -0.0005, z)
+    J1 = K + l1 * dirs[0]
+    J2 = J1 + l2 * dirs[1]
+    T = J2 + l3 * dirs[2]
+    return dict(K=K, J1=J1, J2=J2, T=T, df=df, side=side, n0=n0, curl=curl, rb=rb, rt=rt, L=(l1, l2, l3))
+
+
+def finger_tube(f, n=8):
+    c = finger_chain(f)
+    df, side, n0 = c['df'], c['side'], c['n0']
+    a1, a2, a3 = c['curl']
+    l1, l2, l3 = c['L']
+    rb, rt = c['rb'], c['rt']
+    tot = l1 + l2 + l3
+
+    def dr(a):
+        return math.cos(a) * df + math.sin(a) * n0
+
+    def rad(dist):
+        return rb + (rt - rb) * min(1.0, max(0.0, dist / tot)) ** 0.9
+    #          centre                          facing angle        radius            pad (palmar fullness)
+    rings = [(c['K'] - 0.012 * dr(0.5 * a1), 0.5 * a1, rb * 1.02, 1.0),
+             (c['K'] + 0.50 * l1 * dr(a1), a1, rad(0.50 * l1) * 0.97, 1.0),
+             (c['J1'], 0.5 * (a1 + a2), rad(l1) * 1.06, 1.0),
+             (c['J1'] + 0.52 * l2 * dr(a2), a2, rad(l1 + 0.5 * l2) * 0.97, 1.0),
+             (c['J2'], 0.5 * (a2 + a3), rad(l1 + l2) * 1.05, 1.0),
+             (c['T'], a3, rt, 1.10),
+             (c['T'] + 0.66 * rt * dr(a3), a3, rt * 0.76, 1.05)]
+    ph = TAU * (np.arange(n) + 0.5) / n
+    R = []
+    for C, a, r, pad in rings:
+        u = -math.sin(a) * df + math.cos(a) * n0                    # out of the finger pad
+        sy = np.sin(ph)
+        depth = r * 0.90 * np.where(sy > 0, pad, 0.92) * sy         # a little flatter on the nail side
+        R.append(C + (r * np.cos(ph))[:, None] * side + depth[:, None] * u)
+    sb = SB()
+    idx = sb.grid(np.stack(R))
+    sb.fan(idx[0], rings[0][0] - 0.004 * dr(0.5 * a1))
+    sb.fan(idx[-1], c['T'] + 0.98 * rt * dr(a3) + 0.0008 * (-math.sin(a3) * df + math.cos(a3) * n0))
+    return sb.out()
+
+
 def build_hands():
-    W = np.array([ARM_X + 0.004, WRIST_Y, 0.0])
-    d0 = np.array([0.0, -1.0, 0.0])
-    n0 = np.array([-1.0, 0.0, 0.0])            # palm faces the thigh
-    ez = np.array([0.0, 0.0, 1.0])             # toward the thumb / index side (front)
+    d0, n0, ez = hand_axes()
+    W = HAND_W
 
-    def dvec(phi):
-        phi = np.asarray(phi, float)
-        return np.cos(phi)[..., None] * d0 + np.sin(phi)[..., None] * n0
-
-    def nvec(phi):
-        phi = np.asarray(phi, float)
-        return np.cos(phi)[..., None] * n0 - np.sin(phi)[..., None] * d0
-    #        z        r       Lk     l1     l2    phi1  phi2
-    FT = np.array([[-0.0268, 0.0088, 0.080, 0.028, 0.031, 26, 58],
-                   [-0.0090, 0.0096, 0.088, 0.035, 0.037, 22, 52],
-                   [0.0098, 0.0100, 0.092, 0.037, 0.040, 19, 47],
-                   [0.0288, 0.0097, 0.088, 0.034, 0.036, 17, 43]])
-    WEB_END = 0.78                              # the webbing stops here along the distal segment: free finger tips
-
-    def chain(z, web):
-        z = np.asarray(z, float)
-        r, Lk, l1, l2, p1, p2 = [np.interp(z, FT[:, 0], FT[:, i]) for i in range(1, 7)]
-        l2 = np.where(web, l2 * WEB_END, l2)
-        p1, p2 = p1 * RAD, p2 * RAD
-        K = W + Lk[..., None] * d0 + z[..., None] * ez - 0.001 * n0
-        A = K + l1[..., None] * dvec(p1)
-        B = A + l2[..., None] * dvec(p2)
-        return K, A, B, r, p1, p2, Lk, l1, l2
-    zf = FT[:, 0]
-    zweb = 0.5 * (zf[:-1] + zf[1:])
-    caps = []
-    for z in zf:
-        K, A, B, r, *_ = chain(z, False)
-        caps.append((K, A, float(r), float(r) * 0.97))
-        caps.append((A, B, float(r) * 0.97, float(r) * 0.86))
-    for z in zweb:
-        K, A, B, r, *_ = chain(z, True)
-        caps.append((K, A, float(r) * 0.82, float(r) * 0.68))
-        caps.append((A, B, float(r) * 0.68, float(r) * 0.56))
-    for z in zf:
-        K, A, B, r, *_ = chain(z, False)
-        M = W + 0.040 * d0 + 0.80 * z * ez - 0.0018 * n0
-        caps.append((M, K, float(r) * 0.90, float(r)))
-        caps.append((K - 0.0016 * n0, K - 0.0016 * n0 + 1e-4 * d0, float(r) * 1.07, float(r) * 1.07))    # knuckle
-    for z in zweb:
-        K, A, B, r, *_ = chain(z, True)
-        M = W + 0.040 * d0 + 0.80 * z * ez - 0.0018 * n0
-        caps.append((M, K, float(r) * 0.66, float(r) * 0.80))
-    xs = 0.0250 / 0.0180
+    def loc(p):                                                     # world -> hand-local (L, n, z)
+        q = p - W
+        return np.stack([q @ d0, q @ n0, q @ ez], -1)
+    zf = np.array([f[0] for f in FINGERS])[::-1]                    # little .. index
+    Lkf = np.array([f[2] for f in FINGERS])[::-1]
+    rbf = np.array([f[6] for f in FINGERS])[::-1]
+    chains = [finger_chain(f) for f in range(4)]
+    a1f = np.array([c['curl'][0] for c in chains])[::-1]
+    T0, T1, T2, T3 = [np.array(t) for t in THUMB]
 
     def palm_sdf(p):
-        d = sd_rbox(p, W + np.array([-0.0022, -0.048, 0.001]), (0.0106, 0.046, 0.0380), 0.0102)
-        q = np.stack([(p[..., 0] - W[0]) * xs, p[..., 1], p[..., 2]], -1)
-        wr = sd_capsule(q, np.array([0.0, W[1] + 0.040, 0.0]), np.array([0.0, W[1] - 0.012, 0.0]), 0.0250) / xs
-        d = smin(d, wr, 0.014)
-        th = sd_ellipsoid(p, W + 0.036 * d0 + 0.0235 * ez + 0.0045 * n0, (0.0125, 0.0320, 0.0165))      # thenar
-        return smin(d, th, 0.010)
+        q = loc(p)
+        d = sd_rbox(q, (0.042, 0.0020, 0.0010), (0.0400, 0.0100, 0.0372), 0.0098)
+        w = np.stack([q[..., 0], q[..., 1] * (0.0250 / 0.0180), q[..., 2]], -1)
+        d = smin(d, sd_capsule(w, np.array([-0.040, 0.0, 0.0]), np.array([0.012, 0.0, 0.0]), 0.0250) * 0.72, 0.014)   # wrist
+        d = smin(d, sd_capsule(q, T0, T1, THUMB_R[0] - 0.0015, THUMB_R[1] - 0.0008), 0.010)        # thumb metacarpal
+        d = smin(d, sd_ellipsoid(q, (0.038, 0.0105, 0.0250), (0.0230, 0.0085, 0.0135)), 0.008)     # thenar pad
+        d = smin(d, sd_ellipsoid(q, (0.046, 0.0065, -0.0270), (0.0300, 0.0085, 0.0120)), 0.009)    # heel of the hand
+        heads = [loc(c['K']) + np.array([0.002, 0.0, 0.0]) for c in chains]                           # index .. little
+        lob = None
+        for k in range(3):                     # one rounded bar along the knuckle arc: the fingers grow out of it
+            cap = sd_capsule(q, heads[k], heads[k + 1], chains[k]['rb'] * 1.07, chains[k + 1]['rb'] * 1.07)
+            lob = cap if lob is None else smin(lob, cap, 0.003)
+        for c in chains:                       # metacarpals and knuckles on the back of the hand
+            kn = loc(c['K'])
+            lob = smin(lob, sd_capsule(q, kn + np.array([-0.034, 0.0, 0.0]), kn, c['rb'] * 1.02, c['rb'] * 1.05), 0.004)
+            lob = smin(lob, sd_sphere(q, kn + np.array([-0.0010, -0.0030, 0.0]), c['rb'] * 0.98), 0.004)
+        d = smin(d, lob, 0.008)
+        d = smin(d, sd_ellipsoid(q, (0.080, 0.0085, 0.0000), (0.0090, 0.0045, 0.0320)), 0.006)     # pads under the fingers
+        return d
 
-    def hand_sdf(p):
-        f = None
-        for a, b, ra, rb in caps:
-            c = sd_capsule(p, a, b, ra, rb)
-            f = c if f is None else smin(f, c, 0.0028)
-        return smin(palm_sdf(p), f, 0.010)
-
-    # columns: dorsal pinky->index, index edge, palmar index->pinky, pinky edge
+    # palm grid: back of the hand little->index, thumb edge, palm index->little, little-finger edge
+    zweb = 0.5 * (zf[:-1] + zf[1:])
     zd = np.array([zf[0], zweb[0], zf[1], zweb[1], zf[2], zweb[2], zf[3]])
-    wd = np.array([0, 1, 0, 1, 0, 1, 0], bool)
-    col_z = np.concatenate([zd, [zf[3]] * 3, zd[::-1], [zf[0]] * 3])
-    col_web = np.concatenate([wd, [False] * 3, wd[::-1], [False] * 3])
-    col_w = np.concatenate([np.zeros(7), [45, 90, 135], np.full(7, 180.0), [225, 270, 315]]) * RAD
-    # w = 0: dorsal (-n), 90: +ez, 180: palmar (+n), 270: -ez
-    K, A, B, r, p1, p2, Lk, l1, l2 = chain(col_z, col_web)
+    ne_t, ne_l = 5, 3
+    col_z = np.concatenate([zd, [zf[3]] * ne_t, zd[::-1], [zf[0]] * ne_l])
+    wb = np.array([0, 1, 0, 1, 0, 1, 0], float)
+    col_web = np.concatenate([wb, np.zeros(ne_t), wb[::-1], np.zeros(ne_l)])
+    col_w = np.concatenate([np.zeros(7), np.linspace(30, 150, ne_t), np.full(7, 180.0), [225, 270, 315]]) * RAD
+    Lk = np.interp(col_z, zf, Lkf)
+    a1 = np.interp(col_z, zf, a1f)
     zero = np.zeros_like(col_z)
-    rows = [  # (origin, curl phi, tilt)
-        (W[None] - 0.014 * d0 + (0.55 * col_z)[:, None] * ez, zero, 0.0),
-        (W[None] + 0.010 * d0 + (0.64 * col_z)[:, None] * ez, zero, 0.0),
-        (W[None] + 0.046 * d0 + (0.83 * col_z)[:, None] * ez - 0.001 * n0, zero, 0.0),
-        (W[None] + (0.93 * Lk)[:, None] * d0 + (0.975 * col_z)[:, None] * ez - 0.001 * n0, 0.35 * p1, 0.0),
-        (K + (0.5 * l1)[:, None] * dvec(p1), p1, 0.0),
-        (A, 0.5 * (p1 + p2), 0.0),
-        (A + (0.5 * l2)[:, None] * dvec(p2), p2, 0.0),
-        (A + (0.88 * l2)[:, None] * dvec(p2), p2, 36 * RAD),
-        (B, p2, 68 * RAD)]
-    groove = [0.0, 0.0, 0.0011, 0.0021, 0.0027, 0.0030, 0.0030, 0.0026, 0.0018]     # engraved finger grooves
+    rows = [  # (L, z scale, n offset, curl, tilt toward the fingers)
+        (zero - 0.014, 0.55, 0.0, zero, 0.0),
+        (zero + 0.010, 0.66, 0.0, zero, 0.0),
+        (zero + 0.036, 0.86, 0.0, zero, 0.0),
+        (zero + 0.062, 0.96, 0.0, zero, 0.0),
+        (Lk - 0.011, 1.00, 0.0, zero, 0.0),
+        (Lk + 0.002, 1.00, 0.0, zero, 36 * RAD),
+        (Lk + 0.002, 1.00, 0.0, zero, 76 * RAD)]
     R = []
-    for ri, (O, phi, tilt) in enumerate(rows):
-        nn = nvec(phi)
-        dd = dvec(phi)
+    for L, zs, noff, phi, tilt in rows:
+        O = hand_pt(L, zero + noff, col_z * zs)
+        dd = np.cos(phi)[:, None] * d0 + np.sin(phi)[:, None] * n0
+        nn = np.cos(phi)[:, None] * n0 - np.sin(phi)[:, None] * d0
         Dh = -np.cos(col_w)[:, None] * nn + np.sin(col_w)[:, None] * ez
         Dh = unit(math.cos(tilt) * Dh + math.sin(tilt) * dd)
-        f0 = hand_sdf(O)
+        f0 = palm_sdf(O)
         if (f0 >= 0).any():
-            print('[hand] WARNING: origin outside', int((f0 >= 0).sum()))
-        t, hit = cast(hand_sdf, O, Dh, 0.045, n=96)
+            print('[hand] WARNING: palm origin outside', int((f0 >= 0).sum()))
+        t, hit = cast(palm_sdf, O, Dh, 0.05, n=96)
         if not hit.all():
-            print('[hand] WARNING: rays missed', int((~hit).sum()))
-        t = t - groove[ri] * col_web
+            print('[hand] WARNING: palm rays missed', int((~hit).sum()))
         R.append(O + Dh * t[:, None])
     R = np.stack(R)
     sb = SB()
     idx = sb.grid(R)
-    sb.fan(idx[0], R[0].mean(0) + np.array([0, 0.004, 0]))
+    sb.fan(idx[0], R[0].mean(0) - 0.004 * d0)
     last = idx[-1]
     Dk = last[0:7]
-    Ek = last[7:10]
-    Pk = last[10:17][::-1]           # P_0 .. P_6 (pinky .. index)
-    Fk = last[17:20]
+    Ek = last[7:7 + ne_t]
+    Pk = last[7 + ne_t:14 + ne_t][::-1]            # palm side, little .. index
+    Fk = last[14 + ne_t:]
     for k in range(6):
         sb.F.append((int(Dk[k]), int(Dk[k + 1]), int(Pk[k + 1]), int(Pk[k])))
-    sb.F.append((int(Dk[6]), int(Ek[0]), int(Ek[1])))
-    sb.F.append((int(Dk[6]), int(Ek[1]), int(Pk[6])))
-    sb.F.append((int(Ek[1]), int(Ek[2]), int(Pk[6])))
-    sb.F.append((int(Pk[0]), int(Fk[0]), int(Fk[1])))
-    sb.F.append((int(Pk[0]), int(Fk[1]), int(Dk[0])))
-    sb.F.append((int(Fk[1]), int(Fk[2]), int(Dk[0])))
-    Vh, Fh = sb.out()
+    edge = [int(Dk[6])] + [int(e) for e in Ek] + [int(Pk[6])]
+    for k in range(1, len(edge) - 1):
+        sb.F.append((edge[0], edge[k], edge[k + 1]))
+    edge = [int(Pk[0])] + [int(e) for e in Fk] + [int(Dk[0])]
+    for k in range(1, len(edge) - 1):
+        sb.F.append((edge[0], edge[k], edge[k + 1]))
+    Vp, Fp = sb.out()
 
-    # thumb: its own shell that fillets into the (slightly shrunk) palm
-    T0 = W + 0.034 * d0 + 0.0225 * ez + 0.005 * n0
-    T1 = W + 0.068 * d0 + 0.0475 * ez + 0.010 * n0
-    T2 = W + 0.102 * d0 + 0.0520 * ez + 0.017 * n0
-
-    def thumb_sdf(p):
-        d = smin(sd_capsule(p, T0, T1, 0.0130, 0.0113), sd_capsule(p, T1, T2, 0.0113, 0.0093), 0.005)
-        return smin(d, palm_sdf(p) + 0.0012, 0.014)
-    us = [0.0, 0.24, 0.44, 0.64, 0.82, 0.95]
+    # thumb: metacarpal + two phalanges, one tube from the heel of the hand
+    P0, P1, P2, P3 = hand_pt(*T0), hand_pt(*T1), hand_pt(*T2), hand_pt(*T3)
+    e0, e1, e2 = unit(P1 - P0), unit(P2 - P1), unit(P3 - P2)
     nt = 8
-    al = TAU * np.arange(nt) / nt
-    R = []
-    for u in us:
-        if u < 0.5:
-            O = T0 + (T1 - T0) * (u / 0.5)
-        else:
-            O = T1 + (T2 - T1) * ((u - 0.5) / 0.5)
-        tan = unit((T1 - T0) * (1 - smoothstep(0.3, 0.7, u)) + (T2 - T1) * smoothstep(0.3, 0.7, u))
-        e1 = unit(np.cross(tan, n0))
-        e2 = np.cross(tan, e1)
-        tilt = 35 * RAD if u > 0.9 else 0.0
-        Dt = unit(math.cos(tilt) * (np.cos(al)[:, None] * e1 + np.sin(al)[:, None] * e2) + math.sin(tilt) * tan)
-        t, hit = cast(thumb_sdf, O, Dt, 0.024, n=64)
-        if u == 0.0:
-            t = np.full(nt, 0.004)             # the root ring stays buried in the heel of the hand
-        R.append(O + Dt * t[:, None])
+    ph = TAU * (np.arange(nt) + 0.5) / nt
+
+    def tring(C, tan, r, flat=0.92):
+        s1 = unit(np.cross(tan, n0))
+        s2 = np.cross(tan, s1)
+        return C + (r * np.cos(ph))[:, None] * s1 + (r * flat * np.sin(ph))[:, None] * s2
+    Rt = np.stack([tring(P0, e0, 0.0100), tring(P0 + 0.55 * (P1 - P0), e0, 0.0130),
+                   tring(P1, unit(e0 + e1), THUMB_R[1] * 1.04), tring(P1 + 0.50 * (P2 - P1), e1, 0.0107),
+                   tring(P2, unit(e1 + e2), THUMB_R[2] * 1.05), tring(P3, e2, THUMB_R[3]),
+                   tring(P3 + 0.66 * THUMB_R[3] * e2, e2, THUMB_R[3] * 0.76)])
     sb = SB()
-    idx = sb.grid(np.stack(R))
-    tan = unit(T2 - T1)
-    tt, _ = cast(thumb_sdf, T2, tan, 0.03)
-    sb.fan(idx[-1], T2 + tan * tt)
-    sb.fan(idx[0], T0 - unit(T1 - T0) * 0.006)
+    idx = sb.grid(Rt)
+    sb.fan(idx[0], P0 - 0.004 * e0)
+    sb.fan(idx[-1], P3 + 0.98 * THUMB_R[3] * e2)
     Vt, Ft = sb.out()
+
+    items = [('palm', Vp, Fp), ('thumb', Vt, Ft)] + [('finger%d' % f,) + finger_tube(f) for f in range(4)]
     for sgn, limb in ((1, 2), (-1, 4)):
-        for name, V, F in (('hand', Vh, Fh), ('thumb', Vt, Ft)):
+        for name, V, F in items:
             add(name + ('_L' if sgn > 0 else '_R'), V, F, limb, 0, mirror=sgn < 0)
+    print('[hand] finger curl (deg):', '; '.join('%d: %.0f %.0f %.0f' % ((f,) + tuple(np.degrees(c['curl']))) for f, c in enumerate(chains)))
+    # clearance of the hanging hand from the trouser leg (the thigh is an ellipse about the leg axis)
+    rows = np.array([(HIP_Y, HP_RX, HP_R), (0.800, 0.0700, 0.0822), (0.730, 0.0678, 0.0782), (0.660, 0.0650, 0.0738)])
+    worst = 1.0
+    for V in [Vt] + [finger_tube(f)[0] for f in range(4)]:
+        rx = np.interp(V[:, 1], rows[::-1, 0], rows[::-1, 1])
+        rz = np.interp(V[:, 1], rows[::-1, 0], rows[::-1, 2])
+        e = ((V[:, 0] - LEG_X) / rx) ** 2 + (V[:, 2] / rz) ** 2
+        worst = min(worst, float(((np.sqrt(e) - 1.0) * rx).min()))
+    print('[hand] closest approach of fingers / thumb to the thigh at rest: %.1f mm' % (worst * 1e3))
 
 
 # =============================================================================
@@ -1696,9 +1765,10 @@ def build_backpack():
 
 
 def build_cup():
-    xc = -(ARM_X + 0.004) + 0.0125 + 0.0305
-    yc = WRIST_Y - 0.097
-    z0 = -0.048
+    # the cup's axis is +Z exactly (upright once the forearm is level); it rests in the curl of the right hand
+    axis = hand_pt(CUP_AXIS[0], CUP_AXIS[1], 0.0)
+    xc, yc = -float(axis[0]), float(axis[1])
+    z0 = CUP_Z0
     n = 10
     th = TAU * np.arange(n) / n
 

@@ -166,6 +166,21 @@ const FACADE_FRAG = /* glsl */ `
     float backDetail = 0.55 + 0.30 * step(0.5, hash21(floor(hp.xy * vec2(4.0, 2.0)) + rid)) - 0.25 * step(hp.y, 0.38) * step(0.3, hash21(floor(hp.xx * 5.0) + rid));
     float shadeR = isBack * backDetail + isCeil * ceilLight + isFloor * 0.28 + isSide * 0.42;
     shadeR *= 1.0 - 0.35 * hp.z;
+    // shops are fitted out: shelves of goods on the back wall, a counter, a tiled floor, posters on the side walls
+    vec3 fit = vec3(1.0);
+    if (store) {
+      vec2 sp = vec2(hp.x * 7.0 + rh * 3.0, hp.y * 4.2); vec2 si = floor(sp), sf = fract(sp);
+      float board = step(sf.y, 0.09) * step(hp.y, 0.80);
+      float tall = 0.25 + 0.6 * hash21(si + rid + 3.0);
+      float item = step(0.09, sf.y) * step(sf.y, 0.09 + tall * 0.85) * step(0.07, sf.x) * step(sf.x, 0.93) * step(hp.y, 0.76);
+      vec3 prod = 0.46 + 0.42 * cos(6.2831 * (hash21(si * 1.7 + rid) + vec3(0.0, 0.33, 0.67)));
+      vec3 backC = mix(vec3(0.82, 0.78, 0.70), prod, item) * (1.0 - 0.55 * board);
+      backC = mix(backC, vec3(0.20, 0.13, 0.085) * (0.8 + 0.4 * step(0.5, fract(hp.x * 9.0))), step(hp.y, 0.27) * step(0.45, fract(hp.x * 0.9 + rh)));   // counter
+      backC = mix(backC, 0.5 + 0.5 * cos(6.2831 * (rh2 + vec3(0.0, 0.33, 0.67))), step(0.84, hp.y) * step(hp.y, 0.95) * step(0.12, fract(hp.x * 1.0 + rh)) * 0.8);   // fascia sign inside
+      vec3 floorC = vec3(0.62, 0.56, 0.48) * (0.72 + 0.28 * step(0.5, fract(hp.x * 5.0 + 0.5 * floor(hp.z * 9.0)))) * (0.8 + 0.2 * step(0.5, fract(hp.z * 9.0)));
+      vec3 sideC = mix(vec3(0.74, 0.70, 0.64), 0.4 + 0.4 * cos(6.2831 * (hash21(floor(vec2(hp.z * 3.0, hp.y * 2.0)) + rid) + vec3(0.0, 0.33, 0.67))), step(0.2, fract(hp.z * 3.0)) * step(fract(hp.z * 3.0), 0.8) * step(0.3, fract(hp.y * 2.0)) * step(fract(hp.y * 2.0), 0.85) * 0.7);
+      fit = backC * 1.5 * isBack + floorC * 1.8 * isFloor + sideC * 1.4 * isSide + vec3(1.0) * isCeil;
+    }
     vec3 roomTint = mix(vec3(1.0, 0.78, 0.52), vec3(0.78, 0.90, 1.0), step(0.62, rh2));
     roomTint = mix(roomTint, vec3(0.55, 0.7, 1.0) * 0.8, step(0.93, rh2) * step(4.5, style));
     float officeHours = store ? 0.92 : mix(0.34, 0.62, hash11(seed * 1.7));
@@ -174,7 +189,7 @@ const FACADE_FRAG = /* glsl */ `
     float lit = step(rh, officeHours) * max(uNight, dayLit);
     float litAvg = officeHours * max(uNight, dayLit);
     float shop = 0.6 + 0.5 * step(0.5, fract(hp.x * 2.0 + rh)) * step(hp.y, 0.55) + 0.4 * step(0.72, hp.y);
-    vec3 interior = roomTint * shadeR * (lit * (store ? 0.62 * shop : 0.60) + (uAmb.g * 0.9 + uLightCol.g * 0.04) * 0.35);
+    vec3 interior = roomTint * shadeR * fit * (lit * (store ? 0.62 * shop : 0.60) + (uAmb.g * 0.9 + uLightCol.g * 0.04) * 0.35);
     vec3 interiorAvg = roomTint * 0.5 * (litAvg * 1.5 + uAmb.g * 0.3);
     interior = mix(interior, interiorAvg, lod);
     float F = 0.06 + 0.94 * pow(1.0 - max(dot(-vdir, Nw), 0.0), 5.0);
@@ -220,7 +235,7 @@ const FACADE_FRAG = /* glsl */ `
     // lit windows of the mirrored skyline at night
     // by day the mirror shows the buildings across the street: sunlit stone and a grid of their windows
     vec3 oppo = mix(vec3(0.44, 0.41, 0.37), vec3(0.22, 0.26, 0.31), step(0.5, fract(az * 3.0 + seed * 0.61))) * (uLightCol * 0.15 * smoothstep(-0.05, 0.25, uLightDir.y) + uAmb * 0.32);
-    float ogrid = 0.80 + 0.20 * smoothstep(0.25, 0.4, abs(fract(az * 61.0) - 0.5)) * smoothstep(0.2, 0.35, abs(fract(R.y * 47.0) - 0.5)) * (1.0 - lod);
+    float ogrid = 0.93 + 0.07 * smoothstep(0.25, 0.4, abs(fract(az * 61.0) - 0.5)) * smoothstep(0.2, 0.35, abs(fract(R.y * 47.0) - 0.5)) * (1.0 - lod);
     oppo *= 0.55 + 0.9 * vnoise(vec2(az * 5.0 + seed, R.y * 2.0));
     totalEmissiveRadiance += oppo * ogrid * occl * glass * (1.0 - blind) * (gcol * 1.4 + F) * smoothstep(-0.35, 0.0, R.y);
     totalEmissiveRadiance += vec3(1.0, 0.8, 0.55) * occl * glass * uNight * 0.05 * smoothstep(0.55, 0.7, vnoise(vec2(az * 40.0, R.y * 60.0))) * (1.0 - lod);
@@ -621,7 +636,7 @@ export function createCity() {
           // Blender house: centred on the lot, porch toward its avenue
           const face = r === 0 ? -1 : 1, px = r === 0 ? lx0 + 11.5 : lx0 + lw - 11.5, pz = lz0 + ld / 2;
           const gy = (H(px + face * -5, pz - 4) + H(px + face * -5, pz + 4)) / 2;
-          housePlacements.push({ x: px, y: Math.max(gy, H(px, pz) - 0.6), z: pz, rot: face * Math.PI / 2, type: Math.floor(R() * 3), paint: Math.floor(R() * 12) });
+          housePlacements.push({ x: px, y: Math.max(gy, H(px, pz) - 0.6), z: pz, rot: face * Math.PI / 2, type: Math.floor(R() * 3), paint: Math.floor(R() * 12), face, lot: { x0: lx0, z0: lz0, x1: lx0 + lw, z1: lz0 + ld } });
           addCollider(px - 6.3, pz - 5.6, px + 6.3, pz + 5.6, gy + 7.5); lots.push({ x0: px - 6.3, z0: pz - 5.6, x1: px + 6.3, z1: pz + 5.6, h: 8, g: gy });
           continue;
         }

@@ -11,6 +11,7 @@ import { Aircraft, FlightCam, KEEL } from './aircraft.js';
 import { Skydiver, DiveCam } from './skydiver.js';
 import { Walker, WalkCam } from './hero.js';
 import { Errands } from './errands.js';
+import { ReflectionProbe } from './probe.js';
 import { Traffic } from './traffic.js';
 import { Pedestrians } from './pedestrians.js';
 import { Police } from './police.js';
@@ -34,8 +35,8 @@ const PRESETS = [
 // Detail levels trade shadows and anti-aliasing, not sharpness: every level renders at least one buffer pixel per
 // CSS pixel, and as many device pixels as its budget allows (up to 2x).
 const QUALITY = {
-  Ultra: { px: 8.4e6, min: 1, shadow: 4096, range: 230, near: 4096, nearRange: 60, treeShadows: true, samples: 4 },
-  High: { px: 4.4e6, min: 1, shadow: 2048, range: 210, near: 4096, nearRange: 56, treeShadows: true, samples: 4 },
+  Ultra: { px: 8.4e6, min: 1, probe: true, shadow: 4096, range: 230, near: 4096, nearRange: 60, treeShadows: true, samples: 4 },
+  High: { px: 4.4e6, min: 1, probe: true, shadow: 2048, range: 210, near: 4096, nearRange: 56, treeShadows: true, samples: 4 },
   Medium: { px: 2.6e6, min: 1, shadow: 2048, range: 190, near: 2048, nearRange: 44, treeShadows: true, samples: 4 },
   Low: { px: 1.6e6, min: 0.85, shadow: 2048, range: 110, near: 0, nearRange: 44, treeShadows: false, samples: 2 },
 };
@@ -82,6 +83,7 @@ function boot() {
   const police = new Police(scene);
   const fun = createFun(scene, props.ferry);
   const errands = new Errands(scene);
+  const probe = new ReflectionProbe(renderer, scene); probe.attach(player.root);
   const rig = new CameraRig(camera), flyCam = new FlightCam(camera), diveCam = new DiveCam(camera);
   const post = new Post(renderer, scene, camera);
   const hud = new Hud();
@@ -463,6 +465,9 @@ function boot() {
     else if (mode === 'walk') _focus.copy(walker.pos);
     else { camera.getWorldDirection(_a); _focus.copy(camera.position).addScaledVector(_a, 90); _focus.y = Math.max(H(_focus.x, _focus.z), 0); }
     atm.updateEnv(); atm.update(camera, _focus);
+    // the car's own view of the street, for its paint, glass and chrome
+    if (QUALITY[state.quality].probe && (mode === 'drive' || mode === 'walk' || mode === 'photo' || mode === 'title')) { if (mode === 'drive' || !probe.on || frames % 4 === 0) probe.update(_b.copy(player.pos).setY(player.y + 0.9), [player.root]); }
+    else probe.clear();
     glowU.uPx.value = state.bufH / (2 * Math.tan(camera.fov * Math.PI / 360));
     rain.visible = state.rain > 0.02;
 

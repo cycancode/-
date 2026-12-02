@@ -87,6 +87,8 @@ POSES = {
     'extreme2': dict(arL=-100 * D, elL=-90 * D, thR=-70 * D, knR=80 * D, arR=60 * D, elR=-70 * D, thL=40 * D, knL=80 * D),
     'cup': dict(thL=-25 * D, thR=25 * D, knL=40 * D, knR=6 * D, arL=22 * D, elL=-22 * D, arR=-0.25, elR=-1.25),
     'phone': dict(arR=-0.95, elR=-1.55),
+    'reachL': dict(arL=-70 * D, elL=-25 * D),      # arm held out in front so the palm can be seen
+    'reachR': dict(arR=-70 * D, elR=-25 * D),
 }
 KITS = {
     'bare': (),
@@ -96,6 +98,7 @@ KITS = {
     'beanie': (7,),
     'long': (6,),
     'glasses': (9,),
+    'longbeanie': (6, 7),
 }
 
 # cameras in GAME coordinates (x left, y up, z forward): (position, target, vertical fov deg)
@@ -123,6 +126,20 @@ CAMS = {
     'legs':   ((0.9, 0.75, 1.9), (0, 0.5, 0), 28.0),
     'cupc':   ((-0.70, 1.22, 1.00), (-0.14, 1.07, 0.22), 26.0),
     'hipR':   ((-0.65, 1.00, 0.75), (-0.10, 0.88, 0.05), 20.0),
+    'palmL':  ((-0.30, 1.34, 0.66), (0.19, 1.272, 0.575), 26.0),
+    'backL':  ((0.70, 1.34, 0.66), (0.19, 1.272, 0.575), 26.0),
+    'tipsL':  ((0.06, 1.36, 1.05), (0.19, 1.272, 0.575), 22.0),
+    'palmR':  ((0.30, 1.34, 0.66), (-0.19, 1.272, 0.575), 26.0),
+    'backR':  ((-0.70, 1.34, 0.66), (-0.19, 1.272, 0.575), 26.0),
+    'restR':  ((-0.78, 0.86, 0.42), (-0.175, 0.765, 0.01), 17.0),
+    'restRb': ((-0.70, 0.84, -0.50), (-0.175, 0.765, 0.0), 17.0),
+    'hairF':  ((0.0, 1.66, 0.95), (0, 1.615, 0.02), 20.0),
+    'hairS':  ((1.0, 1.64, 0.0), (0, 1.60, 0.0), 21.0),
+    'hairSR': ((-1.0, 1.64, 0.0), (0, 1.60, 0.0), 21.0),
+    'hairB':  ((0.0, 1.66, -0.98), (0, 1.585, 0.0), 21.0),
+    'hairB34': ((-0.62, 1.70, -0.74), (0, 1.585, 0.0), 21.0),
+    'hairT':  ((0.05, 2.45, 0.30), (0, 1.62, 0.0), 20.0),
+    'earL':   ((0.50, 1.585, 0.10), (0.085, 1.578, 0.0), 14.0),
 }
 # shot: (kit, pose, camera, palette)
 SHOTS = {
@@ -163,6 +180,30 @@ SHOTS = {
     'cup_walk':     ('pack', 'cup', 'q34r', 'mustard'),
     'cup_close':    ('pack', 'cup', 'cupc', 'mustard'),
     'hipR':         ('pack', 'cup', 'hipR', 'mustard'),
+    'hand_palm_L':  ('bare', 'reachL', 'palmL', 'teal'),
+    'hand_back_L':  ('bare', 'reachL', 'backL', 'teal'),
+    'hand_tips_L':  ('bare', 'reachL', 'tipsL', 'teal'),
+    'hand_palm_R':  ('bare', 'reachR', 'palmR', 'grey'),
+    'hand_back_R':  ('bare', 'reachR', 'backR', 'grey'),
+    'hand_rest_R':  ('bare', 'rest', 'restR', 'mustard'),
+    'hand_rest_Rb': ('bare', 'rest', 'restRb', 'mustard'),
+    'hand_cup_palm': ('pack', 'reachR', 'palmR', 'mustard'),
+    'hand_cup_back': ('pack', 'reachR', 'backR', 'mustard'),
+    'hair_front':   ('bare', 'rest', 'hairF', 'teal'),
+    'hair_side':    ('bare', 'rest', 'hairS', 'teal'),
+    'hair_sideR':   ('bare', 'rest', 'hairSR', 'grey'),
+    'hair_back':    ('bare', 'rest', 'hairB', 'teal'),
+    'hair_back34':  ('bare', 'rest', 'hairB34', 'grey'),
+    'hair_top':     ('bare', 'rest', 'hairT', 'teal'),
+    'beanie_front': ('beanie', 'rest', 'hairF', 'mustard'),
+    'beanie_side':  ('beanie', 'rest', 'hairS', 'mustard'),
+    'beanie_back':  ('beanie', 'rest', 'hairB34', 'mustard'),
+    'long_front':   ('long', 'rest', 'hairF', 'red'),
+    'long_side':    ('long', 'rest', 'hairS', 'red'),
+    'long_back':    ('long', 'rest', 'hairB', 'red'),
+    'long_back34':  ('long', 'rest', 'hairB34', 'grey'),
+    'long_beanie':  ('longbeanie', 'rest', 'hairB34', 'teal'),
+    'ear':          ('bare', 'rest', 'earL', 'teal'),
     'phone':        ('pack', 'phone', 'q34r', 'mustard'),
     'game':         ('scarf', 'walk', 'game', 'red'),
 }

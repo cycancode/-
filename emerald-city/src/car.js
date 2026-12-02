@@ -379,9 +379,11 @@ export function carMaterials(color = 0x7d0f12, uniforms = carU, lod = false) {
     paint: patch(new THREE.MeshPhysicalMaterial({ color, metalness: 0.55, roughness: 0.27, clearcoat: 1, clearcoatRoughness: 0.03 }), {
       vertPars: `varying vec3 vLocal;`, vertBegin: `vLocal = position;`, fragPars: `varying vec3 vLocal;`,
       frag: /* glsl */ `
-        float fl = hash21(floor(vLocal.zy * 1400.0) + floor(vLocal.x * 1400.0) * 7.0);
+        // metallic flake, only where a flake is bigger than a pixel (it shimmers otherwise)
+        float flk = smoothstep(9.0, 2.5, length(vViewPosition));
+        float fl = mix(0.5, hash21(floor(vLocal.zy * 1400.0) + floor(vLocal.x * 1400.0) * 7.0), flk);
         diffuseColor.rgb *= 0.94 + 0.12 * fl;
-        normal = normalize(normal + (vec3(fl, hash21(floor(vLocal.zy * 1400.0) + 3.0), 0.5) - 0.5) * 0.03);
+        normal = normalize(normal + (vec3(fl, mix(0.5, hash21(floor(vLocal.zy * 1400.0) + 3.0), flk), 0.5) - 0.5) * 0.03);
         float dirt = smoothstep(0.55, 0.18, vLocal.y) * (0.35 + 0.65 * vnoise(vLocal.zy * 9.0)) * 0.28;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.09, 0.075), dirt); roughnessFactor = mix(roughnessFactor, 0.55, dirt);
         gEnvOcc = 0.95; gAmbOcc = mix(0.55, 1.0, smoothstep(0.15, 0.65, vLocal.y));`,

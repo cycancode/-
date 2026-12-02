@@ -168,6 +168,7 @@ REAR = Frame((0, 0, 0), (-1, 0, 0), (0, 0, 1))    # u=-x, v=z, w=+y
 
 
 # --------------------------------------------------------------------------- objects
+CUTDEFS = {}
 def new_obj(name, verts, faces, mat=None, smooth=True):
     me = bpy.data.meshes.new(name)
     me.from_pydata([tuple(map(float, v)) for v in verts], [], [tuple(f) for f in faces])
@@ -202,10 +203,21 @@ def dup(ob, name=None):
 
 
 def remove(ob):
+    CUTDEFS.pop(ob.name, None)
     me = ob.data
     bpy.data.objects.remove(ob, do_unlink=True)
     if me and me.users == 0:
         bpy.data.meshes.remove(me)
+
+
+def _jitter(verts):
+    """tiny deterministic rigid perturbation so cutter faces never line up with skin edges
+    (the float boolean solver silently fails on coincident geometry)."""
+    v = np.asarray(verts, float)
+    c = v.mean(0)
+    a, b, g = 2.1e-4, -1.7e-4, 1.3e-4
+    R = np.array([[1, -g, b], [g, 1, -a], [-b, a, 1]])
+    return (v - c) @ R.T + c + np.array([3.1e-5, -2.3e-5, 1.7e-5])
 
 
 def prism(name, pts2d, frame, d0, d1):
@@ -229,6 +241,7 @@ def prism(name, pts2d, frame, d0, d1):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.to_mesh(ob.data)
     bm.free()
+    CUTDEFS[ob.name] = [(frame, np.asarray(p), None, min(d0, d1), max(d0, d1))]
     return ob
 
 
@@ -248,8 +261,90 @@ def ribbon(path, width, closed):
 
 
 def slot_prism(name, path, width, frame, d0, d1, closed):
-    obs = [prism(name, poly, frame, d0, d1) for poly in ribbon(path, width, closed)]
-    return join(obs, name) if len(obs) > 1 else obs[0]
+    if not closed:
+        return prism(name, ribbon(path, width, False)[0], frame, d0, d1)
+    # closed ring: one manifold solid (annulus extruded)
+    p = np.asarray(path, float)
+    a = offset(p, width / 2, True)
+    b = offset(p, -width / 2, True)
+    n = len(p)
+    verts = np.vstack([frame.to_world(a, np.full(n, d0)), frame.to_world(b, np.full(n, d0)),
+                       frame.to_world(a, np.full(n, d1)), frame.to_world(b, np.full(n, d1))])
+    faces = []
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append((i, j, n + j, n + i))                         # bottom annulus
+        faces.append((2 * n + i, 3 * n + i, 3 * n + j, 2 * n + j))  # top annulus
+        faces.append((i, 2 * n + i, 2 * n + j, j))                 # wall a
+        faces.append((n + i, n + j, 3 * n + j, 3 * n + i))         # wall b
+    ob = new_obj(name, verts, faces, smooth=False)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(ob.data)
+    bm.free()
+    if poly_area(a) < poly_area(b) if poly_area(a) > 0 else poly_area(a) > poly_area(b):
+        a, b = b, a
+    CUTDEFS[ob.name] = [(frame, a, b, min(d0, d1), max(d0, d1))]
+    return ob
+
+
+def union(c1, c2):
+    """merge two cutters into c1."""
+    d = CUTDEFS.get(c1.name, []) + CUTDEFS.get(c2.name, [])
+    boolean(c1, c2, 'UNION', solid=True)
+    CUTDEFS[c1.name] = d
+    return c1
+
+
+def pip(pts, poly):
+    """even-odd point-in-polygon, vectorised over points (N,2)."""
+    x, y = pts[:, 0], pts[:, 1]
+    inside = np.zeros(len(pts), bool)
+    px, py = poly[:, 0], poly[:, 1]
+    n = len(poly)
+    for i in range(n):
+        j = (i + 1) % n
+        yi, yj = py[i], py[j]
+        if yi == yj:
+            continue
+        c = ((yi > y) != (yj > y)) & (x < (px[j] - px[i]) * (y - yi) / (yj - yi) + px[i])
+        inside ^= c
+    return inside
+
+
+def inside_cutter(cutter, pts):
+    out = np.zeros(len(pts), bool)
+    for frame, a, b, d0, d1 in CUTDEFS[cutter.name]:
+        loc = frame.to_local(pts)
+        m = (loc[:, 2] >= d0) & (loc[:, 2] <= d1) & pip(loc[:, :2], a)
+        if b is not None:
+            m &= ~pip(loc[:, :2], b)
+        out |= m
+    return out
+
+
+def face_interior_points(me):
+    """one robust interior point per polygon (centroid of its largest triangle)."""
+    me.calc_loop_triangles()
+    nt = len(me.loop_triangles)
+    tv = np.zeros(nt * 3, int)
+    me.loop_triangles.foreach_get('vertices', tv)
+    tp = np.zeros(nt, int)
+    me.loop_triangles.foreach_get('polygon_index', tp)
+    ta = np.zeros(nt)
+    me.loop_triangles.foreach_get('area', ta)
+    co = np.zeros(len(me.vertices) * 3)
+    me.vertices.foreach_get('co', co)
+    co = co.reshape(-1, 3)
+    cen = co[tv.reshape(-1, 3)].mean(1)
+    order = np.lexsort((ta, tp))          # last per polygon = largest
+    last = np.ones(nt, bool)
+    last[:-1] = tp[order][1:] != tp[order][:-1]
+    sel = order[last]
+    pts = np.zeros((len(me.polygons), 3))
+    pts[tp[sel]] = cen[sel]
+    return pts
 
 
 def join(obs, name=None):
@@ -286,7 +381,11 @@ def join(obs, name=None):
     return base
 
 
-def boolean(ob, cutter, op, solver='EXACT'):
+def _apply_bool(ob, cutter, op, solver, keep_attr):
+    me0 = ob.data
+    if keep_attr:
+        at = me0.attributes.get('keep') or me0.attributes.new('keep', 'INT', 'FACE')
+        at.data.foreach_set('value', [1] * len(me0.polygons))
     m = ob.modifiers.new('b', 'BOOLEAN')
     m.object = cutter
     m.operation = op
@@ -294,22 +393,71 @@ def boolean(ob, cutter, op, solver='EXACT'):
     dg = bpy.context.evaluated_depsgraph_get()
     dg.update()
     me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
-    old = ob.data
     ob.modifiers.remove(m)
-    mats = list(old.materials)
+    if keep_attr:
+        at = me.attributes.get('keep')
+        vals = np.zeros(len(me.polygons), int)
+        if at is not None and len(vals):
+            at.data.foreach_get('value', vals)
+        if (vals == 0).any():
+            bm = bmesh.new()
+            bm.from_mesh(me)
+            bm.faces.ensure_lookup_table()
+            bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.nonzero(vals == 0)[0]], context='FACES')
+            bm.to_mesh(me)
+            bm.free()
+        for mm in (me, me0):
+            at = mm.attributes.get('keep')
+            if at is not None:
+                mm.attributes.remove(at)
+    return me
+
+
+def _keep_faces(me, mask):
+    if mask.all():
+        return
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.nonzero(~mask)[0]], context='FACES')
+    bm.to_mesh(me)
+    bm.free()
+
+
+def boolean(ob, cutter, op, solver=None, solid=False):
+    """solid=True: ordinary exact solid boolean.
+    solid=False: `ob` is an open surface cut by a closed prism cutter.  The exact solver is used
+    only to imprint the intersection (it cannot be trusted to classify open shells); which side of
+    every resulting face lies in the cutter is decided analytically from the cutter's 2D outline."""
+    me0 = ob.data
+    mats = [m for m in me0.materials if m is not None]
+    if not solid and len(me0.polygons) == 0:
+        return ob
+    if solid:
+        me = _apply_bool(ob, cutter, op, solver or 'EXACT', False)
+    else:
+        me = _apply_bool(ob, cutter, 'DIFFERENCE', 'EXACT', True)
+        ins = inside_cutter(cutter, face_interior_points(me)) if len(me.polygons) else np.zeros(0, bool)
+        if op == 'DIFFERENCE':
+            _keep_faces(me, ~ins)
+        else:
+            if not ins.any():
+                bpy.data.meshes.remove(me)
+                me = _apply_bool(ob, cutter, 'INTERSECT', 'EXACT', True)
+                ins = inside_cutter(cutter, face_interior_points(me)) if len(me.polygons) else np.zeros(0, bool)
+            _keep_faces(me, ins)
     ob.data = me
-    me.name = old.name
+    me.name = me0.name
+    if me0.users == 0:
+        bpy.data.meshes.remove(me0)
     me.materials.clear()
     for mm in mats:
-        if mm is not None:
-            me.materials.append(mm)
+        me.materials.append(mm)
     if len(me.polygons) and len(me.materials):
         mi = np.zeros(len(me.polygons), int)
         me.polygons.foreach_get('material_index', mi)
         if mi.max() >= len(me.materials):
             me.polygons.foreach_set('material_index', np.minimum(mi, len(me.materials) - 1))
-    if old.users == 0:
-        bpy.data.meshes.remove(old)
     return ob
 
 
@@ -412,6 +560,7 @@ def extrude_boundary(ob, move, mat_index=None, old_keys=None, steps=1, edge_filt
     returns number of edges extruded."""
     bm = bmesh.new()
     bm.from_mesh(ob.data)
+    wl = bm.faces.layers.int.get('wall') or bm.faces.layers.int.new('wall')
     edges = boundary_edges(bm)
     if old_keys:
         ne = []
@@ -438,6 +587,7 @@ def extrude_boundary(ob, move, mat_index=None, old_keys=None, steps=1, edge_filt
                 f.material_index = mat_index
         for f in nf:
             f.smooth = True
+            f[wl] = 1
         nvs = set(nv)
         edges = [g for g in res['geom'] if isinstance(g, bmesh.types.BMEdge)
                  and all(v in nvs for v in g.verts)]
@@ -566,11 +716,15 @@ def set_normals(ob, ref, surf_angle=40.0, wall_angle=42.0, surf_dist=None):
     me.polygons.foreach_get('loop_total', lt)
     area = np.zeros(npoly)
     me.polygons.foreach_get('area', area)
-    _, rn_c, dist_c = ref.lookup(fc)
-    cosang = (rn_c * fn).sum(1)
-    surf = cosang > math.cos(math.radians(surf_angle))
-    if surf_dist is not None:
-        surf &= dist_c < surf_dist
+    wat = me.attributes.get('wall')
+    if wat is not None:
+        wv = np.zeros(npoly, int)
+        wat.data.foreach_get('value', wv)
+        surf = wv == 0
+    else:
+        _, rn_c, dist_c = ref.lookup(fc)
+        cosang = (rn_c * fn).sum(1)
+        surf = cosang > math.cos(math.radians(surf_angle))
     _, rn_v, _ = ref.lookup(co)
     lpoly = np.repeat(np.arange(npoly), lt)
     normals = rn_v[lv].copy()
@@ -630,3 +784,58 @@ def smooth_by_angle(ob, angle=35.0):
     me.polygons.foreach_set('use_smooth', [True] * npoly)
     me.normals_split_custom_set([tuple(n) for n in normals])
     me.update()
+
+
+def final_join(name, objs):
+    """merge objects into one mesh object, carrying over their final split normals."""
+    V, F, MI, NRM = [], [], [], []
+    mats = []
+    off = 0
+    for o in objs:
+        me = o.data
+        if len(me.polygons) == 0:
+            continue
+        mw = np.array(o.matrix_world)
+        co = np.zeros(len(me.vertices) * 3)
+        me.vertices.foreach_get('co', co)
+        co = co.reshape(-1, 3) @ mw[:3, :3].T + mw[:3, 3]
+        nl = len(me.loops)
+        lv = np.zeros(nl, int)
+        me.loops.foreach_get('vertex_index', lv)
+        ls = np.zeros(len(me.polygons), int)
+        lt = np.zeros(len(me.polygons), int)
+        me.polygons.foreach_get('loop_start', ls)
+        me.polygons.foreach_get('loop_total', lt)
+        mi = np.zeros(len(me.polygons), int)
+        me.polygons.foreach_get('material_index', mi)
+        remap = []
+        for m in me.materials:
+            if m.name not in mats:
+                mats.append(m.name)
+            remap.append(mats.index(m.name))
+        remap = np.array(remap if remap else [0])
+        cn = np.zeros(nl * 3)
+        me.corner_normals.foreach_get('vector', cn)
+        cn = cn.reshape(-1, 3) @ mw[:3, :3].T
+        for a, n in zip(ls, lt):
+            F.append(tuple((lv[a:a + n] + off).tolist()))
+        # loops must be stored polygon by polygon in order
+        order = np.concatenate([np.arange(a, a + n) for a, n in zip(ls, lt)])
+        NRM.append(cn[order])
+        MI.append(remap[np.minimum(mi, len(remap) - 1)])
+        V.append(co)
+        off += len(co)
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(np.vstack(V).tolist(), [], F)
+    for m in mats:
+        me.materials.append(bpy.data.materials[m])
+    me.polygons.foreach_set('material_index', np.concatenate(MI))
+    me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
+    me.update()
+    me.normals_split_custom_set(np.vstack(NRM).tolist())
+    me.update()
+    ob = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(ob)
+    for o in objs:
+        remove(o)
+    return ob

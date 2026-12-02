@@ -6,6 +6,8 @@ import { Post } from './post.js';
 import { assembleCar, assembleCarGLB, hasCarAsset, instancedCarGLB } from './car.js';
 import { createHouses, HOUSE_TYPES } from './houses.js';
 import { viewerTree } from './foliage.js';
+import { createNeedle } from './needle.js';
+import { H, NEEDLE } from './world.js';
 import { viewerPeds } from './pedestrians.js';
 import { createAircraftModel, KEEL, Aircraft } from './aircraft.js';
 import { createSkydiver, createCanopy, CAN, Skydiver } from './skydiver.js';
@@ -20,6 +22,7 @@ export const VIEW_MODELS = {
   diver: (p) => { const m = createSkydiver(), pose = p.get('pose') || 'stand'; m.setPose({ [pose]: 1 }); m.uni.uFlut.value = 0; m.root.position.y = 1.0; if (/box|track|arch/.test(pose)) { m.root.rotation.x = Math.PI / 2; m.root.position.y = 1.3; } return m.root; },
   chute: (p) => { const g = new THREE.Group(), m = createSkydiver(), c = createCanopy(); const b = +(p.get('brake') || 0); m.setPose({ canopy: 1 - b, brake: b + 0.001 }); m.root.position.y = 1.2; c.uni.uBrakeL.value = c.uni.uBrakeR.value = b; c.group.position.y = 1.2 + 0.52 + CAN.drop + 0.52; g.add(m.root, c.group); return g; },
   peds: () => viewerPeds(),
+  needle: () => { const n = createNeedle(); n.group.position.set(0, 0, 0); n.update(3); return n.group; },
   tree: () => viewerTree('leaf'),
   fir: () => viewerTree('fir'),
   plane: (p) => { const m = createAircraftModel(); m.group.position.y = KEEL; m.discMat.opacity = +(p.get('spin') || 0); return m.group; },

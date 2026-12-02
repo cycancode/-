@@ -43,10 +43,11 @@ def build_skin(B, ref):
     geo.groove(skin, sb.slot('door', o['door'], SIDE, 0.3, 1.3, False), ref, GAP_D)
     c1 = sb.slot('trunk_top', o['trunk_top'], TOP, g['trunk_z'] - 0.002, 1.4, False)
     c2 = sb.slot('trunk_rear', o['trunk_rear'], REAR, 1.8, 2.6, False)
-    geo.boolean(c1, c2, 'UNION')
+    geo.union(c1, c2)
     geo.groove(skin, c1, ref, GAP_D)
     geo.groove(skin, sb.slot('seam_f', o['seam_f'], SIDE, 0.3, 1.3, False), ref, GAP_D)
     geo.groove(skin, sb.slot('seam_r', o['seam_r'], SIDE, 0.3, 1.3, False), ref, GAP_D)
+    geo.groove(skin, sb.cut('handle', o['handle'], SIDE, 0.3, 1.3), ref, 0.014, floor='trim_black')
     # rear plate recess
     geo.groove(skin, sb.cut('plate_r', o['plate_r'], REAR, 1.8, 2.6), ref, vec=(0, -0.018, 0), floor='paint')
 
@@ -83,6 +84,7 @@ def build_skin(B, ref):
     sb.parts.append(piece)
 
     tc = sb.cut('taillamp', o['taillamp'], REAR, 1.5, 2.6)
+    surf.append(sb.pane(tc, 'glass', depth=0.0008))
     vec = (0, -0.035, 0)
     piece = geo.cut_hole(skin, tc, vec=vec, wall='trim_black')
     piece.data.vertices.foreach_set('co', (np.array([v.co[:] for v in piece.data.vertices]) + vec).ravel())
@@ -103,7 +105,7 @@ def build_skin(B, ref):
     # ------------------------------------------------------------- wheel arches
     for key, wh in (('arch_f', d['wheels'][0]), ('arch_r', d['wheels'][1])):
         ac = sb.cut(key, o[key], SIDE, 0.52, 1.3)
-        geo.cut_hole(skin, ac, move=arch_lip(wh), keep=False, steps=3, edge_filter=lambda e: min(
+        geo.cut_hole(skin, ac, move=arch_lip(wh), keep=False, steps=2, edge_filter=lambda e: min(
             e.verts[0].co.x, e.verts[1].co.x) > 0.6)
 
     # ------------------------------------------------------------- mirror + asymmetric

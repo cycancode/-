@@ -65,7 +65,11 @@ def outlines(B):
     rg_lo = lambda x: g['rg_top'] + g['rg_top_sweep'] * (np.abs(x) / 0.6) ** 2
     rg_hi = lambda x: g['rg_bot'] + g['rg_bot_sweep'] * (np.abs(x) / 0.6) ** 2
     rg_side = lambda y: X('R', y) - g['c_inset']
-    o['rearglass'] = geo.smooth_poly(region_poly(rg_lo, rg_hi, rg_side, 0.5), 0.025, 0.015)
+    if 'rg_rear' in g:      # upright tailgate glass: outline in the rear view (u = -x, v = z)
+        rx, rz0, rz1 = g['rg_rear']
+        o['rearglass'] = geo.fillet([(-rx - 0.03, rz0), (rx + 0.03, rz0), (rx, rz1), (-rx, rz1)], 0.05, 5)
+    else:
+        o['rearglass'] = geo.smooth_poly(region_poly(rg_lo, rg_hi, rg_side, 0.5), 0.025, 0.015)
 
     # ---- side glass / DLO (side view)
     lo = lambda y: Z('B', y) + g['belt_up']
@@ -107,6 +111,9 @@ def outlines(B):
     # ---- fuel flap (side view)
     fy, fz = g['fuel']
     o['fuel'] = geo.rrect(fy - 0.075, fz - 0.065, fy + 0.075, fz + 0.065, 0.035, 6)
+
+    hy, hz = d['handle']
+    o['handle'] = geo.rrect(hy - 0.095, hz - 0.017, hy + 0.095, hz + 0.017, 0.012, 4)
 
     # ---- arches
     o['arch_f'] = geo.ellipse(fa, d['wheels'][0]['z'], ra_, ra_, 72)
@@ -178,12 +185,22 @@ class SkinBuilder:
         self.ref = ref or make_ref(B)
         self.o = outlines(B)
         self.cutters = {}
-        gp = grid or (dict(n_cap=7, step=0.19, mult=0.42) if lod else dict(n_cap=18, step=0.05, mult=1))
+        gp = grid or (dict(n_cap=8, step=0.19, mult=0.42) if lod else dict(n_cap=24, step=0.046, mult=1.15))
         V, rows, Y = B.grid(**gp)
         self.skin = grid_object('skin', V, 'paint')
         self.skin0 = geo.dup(self.skin, 'skin0')
         self.parts = []      # extra objects that get mirrored with the half skin
         self.hl_frame = headlight_frame(B, self.ref)
+        # front bumper seam runs from the arch to the outer tip of the headlamp
+        hs = np.asarray(B.d['headlight']['shape'], float)
+        tip = hs[np.argmax(hs[:, 0])]
+        p0 = self.hl_frame.to_world(tip + np.array([-0.012, -0.004]), 0.0)
+        hit = self.ref.ray(p0 + self.hl_frame.W * 0.4, -self.hl_frame.W)
+        if hit is not None:
+            a = self.o['seam_f'][0]
+            b = np.array([hit[1], hit[2]])
+            mid = (a + b) / 2 + np.array([0.0, -0.012])
+            self.o['seam_f'] = geo.fillet([a, mid, b], [0, 0.2, 0], 5, closed=False)
 
     # cutter factory -----------------------------------------------------------
     def cut(self, key, pts, frame, d0, d1, expand=0.0):

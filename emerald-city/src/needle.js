@@ -4,9 +4,57 @@ import * as THREE from 'three';
 import { MB, curve } from './util.js';
 import { H, NEEDLE, addCollider } from './world.js';
 import { patch } from './atmosphere.js';
+import ASSETS from './assets.gen.js';
+import { parseGLB, mergeByMaterial } from './glb.js';
+
+// As-built dimensions of the Blender model (blender/needle.py), in metres above the plaza.
+// Filled in from the modeller's report; the lights, elevators and colliders hang off these.
+export const NEEDLE_DIMS = { rimR: 21.0, rimY: 153.9, haloR: 21.05, haloY: 152.0, roofY: 166.5, crowY: 174.6, tipY: 184.4, railR: 4.6, railAz: [Math.PI * 5 / 6, Math.PI * 3 / 2, Math.PI / 6], travel: [9, 137], cabYaw: 0, deckR: 15 };
+
+function createNeedleGLB(base) {
+  const G = parseGLB(ASSETS.needle), D = NEEDLE_DIMS, group = new THREE.Group();
+  const U2 = { uBaseY: { value: base } };
+  const flood = /* glsl */ `
+      float hh = vWPos.y - uBaseY;
+      float fl = 1.5 * exp(-hh / 55.0) + 0.9 * smoothstep(118.0, 150.0, hh) * (1.0 - smoothstep(154.5, 157.0, hh)) + 0.5 * smoothstep(160.0, 172.0, hh);
+      totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.90, 0.74) * fl * uNight * 0.42 * (0.6 + 0.4 * max(-normalize(vWNrm).y, 0.0) + 0.4 * abs(normalize(vWNrm).x));`;
+  const painted = (color, rough, key) => patch(new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0, side: THREE.DoubleSide }), { uniforms: U2, fragPars: 'uniform float uBaseY;', frag: flood, key });
+  const M = {
+    needle_white: painted(0xe9e7e0, 0.46, 'nwhite'), needle_core: painted(0xcfd0cc, 0.55, 'ncore'), needle_roof: painted(0xe4e1d8, 0.5, 'nroof'), needle_concrete: painted(0x8d8b86, 0.85, 'nconc'),
+    needle_dark: patch(new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide })),
+    needle_glass: patch(new THREE.MeshStandardMaterial({ color: 0x35444c, roughness: 0.07, metalness: 0.9, side: THREE.DoubleSide }), {
+      frag: `float wn = 0.6 + 0.4 * vnoise(vec2(atan(vWPos.z - ${NEEDLE.z.toFixed(1)}, vWPos.x - ${NEEDLE.x.toFixed(1)}) * 20.0, vWPos.y * 0.4)); totalEmissiveRadiance += vec3(1.0, 0.80, 0.50) * wn * (uNight * 1.1 + 0.02);`, key: 'nglass' }),
+    needle_gold: patch(new THREE.MeshStandardMaterial({ color: 0xc9a23a, roughness: 0.3, metalness: 0.85 }), { frag: `totalEmissiveRadiance += vec3(1.0, 0.85, 0.55) * (0.05 + uNight * 0.6);`, key: 'ngold' }),
+    needle_light: patch(new THREE.MeshBasicMaterial({ color: 0xfff2d8 })),
+  };
+  const hasAO = (g) => !!g.attributes.color;
+  for (const [name, { geometry }] of mergeByMaterial(G, (n) => !G.nodes.some((e) => /^elevator/i.test(e.name) && G.under(n, e)))) {
+    const m = new THREE.Mesh(geometry, M[name] || M.needle_white); void hasAO;
+    m.castShadow = name !== 'needle_light'; m.receiveShadow = name !== 'needle_glass' && name !== 'needle_light'; group.add(m);
+  }
+  // one cab in the file, three on the tower
+  const cabNode = G.nodes.find((n) => /^elevator/i.test(n.name)), elevators = [];
+  if (cabNode) {
+    const parts = [...mergeByMaterial(G, (n) => G.under(n, cabNode), (n) => new THREE.Matrix4().copy(cabNode.world).invert().multiply(n.world))];
+    for (let k = 0; k < 3; k++) {
+      const e = new THREE.Group(), a = D.railAz[k];
+      for (const [name, { geometry }] of parts) { const m = new THREE.Mesh(geometry, M[name] || M.needle_gold); m.castShadow = true; e.add(m); }
+      e.position.set(Math.cos(a) * D.railR, 50, Math.sin(a) * D.railR); e.rotation.y = -a + D.cabYaw;
+      group.add(e); elevators.push(e);
+    }
+  }
+  group.position.set(NEEDLE.x, base, NEEDLE.z);
+  addCollider(NEEDLE.x - D.deckR, NEEDLE.z - D.deckR, NEEDLE.x + D.deckR, NEEDLE.z + D.deckR, base + D.roofY);
+  const lights = [];
+  for (let i = 0; i < 48; i++) { const a = i / 48 * Math.PI * 2; lights.push({ p: [NEEDLE.x + Math.cos(a) * (D.rimR + 0.2), base + D.rimY, NEEDLE.z + Math.sin(a) * (D.rimR + 0.2)], c: [1.0, 0.82, 0.55], s: 2.0 }); }
+  lights.push({ p: [NEEDLE.x, base + D.tipY + 0.2, NEEDLE.z], c: [1.0, 0.25, 0.2], s: 7, blink: 1 }, { p: [NEEDLE.x, base + D.crowY, NEEDLE.z], c: [1.0, 0.95, 0.9], s: 4 });
+  const update = (t) => { for (let k = 0; k < elevators.length; k++) { const ph = (t * 0.035 + k * 0.37) % 1, tri = ph < 0.5 ? ph * 2 : 2 - ph * 2; elevators[k].position.y = D.travel[0] + (tri * tri * (3 - 2 * tri)) * (D.travel[1] - D.travel[0]); } };
+  return { group, update, lights, base };
+}
 
 export function createNeedle() {
   const base = H(NEEDLE.x, NEEDLE.z);
+  if (ASSETS.needle) return createNeedleGLB(base);
   const mb = new MB({ color: 3 });
   const gl = new MB();
   const WHITE = [0.90, 0.89, 0.85], CORE = [0.70, 0.71, 0.70], ROOF = [0.88, 0.86, 0.80], DARK = [0.30, 0.31, 0.32];

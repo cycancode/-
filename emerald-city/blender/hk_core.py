@@ -127,7 +127,15 @@ class Builder:
             return
         items = []
         for f in fs:
-            fr = auto_frame(poly_normal(f.pts))
+            # frame aligned with the longest edge -> tight rectangle for any orientation
+            nrm = poly_normal(f.pts).normalized()
+            best = None
+            for i in range(len(f.pts)):
+                e = f.pts[(i + 1) % len(f.pts)] - f.pts[i]
+                if best is None or e.length > best.length:
+                    best = e
+            Ue = best.normalized()
+            fr = (Ue, nrm.cross(Ue), 0.0, 0.0)
             uv = [fr_uv(fr, p) for p in f.pts]
             u0 = min(c[0] for c in uv); u1 = max(c[0] for c in uv)
             v0 = min(c[1] for c in uv); v1 = max(c[1] for c in uv)
@@ -426,6 +434,13 @@ class Wall:
     def part(self, outline, mat, dens=1.0):
         self.parts.append((list(outline), mat, dens))
 
+    def banded(self, outline, bands, dens=1.0):
+        """Split an outline into horizontal material bands: bands = [(mat, zlo, zhi)]."""
+        for mat, zlo, zhi in bands:
+            p = _clip2d(_clip2d(outline, 1, zlo, True), 1, zhi, False)
+            if len(p) >= 3:
+                self.parts.append((p, mat, dens))
+
     def hole(self, u0, z0, u1, z1):
         self.holes.append((u0, z0, u1, z1))
 
@@ -449,6 +464,21 @@ class Wall:
         P = [[[self.P(u, z, d) for z in (z0, z1)] for d in (d1, d0)] for u in (u0, u1)]
         # local y axis = -N so that (U, -N, Z) is right handed:  U x (-N) = -(U x N) = Z ? check below
         b.hexa(P, mat, dens, skip, mats)
+
+
+def _clip2d(poly, axis, val, keep_greater):
+    out = []
+    n = len(poly)
+    for i in range(n):
+        a = poly[i]; b = poly[(i + 1) % n]
+        da = (a[axis] - val) * (1 if keep_greater else -1)
+        db = (b[axis] - val) * (1 if keep_greater else -1)
+        if da >= 0:
+            out.append(a)
+        if (da > 0 and db < 0) or (da < 0 and db > 0):
+            t = da / (da - db)
+            out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+    return out
 
 
 def _pt_in_poly(p, poly):
@@ -675,15 +705,21 @@ def hip_roof(b, x0, x1, y0, y1, z_eave, pitch, t=0.2, top='roof', edge='trim', s
     # soffit ring
     if wall_rect:
         wx0, wx1, wy0, wy1 = wall_rect
-        b.planar(Vector((0, 0, z_eave - t)), X, Y, [(x0, y0), (x1, y0), (x1, y1), (x0, y1)],
-                 [(wx0, wy0, wx1, wy1)], soffit, 0.6, flip=True)
+        zs = z_eave - t
+        o = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        i_ = [(wx0, wy0), (wx1, wy0), (wx1, wy1), (wx0, wy1)]
+        b.strip_begin()
+        for k in range(4):
+            qa = o[k]; qb = o[(k + 1) % 4]; qc = i_[(k + 1) % 4]; qd = i_[k]
+            b.poly([(qa[0], qa[1], zs), (qb[0], qb[1], zs), (qc[0], qc[1], zs), (qd[0], qd[1], zs)], soffit, 0.6, face=-Z)
+        b.strip_end()
     else:
         b.poly([c[3] - Z * t, c[2] - Z * t, c[1] - Z * t, c[0] - Z * t], soffit, 0.3, face=-Z)
     # hip / ridge caps
     if hipcap:
         for corner in c:
             end = ra if (corner - ra).length < (corner - rb).length else rb
-            ridge_cap(b, end, corner, slope=pitch * 0.7071, mat=hipcap)
+            ridge_cap(b, end, corner + (end - corner).normalized() * 0.25, slope=pitch * 0.7071, mat=hipcap)
         if (ra - rb).length > 0.05:
             ridge_cap(b, ra, rb, slope=pitch, mat=hipcap)
     return zr
@@ -749,15 +785,22 @@ def steps(b, x0, x1, y_top, z_top, n, run=0.28, tread='deck_x', riser='trim', si
     return yend
 
 
-def skirt(b, pts, z_top, mat='conc', zmin=-2.5, dens_hi=0.6, dens_lo=0.3):
+def skirt(b, pts, z_top, mat='conc', zmin=-2.5, dens_hi=0.6, dens_lo=0.3, windows=None):
     """Foundation walls around a CCW footprint polygon (list of (x,y)): visible band 0..z_top
-    and the buried/downhill skirt zmin..0 (lower texel density)."""
+    and the buried/downhill skirt zmin..0 (lower texel density).
+    windows: {edge_index: [(u_centre, width), ...]} small basement windows in the visible band."""
     n = len(pts)
     for i in range(n):
         a = pts[i]; c = pts[(i + 1) % n]
         w = Wall(b, a, c)
-        if z_top > 0:
-            b.planar(w.O, w.U, Z, [(0, 0), (w.L, 0), (w.L, z_top), (0, z_top)], [], mat, dens_hi)
+        zt = z_top[i] if isinstance(z_top, (list, tuple)) else z_top
+        if zt > 0:
+            w.rect(0.0, zt, mat, dens=dens_hi)
+            for (uc, ww) in (windows or {}).get(i, []):
+                hh = min(0.36, zt - 0.34)
+                window(b, w, uc, zt - 0.14 - hh, ww, hh, rail=0, apron=0.0, cap=0.0, cw=0.06, ch=0.06, rd=0.07,
+                       sw=0.04, sill_d=0.03, upper=(2, 1))
+            w.build()
         b.planar(w.O, w.U, Z, [(0, zmin), (w.L, zmin), (w.L, 0), (0, 0)], [], mat, dens_lo)
 
 
@@ -986,7 +1029,7 @@ def mat_scale(name, ppm, e=0.11, w=0.16, base=0.72, dens=1.0):
     return nb.finish(c, h, rough=0.65)
 
 
-def mat_roof(name, ppm, e=0.143, tab=0.30, color=(0.075, 0.07, 0.068), moss=0.0, dens=1.0, ridge=False):
+def mat_roof(name, ppm, e=0.143, tab=0.33, color=(0.075, 0.07, 0.068), moss=0.0, dens=1.0, ridge=False):
     """Asphalt composition shingles in courses with tab-to-tab tone variation, weathering, moss."""
     nb = NB(name)
     e, npx = course(e, ppm, dens)
@@ -1012,13 +1055,13 @@ def mat_roof(name, ppm, e=0.143, tab=0.30, color=(0.075, 0.07, 0.068), moss=0.0,
     f = nb.sub(1.0, nb.mul(sh, 0.50))
     f = nb.mul(f, nb.sub(1.0, nb.mul(pen, 0.15)))
     f = nb.mul(f, nb.sub(1.0, nb.mul(slot, 0.35)))
-    f = nb.mul(f, nb.add(0.70, nb.mul(r, 0.60)))
+    f = nb.mul(f, nb.add(0.86, nb.mul(r, 0.28)))
     f = nb.mul(f, nb.add(0.85, nb.mul(nb.noise(nb.u, nb.v, 55.0, 1.0), 0.30)))          # granules
     f = nb.mul(f, nb.add(0.85, nb.mul(nb.noise(nb.u, nb.v, 0.6, 3.0, seed=3.0), 0.30)))  # weathering
     f = nb.mul(f, nb.add(0.92, nb.mul(nb.noise(nb.mul(nb.u, 2.5), nb.mul(nb.v, 0.25), 1.0, 2.0, seed=8.0), 0.16)))  # streaks
     c = nb.cscale(nb.col(color), f)
     warm = nb.cscale(nb.col((color[0] * 1.25, color[1] * 1.05, color[2] * 0.85)), f)
-    c = nb.cmix(nb.mapr(r2, 0.75, 0.8), c, warm)
+    c = nb.cmix(nb.mul(nb.mapr(r2, 0.75, 0.8), 0.45), c, warm)
     if moss > 0:
         mn = nb.noise(nb.u, nb.v, 1.3, 4.0, 0.65, seed=11.0)
         mf = nb.mul(nb.mapr(mn, 0.56, 0.70, 0.0, 1.0, smooth=True), moss)
@@ -1076,14 +1119,18 @@ def mat_stone(name, ppm, scale=6.5, mortar=(0.42, 0.40, 0.37)):
 
 def mat_conc(name, ppm, color=(0.47, 0.46, 0.43)):
     nb = NB(name)
-    f = nb.add(0.86, nb.mul(nb.noise(nb.u, nb.v, 2.2, 4.0, 0.6), 0.28))
-    f = nb.mul(f, nb.add(0.94, nb.mul(nb.noise(nb.u, nb.v, 30.0, 1.0, seed=2.0), 0.12)))
-    line = nb.mapr(nb.fract(nb.div(nb.v, 0.45)), 0.0, 0.04, 0.90, 1.0)
+    f = nb.add(0.80, nb.mul(nb.noise(nb.u, nb.v, 1.6, 5.0, 0.65), 0.40))
+    f = nb.mul(f, nb.add(0.92, nb.mul(nb.noise(nb.u, nb.v, 30.0, 1.0, seed=2.0), 0.16)))
+    # board-form lines and vertical rain streaks
+    line = nb.mapr(nb.fract(nb.div(nb.v, 0.30)), 0.0, 0.07, 0.86, 1.0)
     f = nb.mul(f, line)
+    st = nb.noise(nb.mul(nb.u, 6.0), nb.mul(nb.v, 0.5), 1.0, 3.0, seed=5.0)
+    f = nb.mul(f, nb.sub(1.0, nb.mul(nb.mapr(st, 0.5, 0.75, 0.0, 1.0, smooth=True), 0.22)))
     grime = nb.mul(nb.mapr(nb.v, 0.0, 0.45, 1.0, 0.0, smooth=True), nb.mapr(nb.v, -0.05, 0.0))
-    f = nb.mul(f, nb.sub(1.0, nb.mul(grime, 0.22)))
+    f = nb.mul(f, nb.sub(1.0, nb.mul(grime, 0.28)))
     c = nb.cscale(nb.col(color), f)
-    h = nb.mul(nb.noise(nb.u, nb.v, 18.0, 2.0), 0.003)
+    c = nb.cmix(nb.mul(grime, 0.35), c, nb.col((0.16, 0.19, 0.10)))     # green algae at grade
+    h = nb.add(nb.mul(nb.noise(nb.u, nb.v, 18.0, 2.0), 0.004), nb.mul(line, 0.004))
     return nb.finish(c, h, rough=0.9)
 
 
@@ -1259,7 +1306,8 @@ def masked_blur(a, mask, rad=1):
     return np.where(den > 1e-4, num / np.maximum(den, 1e-4), a)
 
 
-def bake_all(ob, size=ATLAS, s_col=12, s_nrm=12, s_ao=48, ao_dist=1.6, ao_strength=0.62, log=print):
+def bake_all(ob, size=ATLAS, s_col=12, s_nrm=12, s_ao=48, ao_dist=1.6, ao_strength=0.62, cav_dist=0.22,
+             cav_strength=0.45, log=print):
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'
     sc.cycles.device = 'CPU'
@@ -1301,10 +1349,21 @@ def bake_all(ob, size=ATLAS, s_col=12, s_nrm=12, s_ao=48, ao_dist=1.6, ao_streng
     ao = _px(img).copy()
     log('  bake AO %.1fs' % (time.time() - t0)); t0 = time.time()
 
+    # ---- short-range "cavity" AO: crisp contact shadows under sills, casings, eaves, laps of trim
+    img = _img('bk_ao2', size, True)
+    _set_target(ob, img)
+    sc.cycles.samples = max(8, s_ao // 2)
+    sc.world.light_settings.distance = cav_dist
+    bpy.ops.object.bake(type='AO', margin=0, use_clear=True)
+    ao2 = _px(img).copy()
+    log('  bake cavity AO %.1fs' % (time.time() - t0)); t0 = time.time()
+
     mask = (col[..., 3] > 0.5).astype(np.float32)
     a = ao[..., 0]
     a = masked_blur(a, mask, 1)
     a = 1.0 - ao_strength * (1.0 - a) ** 1.15
+    a2 = masked_blur(ao2[..., 0], mask, 1)
+    a = a * (1.0 - cav_strength * (1.0 - a2))
     lin = srgb2lin(col[..., :3]) * a[..., None]
     lin, m2 = dilate(lin, mask, 4)
     lin = pushpull(lin, m2)

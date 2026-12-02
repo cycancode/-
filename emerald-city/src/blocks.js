@@ -11,7 +11,7 @@ export const blockTypes = () => ['block_a', 'block_b', 'block_c'].filter((n) => 
 export const hasBlockAssets = () => blockTypes().length > 0;
 export const BLOCK = { w: 24, d: 20, h: [11.5, 15, 18.5] };          // model footprint and parapet heights
 
-const BRICKS = [[0.62, 0.30, 0.22], [0.55, 0.36, 0.27], [0.74, 0.62, 0.46], [0.42, 0.24, 0.20], [0.66, 0.44, 0.30], [0.50, 0.47, 0.43], [0.78, 0.70, 0.58], [0.36, 0.30, 0.28]];
+const BRICKS = [[0.56, 0.24, 0.17], [0.50, 0.29, 0.21], [0.66, 0.50, 0.34], [0.40, 0.20, 0.16], [0.60, 0.36, 0.24], [0.47, 0.26, 0.20], [0.70, 0.58, 0.44], [0.34, 0.25, 0.22]];
 
 /** placements: [{ x, y, z, rot, sx, sz, type, paint }] */
 export function createBlocks(placements) {
@@ -28,15 +28,14 @@ export function createBlocks(placements) {
         frag: /* glsl */ `
           diffuseColor.rgb = vec3(0.09, 0.12, 0.15);
           // shops glow all evening, some flats above them too
-          float shop = step(vWPos.y - floor(vWPos.y / 400.0) * 0.0, 1e9);
           float lit = step(0.45, hash21(floor(vWPos.xz * 0.4) + floor(vWPos.y * 0.3)));
-          totalEmissiveRadiance += vec3(1.0, 0.76, 0.46) * lit * uNight * 1.4 * shop;
+          totalEmissiveRadiance += vec3(1.0, 0.76, 0.46) * lit * uNight * 1.4;
           gEnvOcc = 0.6;`, key: 'blockglass',
       } : { frag: `gAmbOcc = 0.88; gEnvOcc = 0.5; diffuseColor.rgb *= 0.9 + 0.2 * triDetail(vWPos, normalize(vWNrm), 1.1).a;`, key: 'blockbody' });
       const m = new THREE.InstancedMesh(geometry, mat, list.length), mm = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
       list.forEach((p, i) => {
         mm.compose(v.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.rot), s.set(p.sx, 1, p.sz)); m.setMatrixAt(i, mm);
-        if (tint) { const k = BRICKS[p.paint % BRICKS.length]; m.setColorAt(i, c.setRGB(Math.min(1, k[0] * 1.5), Math.min(1, k[1] * 1.5), Math.min(1, k[2] * 1.5))); }
+        if (tint) { const k = BRICKS[p.paint % BRICKS.length]; m.setColorAt(i, c.setRGB(Math.min(1, k[0] * 1.35), Math.min(1, k[1] * 1.35), Math.min(1, k[2] * 1.35))); }
       });
       m.castShadow = !glass; m.receiveShadow = true; m.frustumCulled = false;
       group.add(...splitInstanced(m, 200));

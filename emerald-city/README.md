@@ -62,8 +62,8 @@ Append `?view=car` (or `hero`, `plane`, `diver`, `chute`, `peds`, `tree`, `fir`,
 
 ## Assets
 
-The Space Needle, the hero, the citizens, the hero car, the traffic cars and the Queen Anne
-houses are modelled in Blender by
+The Space Needle, the hero, the citizens, the hero car, the traffic cars, the Queen Anne
+houses and downtown's low-rise brick buildings are modelled in Blender by
 scripts in `blender/` (run with Blender's Python module, `bpy`), reviewed with Cycles renders, exported to `assets/*.glb`
 and embedded in the bundle by `build.mjs`. If an asset is missing the game falls back to its procedural version.
 
@@ -123,6 +123,8 @@ src/
   police.js, fun.js   the law; ramps, saucer, rubber duck, gulls
   yards.js        fences, paths, sheds, beds and shrubs for the residential lots
   errands.js      the bubble-tea delivery loop
+  blocks.js       low-rise street buildings (instanced Blender models)
+  particles.js    tyre smoke, spray, dust, splashes
   cafe.js         Pudding's Boba, the walk-in café
   race.js         time trials
   collect.js      golden pearls

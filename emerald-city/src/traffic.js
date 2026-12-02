@@ -105,6 +105,14 @@ export class Traffic {
     const T = 28, ph = this.time % T;
     const phase = ph < 12 ? 0 : ph < 14 ? 1 : ph < 26 ? 2 : 3;
     if (phase !== this.phase) { this.phase = phase; setSignalPhase(phase); }
+    // the hero car has just been put down somewhere: make room rather than share the spot
+    if (player && player.placed) {
+      player.placed = false; let k = 0;
+      for (const c of this.cars) {
+        const isZ = c.lane.axis === 'z', pa = isZ ? player.pos.z : player.pos.x, pl = isZ ? player.pos.x : player.pos.z;
+        if (Math.abs(pl - c.lane.line) < 3.2 && Math.abs(c.s - pa) < 16) { c.s = clamp(pa - c.lane.dir * (20 + 9 * k++), c.lane.a0, c.lane.a1); c.v = 0; }
+      }
+    }
     const gp = this.glows.geometry.attributes.position;
     let gi = 0;
     for (const lane of this.lanes) {

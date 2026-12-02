@@ -86,6 +86,7 @@ function boot() {
   const probe = new ReflectionProbe(renderer, scene); probe.attach(player.root);
   const rig = new CameraRig(camera), flyCam = new FlightCam(camera), diveCam = new DiveCam(camera);
   const post = new Post(renderer, scene, camera);
+  renderer.info.autoReset = false;
   const hud = new Hud();
   const sound = new Sound();
 
@@ -151,7 +152,7 @@ function boot() {
     setMode('fly');
     hud.say(s.kind === 'water' ? 'W throttle up · hold ↓ to lift off at 70 kt · ← → bank · J to jump' : s.name + ' · ↑ ↓ pitch · ← → bank · W S throttle · J to jump', 7);
   }
-  const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _focus = new THREE.Vector3(), _sun = new THREE.Vector3();
+  const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _focus = new THREE.Vector3(), _sun = new THREE.Vector3(), _v2 = new THREE.Vector2();
   function startDive(i = -1) {
     if (i < 0 && state.mode === 'fly' && plane.root.visible && !plane.onWater && plane.pos.y - Math.max(groundHeight(plane.pos.x, plane.pos.z), 0) > 60) {
       _a.set(0, -1.9, -0.6).applyQuaternion(plane.quat).add(plane.pos);
@@ -224,6 +225,7 @@ function boot() {
     else if (k === 'KeyP') setMode(m === 'photo' ? state.prev : 'photo');
     else if (k === 'KeyH') { state.hudOn = !state.hudOn; $('hud').classList.toggle('off', !state.hudOn || !playing(state.mode)); }
     else if (k === 'KeyM') { sound.setMuted(!sound.muted); hud.say(sound.muted ? 'Sound off' : 'Sound on'); }
+    else if (k === 'KeyO') { state.perf = !state.perf; $('perf').hidden = !state.perf; }
     else if (k === 'KeyZ') { state.slow = !state.slow; hud.say(state.slow ? 'Slow motion' : 'Real time'); }
     else if (k === 'KeyF') { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {}); }
     else if (k === 'KeyE' && m !== 'photo') useKey();
@@ -346,6 +348,7 @@ function boot() {
   const hudO = { x: 0, z: 0, heading: 0, big: 0, unit: 'MPH', chip: 'N', sub: '', air: false, range: 420, target: null, label: '' };
   function frame(now) {
     requestAnimationFrame(frame);
+    renderer.info.reset();
     let dt = Math.min((now - last) / 1000, 0.05); last = now;
     if (SHOT) dt = 1 / 30;
     state.time += dt; const mode = state.mode;
@@ -525,6 +528,12 @@ function boot() {
         const order = ['Ultra', 'High', 'Medium', 'Low'], qi = order.indexOf(state.quality);
         if (fps < 24 && qi < order.length - 1 && !state.userQ) { setQuality(order[qi + 1]); if (playing(mode)) hud.say('Detail lowered to ' + order[qi + 1] + ' to keep it smooth'); }
       }
+    }
+    // frame-rate readout (O): what this machine is actually doing
+    state.pfT = (state.pfT || 0) + dt; state.pfN = (state.pfN || 0) + 1;
+    if (state.pfT > 0.5) {
+      if (state.perf) { const i = renderer.info.render, sz = renderer.getDrawingBufferSize(_v2); $('perf').textContent = `${Math.round(state.pfN / state.pfT)} fps · ${sz.x}×${sz.y} · ${state.quality} · ${(i.triangles / 1e6).toFixed(1)}M triangles · ${i.calls} draws`; }
+      state.pfT = 0; state.pfN = 0;
     }
     frames++; window.__frames = frames;
   }

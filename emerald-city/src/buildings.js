@@ -225,7 +225,8 @@ const FACADE_FRAG = /* glsl */ `
     }
 
     // reflections: street-level occlusion + a fake skyline in the mirror
-    vec3 R = reflect(vdir, Nw);
+    // each pane is glazed a hair out of true, so each mirrors a slightly different slice of the street opposite
+    vec3 R = reflect(vdir, normalize(Nw + (hash32(wid) - 0.5) * 0.11 * glass * (1.0 - lod)));
     float az = atan(R.z, R.x);
     float sil = (0.06 + 0.42 * vnoise(vec2(az * 6.0 + seed, seed * 0.37)) * vnoise(vec2(az * 23.0, 1.0 + seed))) * (1.0 - smoothstep(30.0, 220.0, v));
     float occl = smoothstep(sil + 0.025, sil - 0.025, R.y);

@@ -19,6 +19,7 @@ import { Sound } from './audio.js';
 import { H, groundHeight, KERRY, NEEDLE, WHEEL, RAINIER } from './world.js';
 import { clamp, damp, lerp, smoothstep } from './util.js';
 import { bootViewer } from './viewer.js';
+import { loadAssets } from './assets.gen.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -453,8 +454,8 @@ function boot() {
 }
 
 // let the loading card paint before the heavy world build
-requestAnimationFrame(() => setTimeout(() => {
-  try { if (params.has('view')) bootViewer(params); else boot(); } catch (e) {
+requestAnimationFrame(() => setTimeout(async () => {
+  try { await loadAssets(); if (params.has('view')) bootViewer(params); else boot(); } catch (e) {
     console.error(e);
     const m = $('load-msg'); if (m) m.textContent = 'This device could not start the 3D renderer (WebGL2 is required). ' + (e && e.message ? e.message : '');
   }

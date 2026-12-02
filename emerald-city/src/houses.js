@@ -6,14 +6,14 @@ import { parseGLB, mergeByMaterial } from './glb.js';
 import { patch } from './atmosphere.js';
 import { rng } from './util.js';
 
-export const HOUSE_TYPES = ['house_a', 'house_b', 'house_c'].filter((n) => ASSETS[n]);
-export const hasHouseAssets = () => HOUSE_TYPES.length > 0;
+export const houseTypes = () => ['house_a', 'house_b', 'house_c'].filter((n) => ASSETS[n]);
+export const hasHouseAssets = () => houseTypes().length > 0;
 
 const PAINTS = [[0.80, 0.82, 0.80], [0.36, 0.47, 0.52], [0.72, 0.66, 0.48], [0.30, 0.38, 0.33], [0.86, 0.80, 0.68], [0.55, 0.30, 0.25], [0.93, 0.93, 0.90], [0.42, 0.44, 0.50], [0.62, 0.70, 0.62], [0.78, 0.60, 0.42], [0.25, 0.30, 0.40], [0.70, 0.50, 0.50]];
 
 /** placements: [{ x, y, z, rot, type }] */
 export function createHouses(placements, glows) {
-  const group = new THREE.Group(), R = rng(606);
+  const group = new THREE.Group(), R = rng(606), HOUSE_TYPES = houseTypes();
   HOUSE_TYPES.forEach((name, ti) => {
     const list = placements.filter((p) => p.type % HOUSE_TYPES.length === ti);
     if (!list.length) return;

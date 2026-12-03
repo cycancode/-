@@ -13,23 +13,36 @@ function canvasTex(w, h, draw) {
   return t;
 }
 function leafTexture() {
-  return canvasTex(256, 256, (g, S) => {
-    const R = rng(11);
+  // 512 px so a leaf seen from under its own tree still has an edge, a stalk and a vein, not a dozen blurred texels
+  return canvasTex(512, 512, (g, S) => {
+    const R = rng(11), k = S / 256;
     for (let pass = 0; pass < 3; pass++) for (let i = 0; i < 95; i++) {
       const a = R() * 6.283, r = Math.pow(R(), 0.62) * S * 0.455, x = S / 2 + Math.cos(a) * r, y = S / 2 + Math.sin(a) * r * 0.94;
-      const size = 9 + R() * 8, lum = [8, 14, 21][pass] + R() * 7;
+      const size = (9 + R() * 8) * k, lum = [8, 14, 21][pass] + R() * 7, hue = 84 + R() * 30;
       g.save(); g.translate(x, y); g.rotate(R() * 6.283);
-      g.fillStyle = `hsl(${84 + R() * 30},${30 + R() * 16}%,${lum}%)`;
-      g.beginPath(); g.moveTo(-size, 0); g.quadraticCurveTo(0, -size * 0.62, size, 0); g.quadraticCurveTo(0, size * 0.62, -size, 0); g.fill();
-      g.strokeStyle = `hsla(95,35%,${lum + 9}%,0.5)`; g.lineWidth = 0.9; g.beginPath(); g.moveTo(-size * 0.9, 0); g.lineTo(size * 0.9, 0); g.stroke();
+      // a leaf: pointed tip, a slightly serrated, asymmetric blade, lighter towards the tip, and a stalk
+      const lg = g.createLinearGradient(-size, 0, size, 0);
+      lg.addColorStop(0, `hsl(${hue},${30 + R() * 16}%,${lum * 0.85}%)`); lg.addColorStop(1, `hsl(${hue - 4},${34 + R() * 16}%,${lum * 1.15}%)`);
+      g.fillStyle = lg;
+      const w1 = 0.56 + R() * 0.12, w2 = 0.56 + R() * 0.12;
+      g.beginPath(); g.moveTo(-size, 0);
+      g.bezierCurveTo(-size * 0.4, -size * w1, size * 0.45, -size * w1 * 0.8, size, 0);
+      g.bezierCurveTo(size * 0.45, size * w2 * 0.8, -size * 0.4, size * w2, -size, 0); g.fill();
+      g.strokeStyle = `hsla(${hue + 8},35%,${lum + 11}%,0.55)`; g.lineWidth = 0.9 * k;
+      g.beginPath(); g.moveTo(-size * 1.25, 0); g.lineTo(size * 0.9, 0); g.stroke();
+      g.lineWidth = 0.5 * k; g.beginPath();
+      for (let v = -0.5; v <= 0.55; v += 0.27) { g.moveTo(size * v, 0); g.lineTo(size * (v + 0.22), -size * 0.3); g.moveTo(size * v, 0); g.lineTo(size * (v + 0.22), size * 0.3); }
+      g.stroke();
       g.restore();
     }
   });
 }
 function firTexture() {
   // left half: whole-tree silhouette; right half: a single frond, stem running bottom to top
-  return canvasTex(256, 256, (g) => {
+  return canvasTex(512, 512, (g0) => {
     const R = rng(23);
+    // drawn in 256-px units on a 512-px canvas, so a frond seen from under the tree keeps its needles
+    const g = g0; g.scale(2, 2);
     const needle = (x, y, ang, len, lum) => { g.strokeStyle = `hsl(${138 + R() * 26},${30 + R() * 16}%,${lum}%)`; g.lineWidth = 1.5 + R() * 1.3; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len); g.stroke(); };
     for (let pass = 0; pass < 2; pass++) for (let i = 0; i < 2300; i++) {
       const t = Math.pow(R(), 0.8), y = 6 + t * 246, layer = (t * 15) % 1;
@@ -165,8 +178,20 @@ export function treeMaterials() {
         vec3 vd = normalize(vWPos - cameraPosition);
         float back = pow(max(dot(vd, uLightDir), 0.0), 2.5);
         totalEmissiveRadiance += diffuseColor.rgb * uLightCol * back * ${tone.toFixed(2)};
+        // looking up into a crown: daylight comes through the leaves as a warm yellow-green, so an underside is
+        // never a black slab (strongest toward the sun, but the open sky alone lights it too)
+        float upv = smoothstep(0.0, 0.5, vd.y) * mix(0.3, 1.0, smoothstep(50.0, 10.0, length(vWPos - cameraPosition)));
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(0.9, 1.2, 0.4) * upv * uLightCol * (0.55 + 1.2 * pow(max(dot(vd, uLightDir), 0.0), 2.0)) * (1.0 - uNight);
         diffuseColor.rgb *= 0.86 + 0.28 * vnoise(vWPos.xz * 0.6 + vWPos.y * 0.4);
         gAmbOcc = 0.8; gEnvOcc = 0.25;
+        // the camera never looks through a wall of leaves: within three metres they thin out (alpha to coverage),
+        // and a fir's flat whole-tree cards give way to its fronds before they are close enough to look like cards
+        {
+          float cdist = length(vWPos - cameraPosition);
+          float fadeK = smoothstep(1.2, 3.2, cdist) * (vMapUv.x < 0.5 && ${tone < 0.4 ? 'true' : 'false'} ? smoothstep(7.0, 16.0, cdist) : 1.0);
+          diffuseColor.a *= fadeK;
+          if (diffuseColor.a < 0.02) discard;
+        }
         ${TREE_LAMP_FRAG}`,
       vertPars: 'varying float vTreeBase;', vert: TREE_BASE_V, fragPars: TREE_LAMP,
       key: 'leafcards' + tone,

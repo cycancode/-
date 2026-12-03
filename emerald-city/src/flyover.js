@@ -102,7 +102,7 @@ export function createFlyover() {
     let bank = -Math.atan2(acc.dot(right), 9.8 + acc.y) * 0.85;
     bank = Math.max(-1.25, Math.min(1.25, bank));
     // and one barrel roll at the top of the climb
-    bank += Math.PI * 2 * smooth(32.6, 35.4, t);
+    bank += Math.PI * 2 * smooth(32.2, 36.2, t);   // four seconds: fast enough to thrill, slow enough to read the city through the blur
     // the ending settles level
     bank *= 1 - smooth(50, 54, t);
     if (!st.ready) { st.roll = bank; st.ready = true; }

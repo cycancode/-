@@ -103,13 +103,27 @@ vec3 skyColor(vec3 dir, float q){
     if (q > 0.5) { d = fbm(w + fbm3(w * 0.6 + 4.0) * 0.7); d2 = fbm(w + uLightDir.xz * 0.22 + fbm3(w * 0.6 + 4.0) * 0.7); }
     else { d = fbm3(w * 1.05 + 0.35); d2 = d - 0.05; }
     float th = 1.0 - uCloud;
-    cov = smoothstep(th, th + 0.20, d * 1.15);
+    // cumulus have crisp, billowed edges, not a soft fade: near the edge the coverage is eroded by a finer layer of
+    // billows, and the edge itself is tight overhead (it widens toward the horizon, where the layer is foreshortened)
+    float bilSh = 0.5;
+    if (q > 0.5) {
+      float edgeZ = smoothstep(th - 0.22, th + 0.12, d * 1.15) * (1.0 - smoothstep(th + 0.12, th + 0.40, d * 1.15));
+      vec2 bq = w * 3.7 + vec2(9.0, 3.0) + uTime * vec2(0.012, 0.004);
+      float bil = fbm(bq);
+      // each billow is a lump in the light: brighter on the side toward the sun, shadowed on the far side
+      bilSh = clamp(0.5 + (bil - fbm(bq + uLightDir.xz * 0.35)) * 3.0, 0.0, 1.0);
+      d += (bil - 0.5) * 0.17 * edgeZ;
+      d2 += (bil - 0.5) * 0.17 * edgeZ;
+    }
+    float cw = mix(0.22, 0.075, smoothstep(0.03, 0.35, dir.y));
+    cov = smoothstep(th, th + cw, d * 1.15);
     float shade = clamp(0.55 + (d - d2) * 3.5, 0.0, 1.0);
     float thick = smoothstep(th + 0.05, th + 0.45, d * 1.15);
     float ml = max(dot(dir, uLightDir), 0.0);
     vec3 lit = uLightCol * (0.16 + 0.22 * shade) + uLightCol * pow(ml, 8.0) * 0.55 * (1.0 - thick * 0.6) + uZenith * 0.55 + uHorizon * 0.40;
     vec3 dark = uZenith * 0.42 + uHorizon * 0.22 + uGlow * 0.04;
     vec3 cc = mix(lit, dark, thick * (0.75 - 0.4 * shade));
+    cc *= mix(0.80, 1.12, bilSh) * mix(1.0, 0.86, thick * (1.0 - bilSh));
     cc += vec3(0.10, 0.065, 0.04) * cityK * (0.4 + 0.6 * thick) * (1.0 + uRain);       // cloud bases lit from below by the city
     // thin high cirrus
     float ci = 0.0;

@@ -4408,13 +4408,14 @@ vec2 lampVecOn(vec2 q, vec2 o, bool aveOnly, bool stOnly){
   // along avenues
   float kx = floor(o.x / 100.0 + 0.5);
   float sx = q.x - kx * 100.0 < 0.0 ? -1.0 : 1.0;
-  vec2 la = vec2(kx * 100.0 + sx * LAMP.x, 20.0 + 40.0 * floor((q.y - 20.0) / 40.0 + 0.5));
+  // the light hangs from the end of a 2.6 m arm over the road, not above the pole
+  vec2 la = vec2(kx * 100.0 + sx * (LAMP.x - 2.6), 20.0 + 40.0 * floor((q.y - 20.0) / 40.0 + 0.5));
   if (!stOnly && !inParkW(la) && la.y > -961.0 && la.y < 1681.0) best = q - la;
   // along streets
   float kz = floor((o.y - ST_Z0) / 120.0 + 0.5);
   float zc = ST_Z0 + kz * 120.0;
   float sz = q.y - zc < 0.0 ? -1.0 : 1.0;
-  vec2 lb = vec2(25.0 + 50.0 * floor((q.x - 25.0) / 50.0 + 0.5), zc + sz * LAMP.x);
+  vec2 lb = vec2(25.0 + 50.0 * floor((q.x - 25.0) / 50.0 + 0.5), zc + sz * (LAMP.x - 2.6));
   if (!aveOnly && !inParkW(lb) && lb.x > 24.0 && lb.x < 776.0 && dot(q - lb, q - lb) < dot(best, best)) best = q - lb;
   return best;
 }
@@ -4838,8 +4839,10 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
   if (uNight > 0.01 && grid) {
     vec3 lampCol = vec3(1.0, 0.70, 0.38);
     float d2 = lampDist2(p);
-    float pool = 1.0 / (1.0 + d2 * 0.022); pool *= pool;
-    emis += col * lampCol * pool * 5.0 * uNight;
+    // a point source 8.6 m up: irradiance falls as cos^3 over the distance squared, so the pool is bright under the
+    // head, still lights the lanes between lamps, and fades on the far kerb
+    float hh2 = LAMP.y * LAMP.y, pool = hh2 * LAMP.y / pow(hh2 + d2, 1.5);
+    emis += col * lampCol * pool * 4.2 * uNight;
     // storefront spill on the sidewalks
     emis += col * vec3(1.0, 0.78, 0.5) * smoothstep(7.0, 11.5, dRoad) * step(dRoad, 11.6) * 0.55 * uNight * step(-360.0, p.y);
     vec3 vdir = normalize(vWPos - cameraPosition);

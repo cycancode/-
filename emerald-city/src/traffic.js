@@ -8,7 +8,7 @@ import { setSignalPhase, makeGlows } from './props.js';
 
 const PAINTS = [0x0d0f12, 0x15171a, 0xb9bcc0, 0xd8d9d6, 0x8a8d90, 0x5b6066, 0x7a1414, 0x10284a, 0x1d3a2c, 0x6f6a5c, 0xc8c2b0, 0x23425e, 0x30343a, 0x9a5a12, 0xe8e8e6];
 const TYPES = ['sedan', 'suv', 'coupe', 'sedan', 'suv'];
-const _m = new THREE.Matrix4(), _c = new THREE.Color();
+const _m = new THREE.Matrix4(), _c = new THREE.Color(), _v = new THREE.Vector3();
 
 export class Traffic {
   constructor(scene, density = 1) {
@@ -117,6 +117,9 @@ export class Traffic {
         if (Math.abs(pl - c.lane.line) < 3.2 && Math.abs(c.s - pa) < 16) { c.s = clamp(pa - c.lane.dir * (20 + 9 * k++), c.lane.a0, c.lane.a1); c.v = 0; }
       }
     }
+    // keep the traffic where the player is: cars far out of town drift back in, out of sight, round the camera
+    this.recycleT = (this.recycleT || 0) + dt;
+    if (cam && this.recycleT > 0.2) { this.recycleT = 0; this.recycle(cam); }
     const gp = this.glows.geometry.attributes.position;
     let gi = 0;
     for (const lane of this.lanes) {
@@ -156,6 +159,33 @@ export class Traffic {
     }
     gp.needsUpdate = true;
     this.draw(cam);
+  }
+  /** Move a few cars that are far from the camera onto lanes near it, where it is not looking, with room to fit:
+   *  the fleet stays the same size but the streets round the player are busy, the way open-world traffic works. */
+  recycle(cam) {
+    const cx = cam.position.x, cz = cam.position.z;
+    cam.getWorldDirection(_v); const fl = Math.hypot(_v.x, _v.z) || 1, fx = _v.x / fl, fz = _v.z / fl;
+    const near = this.lanes.filter((l) => { const isZ = l.axis === 'z', pl = isZ ? cx : cz, pa = isZ ? cz : cx; return Math.abs(l.line - pl) < 380 && pa > l.a0 - 380 && pa < l.a1 + 380; });
+    if (!near.length) return;
+    const N = this.cars.length; let moved = 0;
+    for (let n = 0; n < N && moved < 12; n++) {
+      const c = this.cars[(this.recycleI = ((this.recycleI || 0) + 1) % N)];
+      const dx = c.x - cx, dz = c.z - cz;
+      if (dx * dx + dz * dz < 600 * 600) continue;
+      for (let tries = 0; tries < 4; tries++) {
+        const lane = near[Math.floor(Math.random() * near.length)], isZ = lane.axis === 'z';
+        const s = (isZ ? cz : cx) + (Math.random() < 0.5 ? -1 : 1) * (140 + 240 * Math.random());
+        if (s < lane.a0 + 5 || s > lane.a1 - 5) continue;
+        const px = isZ ? lane.line : s, pz = isZ ? s : lane.line, ex = px - cx, ez = pz - cz, d = Math.hypot(ex, ez);
+        if (d < 130 || d > 390) continue;
+        if ((ex * fx + ez * fz) / d > 0.72 && d < 330) continue;                 // in view: would pop in
+        if (lane.cars.some((o) => Math.abs(o.s - s) < 14)) continue;
+        const old = c.lane.cars; old.splice(old.indexOf(c), 1);
+        c.lane = lane; lane.cars.push(c); c.s = s; c.x = px; c.z = pz;
+        c.vmax = lane.speed * (0.85 + 0.3 * Math.random()); c.v = c.vmax * 0.8; c.bump = 0;
+        moved++; break;
+      }
+    }
   }
   /** Pack the visible cars into the instance buffers: nearest in mid detail, the rest light, the far ones not at all. */
   draw(cam) {

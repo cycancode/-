@@ -206,6 +206,11 @@ function createWaterfront(glows) {
   mb.set('color', 0.12, 0.13, 0.14);
   mb.box(SEA_X - 2.6, 4.0, 380, 0.08, 0.08, 2740);
   for (let z = -980; z < 1740; z += 4) mb.box(SEA_X - 2.6, 3.7, z, 0.07, 1.0, 0.07);
+  // stainless cable infill between the posts, and a bottom rail
+  mb.set('color', 0.42, 0.43, 0.44);
+  for (let k = 0; k < 6; k++) mb.box(SEA_X - 2.6, 3.52 + k * 0.08, 380, 0.012, 0.012, 2740);
+  mb.set('color', 0.12, 0.13, 0.14);
+  mb.box(SEA_X - 2.6, 3.43, 380, 0.05, 0.05, 2740);
   const piers = [[-640, 34, 0], [-250, 30, 1], [120, 36, 2], [470, 34, 1], [700, 30, 0], [WHEEL.z, 30, 3], [1130, 38, 2], [1380, 34, 0]];
   for (const [z, w, kind] of piers) {
     const len = kind === 3 ? 132 : lerp(95, 150, R()), x1 = SEA_X - 2, x0 = x1 - len;

@@ -24,6 +24,22 @@ export const AVE_NAMES = ['Alaskan Way', '1st Ave', '2nd Ave', '3rd Ave', '4th A
 export const inPark = (x, z) => x > PARK.x0 + BLOCK_INSET && x < PARK.x1 - BLOCK_INSET && z > PARK.z0 + BLOCK_INSET && z < PARK.z1 - BLOCK_INSET;
 export const inGrid = (x, z) => x > -BLOCK_INSET && x < 800 + BLOCK_INSET && z > ST_Z0 - BLOCK_INSET && z < stZ(N_ST - 1) + BLOCK_INSET;
 
+export const LAKE = { x: 4300, z0: -7600, z1: 7000 };
+/** Lake Washington: water (1 on the lake) and shoulder (how far the hills have eased down toward it). */
+export function lakeAt(x, z) {
+  if (x < 2400 || x > 6800) return { water: 0, shoulder: 0 };
+  const xc = LAKE.x + 380 * Math.sin(z * 0.00045 + 1.0) + 160 * Math.sin(z * 0.0013 + 4.0);
+  const w = 720 + 260 * Math.sin(z * 0.0009 + 2.0) + 120 * Math.sin(z * 0.0023);
+  const ends = smoothstep(LAKE.z0, LAKE.z0 + 1400, z) * (1 - smoothstep(LAKE.z1 - 1400, LAKE.z1, z));
+  const d = Math.abs(x - xc);
+  // the island: a ridge of land in the southern half
+  const ix = x - (xc + 60), iz = (z - 2300) / 2.6;
+  const island = 1 - smoothstep(260, 380, Math.hypot(ix, iz));
+  const water = (1 - smoothstep(w - 110, w + 110, d)) * smoothstep(0.35, 0.6, ends) * (1 - island);
+  const shoulder = (1 - smoothstep(w - 60, w + 1900, d)) * smoothstep(0.0, 0.5, ends);
+  return { water, shoulder };
+}
+
 /** Terrain height in metres. Sea level = 0. */
 export function H(x, z) {
   let h = 3 + 46 * smoothstep(60, 760, x) + 80 * smoothstep(900, 2600, x);
@@ -37,6 +53,13 @@ export function H(x, z) {
   // rolling country beyond the city
   const far = Math.min(1, smoothstep(1100, 2600, x) + 0.7 * smoothstep(2300, 4500, z) + 0.7 * smoothstep(-1700, -3400, z));
   if (far > 0) h += far * 160 * fbm(x * 0.0005 + 3, z * 0.0005 + 7, 4);
+  // a long lake east of the hills (Lake Washington): the land eases down to it over a kilometre or so,
+  // with a wooded island in the middle
+  const lk = lakeAt(x, z);
+  if (lk.shoulder > 0) {
+    h = lerp(h, 5, lk.shoulder);
+    h = lerp(h, -14, lk.water);
+  }
   // Elliott Bay
   // Elliott Bay; south of the port the shore swings away west, so the road to Rainier is dry land
   const sea = 1 - smoothstep(-40, -31, x + smoothstep(2500, 5600, z) * 11000);

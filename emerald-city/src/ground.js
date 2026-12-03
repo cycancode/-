@@ -349,7 +349,8 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     yard = mix(yard, vec3(0.15, 0.145, 0.14), indus * 0.85);
     vec2 tq = pw / 9.0; float canopy = smoothstep(0.36, 0.24, length(fract(tq) - 0.5 - (hash22(floor(tq)) - 0.5) * 0.35)) * step(0.42, hash21(floor(tq) + 2.0)) * (1.0 - indus);
     vec3 sub = mix(yard, vec3(0.020, 0.048, 0.024) * (0.7 + 0.6 * hash21(floor(tq))), canopy * (1.0 - roofM));
-    sub = mix(sub, roofC, roofM);
+    sub = mix(sub, sub * 0.72 + vec3(0.03), roofM * smoothstep(1.2, 0.3, mpp));                     // a house stands here (suburbs.js): leave only its shade
+    sub = mix(sub, roofC, roofM * smoothstep(0.6, 2.5, mpp));                                    // far off, where the houses are sub-pixel, the painted roof stands in
     vec2 bf = fract((pw + vec2(50.0, -ST_Z0 + 60.0)) / vec2(100.0, 120.0)) - 0.5;
     float field = smoothstep(0.30, 0.28, length(bf * vec2(1.0, 1.25))) * step(0.5, hash21(bk + 4.0));
     sub = mix(sub, mix(vec3(0.05, 0.11, 0.035), vec3(0.11, 0.17, 0.06), field) * (0.85 + 0.3 * vnoise(p * 0.05)), park * (1.0 - canopy * 0.6));

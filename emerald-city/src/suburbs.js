@@ -150,9 +150,15 @@ export function createSuburbs() {
     frag: /* glsl */ `
       // shingle courses, moss in the shade, sun-bleached on the south face
       vec3 gn = normalize(vWNrm);
-      float course = 0.85 + 0.15 * step(0.5, fract(vWPos.y * 4.5 + (vWPos.x + vWPos.z) * 0.02));
-      float mpp = fwidth(vWPos.y * 4.5);
-      diffuseColor.rgb *= mix(course, 0.92, smoothstep(0.3, 0.8, mpp)) * (0.85 + 0.3 * vnoise(vWPos.xz * 0.4));
+      // three-tab shingles: courses 14 cm up the slope, tabs staggered half a tab each course, each tab its own shade
+      float cy = vWPos.y * 7.0, row = floor(cy);
+      float ta = (vWPos.x + vWPos.z) * 1.1 + 0.5 * mod(row, 2.0);
+      float tab = hash21(vec2(floor(ta), row));
+      float edge = smoothstep(0.0, 0.12, fract(cy)) * (0.75 + 0.25 * smoothstep(0.0, 0.05, abs(fract(ta) - 0.5) * 2.0 - 0.9 + 0.9));
+      float shing = (0.90 + 0.14 * tab) * (0.88 + 0.12 * edge);
+      float mpp = fwidth(cy) + fwidth(ta);
+      diffuseColor.rgb *= mix(shing, 0.95, smoothstep(0.4, 1.2, mpp)) * (0.86 + 0.24 * vnoise(vWPos.xz * 0.35) + 0.06 * vnoise(vWPos.xz * 3.0));
+      diffuseColor.rgb *= 1.0 - 0.18 * smoothstep(0.6, 0.9, vnoise(vWPos.xz * 0.9 + 17.0));          // streaks and weathering
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.12, 0.06), 0.3 * smoothstep(0.6, 0.85, vnoise(vWPos.xz * 0.25)) * step(gn.z, 0.0));
       gAmbOcc = 0.9; gEnvOcc = 0.5;`,
     key: 'suburbroof',

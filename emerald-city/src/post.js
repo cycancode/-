@@ -215,8 +215,9 @@ const SSRShader = {
                 // a flat bay cannot see itself: a ray that grazes back into the same plane further off has hit nothing
                 vec3 Ph = viewPos(hit);
                 if (abs(dot(Ph - P, N)) < 0.008 * length(Ph - P) + 0.3) hit = vec2(-1.0);
+                break;
               }
-              break;
+              // behind something far nearer than the ray (a lamp arm, a rail, a mast): the ray passes behind it, keep going
             }
             prev = p; travelled += stepLen; p += R * stepLen; stepLen *= 1.13;
           }

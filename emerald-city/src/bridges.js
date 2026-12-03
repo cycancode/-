@@ -96,3 +96,66 @@ export function createBridges() {
   group.add(mDeck, mStruct, mLamp);
   return group;
 }
+
+// ---- traffic on the bridges: cars and the odd truck in every lane, each lane its own pace; lights at night ----
+const PAINT = [[0.55, 0.56, 0.58], [0.08, 0.08, 0.09], [0.82, 0.82, 0.80], [0.40, 0.06, 0.05], [0.10, 0.17, 0.30], [0.30, 0.31, 0.33], [0.62, 0.60, 0.55], [0.12, 0.22, 0.16]];
+export function createBridgeTraffic() {
+  const group = new THREE.Group(), cars = [];
+  let seed = 7;
+  const R = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (const s of spans()) {
+    const lanes = s.w > 26 ? [3.2, 7.0, 11.3] : [3.2, 7.8];
+    const len = s.x1 - s.x0 + 600;                                // cars run on past the ends, out of sight down the approach
+    const yAt = []; for (let x = s.x0 - 300; x <= s.x1 + 300; x += 10) yAt.push(Math.max(3.4, H(x, s.z) + 0.25) * (x >= s.x0 && x <= s.x1 ? 1 : 0) + (x < s.x0 || x > s.x1 ? H(x, s.z) + 0.05 : 0));
+    for (const dir of [-1, 1]) for (const lz of lanes) {
+      const speed = (lz < 4 ? 31 : lz < 8 ? 27 : 23) * (0.95 + 0.1 * R());
+      const n = Math.floor(len / (45 + 50 * R()));
+      for (let k = 0; k < n; k++) {
+        const truck = lz > 6 && R() < 0.12;
+        cars.push({ s, dir, z: s.z + dir * lz, speed: speed * (truck ? 0.85 : 1), phase: (k + R() * 0.6) / n * len, len, yAt, truck, col: PAINT[Math.floor(R() * PAINT.length)] });
+      }
+    }
+  }
+  // a car in one unit box: a body up to 0.44, a glasshouse set back from the nose, wheels darkening the sills
+  const cb = new MB({});
+  cb.box(0, 0.24, 0, 1, 0.40, 1);
+  cb.box(-0.06, 0.62, 0, 0.56, 0.36, 0.86);
+  cb.box(0.32, 0.08, 0.47, 0.17, 0.16, 0.08); cb.box(-0.32, 0.08, 0.47, 0.17, 0.16, 0.08);
+  cb.box(0.32, 0.08, -0.47, 0.17, 0.16, 0.08); cb.box(-0.32, 0.08, -0.47, 0.17, 0.16, 0.08);
+  const bodyGeo = cb.build();
+  const mat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.5 }), {
+    vertPars: 'varying vec3 vLoc;', vert: 'vLoc = position;', fragPars: 'varying vec3 vLoc;',
+    frag: /* glsl */ `
+      // the car's own nose is +x: head lamps there, tail lamps at -x, glass band on the upper part
+      float glass = step(0.47, vLoc.y) * step(vLoc.y, 0.77) * (1.0 - step(0.9, abs(normalize(vWNrm).y)));
+      float tyre = step(vLoc.y, 0.16) * step(0.43, abs(vLoc.z));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), tyre);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.035, 0.04), glass);
+      roughnessFactor = mix(roughnessFactor, 0.05, glass);
+      float lamps = step(0.24, vLoc.y) * step(vLoc.y, 0.38) * step(0.26, abs(vLoc.z));
+      float head = step(0.49, vLoc.x) * lamps, tail = step(vLoc.x, -0.49) * lamps;
+      totalEmissiveRadiance += vec3(1.0, 0.95, 0.85) * head * (0.4 + 6.0 * uNight) + vec3(1.0, 0.08, 0.04) * tail * (0.3 + 3.0 * uNight);`,
+    key: 'bridgecars',
+  });
+  const im = new THREE.InstancedMesh(bodyGeo, mat, cars.length);
+  const c = new THREE.Color();
+  cars.forEach((cr, i) => im.setColorAt(i, c.setRGB(cr.col[0], cr.col[1], cr.col[2])));
+  im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true;
+  group.add(im);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  const qa = new THREE.Quaternion().setFromAxisAngle(up, 0), qb = new THREE.Quaternion().setFromAxisAngle(up, Math.PI);
+  return {
+    group,
+    update(t) {
+      cars.forEach((cr, i) => {
+        const d = ((cr.phase + t * cr.speed) % cr.len + cr.len) % cr.len;
+        const x = cr.dir > 0 ? cr.s.x0 - 300 + d : cr.s.x1 + 300 - d;
+        const fi = (x - (cr.s.x0 - 300)) / 10, i0 = Math.max(0, Math.min(cr.yAt.length - 2, Math.floor(fi))), f = fi - i0;
+        const y = cr.yAt[i0] * (1 - f) + cr.yAt[i0 + 1] * f;
+        if (cr.truck) sv.set(9, 3.6, 2.5); else sv.set(4.6, 1.75, 1.9);
+        m.compose(v.set(x, y + 0.25, cr.z), cr.dir > 0 ? qa : qb, sv); im.setMatrixAt(i, m);
+      });
+      im.instanceMatrix.needsUpdate = true;
+    },
+  };
+}

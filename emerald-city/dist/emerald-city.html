@@ -4998,10 +4998,17 @@ float treeLamp(vec3 w, float gy){
         // and a fir's flat whole-tree cards give way to its fronds before they are close enough to look like cards
         {
           float cdist = length(vWPos - cameraPosition);
-          float fadeK = smoothstep(1.2, 3.2, cdist) * (vMapUv.x < 0.5 && ${f<.4?"true":"false"} ? smoothstep(7.0, 16.0, cdist) : 1.0);
+          float fadeK = smoothstep(1.2, 3.2, cdist) * (vMapUv.x < 0.5 && ${f<.4?"true":"false"} ? smoothstep(18.0, 34.0, cdist) : 1.0);
           // erode rather than dissolve: each leaf shrinks from its edges and stays opaque, so a card never turns
           // into a sheet of tinted glass
           float er = sampledDiffuseColor.a - (1.0 - fadeK) * 1.05;
+          ${f<.4?`
+          // a frond card seen edge-on squeezes a whole bough of twigs and gaps into a few texels and turns into a
+          // dark solid flap: thin it away as it turns side-on (the boughs around it, at other angles, fill in)
+          if (vMapUv.x > 0.5) {
+            vec3 gN = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
+            er -= (1.0 - smoothstep(0.1, 0.42, abs(dot(gN, vd)))) * 0.75;
+          }`:""}
           float ew = max(fwidth(sampledDiffuseColor.a), 0.02);
           diffuseColor.a = min(diffuseColor.a, smoothstep(0.36 - ew, 0.36 + ew, er));
           if (diffuseColor.a < 0.02) discard;

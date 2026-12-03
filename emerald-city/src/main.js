@@ -18,7 +18,7 @@ import { Particles } from './particles.js';
 import { Story } from './story.js';
 import { buildCityHeights } from './skyvis.js';
 import { updateShopLight } from './cafe.js';
-import { Pad, TouchStick, MapView, PLACES, promptsHTML, showControls } from './ui.js';
+import { Pad, TouchStick, MapView, PLACES, promptsHTML, showControls, keysHTML, KEYTIPS } from './ui.js';
 import { Traffic } from './traffic.js';
 import { Police } from './police.js';
 import { createFun } from './fun.js';
@@ -169,15 +169,24 @@ function boot() {
     if (m === 'drive') rig.snap();
     if (m === 'photo') { fly.pos.copy(camera.position); const e = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ'); fly.yaw = e.y; fly.pitch = e.x; fly.fov = camera.fov; sound.start(); }
   }
-  // first-time help for each mode, in the words of the device being used
-  const TIPS = {
-    walk: { kb: 'WASD 移动 · 鼠标看四周 · Shift 冲刺 · 空格 跳，空中再按扇翅膀，按住滑翔 · F 上车', pad: '左摇杆 移动 · 右摇杆 看 · X 冲刺 · A 跳，按住滑翔 · Y 上车', touch: '左边拖动走路 · 右边拖动看四周 · 「跳」按住可以滑翔' },
-    drive: { kb: 'W/S 油门和刹车 · A/D 转向 · 空格 手刹漂移 · Shift 氮气 · F 下车 · 找找橙色跳台', pad: 'RT/LT 油门刹车 · 左摇杆 转向 · A 手刹 · X 氮气 · Y 下车', touch: '左边摇杆：上推加速，下拉刹车，左右转向' },
-    fly: { kb: 'W 推油门，到约 130 公里/时按住 ↓ 起飞 · ←→ 横滚 · A/D 方向舵 · J 跳伞', pad: 'RT 推油门，起速后左摇杆往后拉起飞 · 左摇杆 横滚 · RB 跳伞', touch: '「油门+」加速，起速后摇杆往下拉起飞 · 「跳伞」跳下去' },
-    flyAir: { kb: '↑↓ 俯仰 · ←→ 横滚 · A/D 方向舵 · W/S 油门 · J 跳伞', pad: '左摇杆 俯仰和横滚 · RT/LT 油门 · RB 跳伞', touch: '摇杆控制方向 · 「油门+/−」 · 「跳伞」' },
-    dive: { kb: 'W 向前冲 · S 减速 · A/D 转向 · 空格 开伞', pad: '左摇杆 方向 · A 开伞', touch: '摇杆控制方向 · 「开伞」' },
+  const TITLE_HINT = {
+    kb: '<span class="key">WASD</span>走路　点一下画面后移动鼠标看四周（或按住拖动）　<span class="key">Esc</span>菜单　<span class="key">H</span>操作卡　· 也支持手柄',
+    pad: '<span class="key pad a">A</span>开始　十字键选择　<span class="key padw">Menu</span>随时打开菜单',
+    touch: '左下角摇杆走路，右半边屏幕拖动看四周 · 右上角是地图和菜单',
   };
-  function tipOnce(m) { state.tips = state.tips || {}; if (state.tips[m]) return; state.tips[m] = true; hud.say(TIPS[m][state.dev] || TIPS[m].kb, 9); }
+  // first time in each mode: the controls card (keyboard / gamepad) or labels by the stick and look area (touch)
+  const keyMode = (m = state.mode) => (m === 'fly' ? (plane.onWater ? 'fly' : 'flyAir') : m);
+  function coach(m, secs) {
+    const t = KEYTIPS[m] && KEYTIPS[m].touch; if (!t) return;
+    $('coach-stick').textContent = t.stick; $('coach-look').textContent = t.look;
+    $('coach-stick').classList.add('on'); $('coach-look').classList.add('on'); state.coachT = secs;
+  }
+  function showKeys(m, secs) {
+    if (!KEYTIPS[m]) return;
+    if (state.dev === 'touch') { coach(m, secs); return; }
+    hud.keys(keysHTML(m, state.dev), secs); state.keysFor = m + state.dev;
+  }
+  function tipOnce(m) { state.tips = state.tips || {}; if (state.tips[m]) { if (hud.keysPinned) showKeys(m, 0); return; } state.tips[m] = true; showKeys(m, 14); }
   function startDrive() { diver.root.visible = false; diver.state = 'idle'; walker.root.visible = false; state.inCar = true; setMode('drive'); tipOnce('drive'); }
   function startFly(i = 0) {
     const s = FLY_SPOTS[i]; plane.spawn(s.kind, s.o); flyCam.snap(); diver.root.visible = false; diver.state = 'idle'; state.inCar = false;
@@ -288,14 +297,14 @@ function boot() {
     if (!(playing(state.mode) || state.mode === 'photo')) return;
     state.paused = true; keys.clear(); $('pause').hidden = false; $('map').hidden = true; syncPauseMenu();
     if (document.pointerLockElement) document.exitPointerLock?.();
-    if (state.dev !== 'touch') focusFirst($('pause'));
+    if (state.dev !== 'touch') $('p-resume').focus();
   }
   function closeOverlays() { for (const id of ['pause', 'map', 'controls']) $(id).hidden = true; state.paused = false; keys.clear(); canvas.focus(); }
   function resume() { closeOverlays(); if (state.dev === 'kb') lockPointer(); }
   function openControls() { showControls(state.mode); $('controls').hidden = false; if (state.dev !== 'touch') focusFirst($('controls')); }
   function closeTop() {
     const ov = overlay();
-    if (ov === 'controls') { $('controls').hidden = true; if (!$('pause').hidden) focusFirst($('pause')); }
+    if (ov === 'controls') { $('controls').hidden = true; if (!$('pause').hidden) $('p-resume').focus(); }
     else if (ov) resume();
   }
   const choose = (fn) => () => { closeOverlays(); fn(); if (state.dev === 'kb') lockPointer(); };
@@ -311,6 +320,7 @@ function boot() {
   $('p-help').onclick = () => openControls();
   $('p-title').onclick = () => { closeOverlays(); setMode('title'); syncStart(); };
   $('ctl-close').onclick = closeTop;
+  $('p-close').onclick = resume;
 
   // ---- map and fast travel ----
   const mapView = new MapView($('map-cv'), (pl) => { closeOverlays(); travel(pl); });
@@ -323,9 +333,12 @@ function boot() {
     if (!(playing(state.mode) || state.mode === 'photo')) return;
     state.paused = true; keys.clear(); $('pause').hidden = true; $('map').hidden = false;
     if (document.pointerLockElement) document.exitPointerLock?.();
-    mapView.reset = true; drawMap(); if (state.dev !== 'touch') focusFirst($('map'));
+    $('map-note').innerHTML = '点一个地点，或直接点地图上的街道，就会快速前往那里。' + (state.dev === 'kb' ? '<br>滚轮缩放 · 拖动平移 · <span class="key">M</span> 或 <span class="key">Esc</span> 关闭' : state.dev === 'pad' ? '<br>十字键选地点 · A 前往 · B 关闭' : '<br>拖动平移 · 右上角 ✕ 关闭');
+    mapView.reset = true; drawMap(); if (state.dev !== 'touch') focusFirst($('map-places'));
   }
   addEventListener('resize', () => { if (!$('map').hidden) drawMap(); });
+  $('map-close').onclick = () => closeTop();
+  $('map-zin').onclick = () => mapView.zoomBy(1.3); $('map-zout').onclick = () => mapView.zoomBy(1 / 1.3); $('map-me').onclick = () => mapView.centerMe();
   function travel(pl) {
     let x = pl.x, z = pl.z, h = pl.h || 0;
     const k = clamp(Math.round(x / 100), 0, 8);
@@ -353,7 +366,8 @@ function boot() {
     else if (k === 'KeyT') setPreset(state.preset + 1);
     else if (k === 'KeyN') setRain(state.rainTarget > 0.5 ? 0 : 1);
     else if (k === 'KeyP') setMode(m === 'photo' ? state.prev : 'photo');
-    else if (k === 'KeyH') { state.hudOn = !state.hudOn; $('hud').classList.toggle('off', !state.hudOn || !playing(state.mode)); }
+    else if (k === 'KeyH') { if (hud.keysOn) hud.hideKeys(); else if (playing(m)) showKeys(keyMode(), 0); }
+    else if (k === 'KeyU') { state.hudOn = !state.hudOn; $('hud').classList.toggle('off', !state.hudOn || !playing(state.mode)); }
     else if (k === 'KeyO') { state.perf = !state.perf; $('perf').hidden = !state.perf; }
     else if (k === 'KeyZ') { state.slow = !state.slow; hud.say(state.slow ? '慢动作' : '正常速度'); }
     else if ((k === 'KeyF' || k === 'KeyE') && m !== 'photo') { if (m === 'dive' && diver.state === 'landed') backToCar(); else useKey(); }
@@ -576,6 +590,12 @@ function boot() {
     // right stick looks around, like the mouse
     if (P.rx || P.ry) look(P.rx * 820 * dt, P.ry * 620 * dt);
     if (touchDevice && frames % 6 === 0) syncTouch();
+    if (state.coachT > 0) { state.coachT -= dt; if (state.coachT <= 0 || !playing(mode)) { state.coachT = 0; $('coach-stick').classList.remove('on'); $('coach-look').classList.remove('on'); } }
+    if (frames % 20 === 0) {
+      // the card and the title hint speak for whatever device was used last
+      if (hud.keysOn && state.keysFor !== keyMode() + state.dev && state.dev !== 'touch') showKeys(keyMode(), hud.keysPinned ? 0 : Math.max(hud.keysT, 6));
+      if (state.hintDev !== state.dev) { state.hintDev = state.dev; $('titlehint').innerHTML = TITLE_HINT[state.dev] || TITLE_HINT.kb; }
+    }
 
     // ---------- simulation ----------
     for (let i = 0; i < 2; i++) player.update(sdt / 2, traffic);

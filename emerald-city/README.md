@@ -45,7 +45,8 @@ right to look; the buttons on the right change with what you are doing (跳 jump
 | --- | --- |
 | `Z` | Slow motion, for the clip |
 | `P` | Photo mode: free camera (`WASD`, `Q`/`E`, mouse to look, wheel to zoom, `Shift` to go fast) |
-| `H` / `O` | Hide the HUD / frame-rate readout |
+| `H` | Show or tuck away the controls card for the current mode |
+| `U` / `O` | Hide the HUD / frame-rate readout |
 | `1`–`5` | Fast travel (driving, on foot) or start points (flying, skydiving) |
 
 Things to try:

@@ -62,25 +62,39 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
 #obj:empty{display:none}
 #obj .lab{display:block;font-size:12px;letter-spacing:.16em;color:var(--amber);font-weight:700;margin-bottom:2px}
 #obj .sub{display:block;font-size:13px;color:var(--dim);font-weight:400;margin-top:3px}
-#help{background:var(--glass2);padding:10px 13px;border-radius:6px;font-size:14.5px;line-height:1.5;opacity:0;transform:translateY(-4px);transition:opacity .35s ease,transform .35s ease}
+#help{background:var(--glass2);padding:8px 12px;border-radius:6px;font-size:14px;line-height:1.5;opacity:0;transform:translateY(-4px);transition:opacity .35s ease,transform .35s ease;width:fit-content;max-width:100%}
 #help.on{opacity:1;transform:none}
+/* the controls card: keys drawn as keys, one action per row */
+#keys{background:var(--glass2);border-radius:8px;padding:10px 12px 9px;width:fit-content;display:none;opacity:0;transform:translateY(-4px);transition:opacity .35s ease,transform .35s ease}
+#keys.on{opacity:1;transform:none}
+#keys.has{display:block}
+#keys .kt{font-size:12px;letter-spacing:.18em;color:var(--amber);font-weight:700;margin-bottom:6px}
+#keys .kr{display:flex;align-items:center;gap:10px;font-size:14.5px;line-height:1.25;padding:3px 0}
+#keys .kk{display:inline-flex;gap:4px;min-width:104px}
+#keys .kk .key{margin-right:0}
+#keys .kf{margin-top:7px;padding-top:7px;border-top:1px solid rgba(255,255,255,.09);font-size:12.5px;color:var(--dim);display:flex;align-items:center}
+#keys .kf .key{min-width:1.6em;height:1.6em;font-size:11px;margin-right:.35em}
+.key.w{padding:0 .55em;font-size:12px}
+.key.padw{border-radius:5px;padding:0 .5em;background:#c9cdd2;font-size:12px}
 #area{left:50%;top:calc(22px + env(safe-area-inset-top,0px));transform:translateX(-50%);text-align:center;opacity:0;transition:opacity .7s ease}
 #area.on{opacity:1}
 #area b{display:block;font:900 clamp(24px,3.2vw,40px)/1 var(--display);letter-spacing:.06em;white-space:nowrap}
 #area small{display:block;font:600 12px/1 var(--text);letter-spacing:.34em;color:var(--amber);margin-top:7px;text-transform:uppercase}
 #tr{right:max(18px,env(safe-area-inset-right,0px));top:calc(18px + env(safe-area-inset-top,0px));text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:7px}
+#clockrow{display:flex;align-items:baseline;gap:9px}
 #clock{font:700 28px/1 "Big Shoulders Display",var(--cjk),sans-serif;letter-spacing:.04em;font-variant-numeric:tabular-nums}
-#sky{font-size:12.5px;letter-spacing:.12em;color:var(--ink);background:var(--glass);padding:2px 8px;border-radius:4px;margin-top:-2px}
-#stats{display:flex;flex-direction:column;align-items:flex-end;gap:5px;margin-top:4px}
+#sky{font-size:13px;letter-spacing:.12em;color:var(--dim)}
+#stats{display:flex;flex-direction:row;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;margin-top:2px;max-width:340px}
 #stats span{background:var(--glass);padding:4px 10px;border-radius:5px;font-size:14px;font-weight:500;letter-spacing:.04em;font-variant-numeric:tabular-nums}
 #stats .cash{font:700 19px/1.1 "Big Shoulders Display",sans-serif;letter-spacing:.06em;color:#9be07a}
 #stats .stars{color:#ffd166;letter-spacing:.2em;font-size:17px;background:none;padding:0}
 #stats .race{color:#9fe8ff}
-#menuhint{font-size:12.5px;color:var(--ink);background:var(--glass);padding:3px 9px 3px 2px;border-radius:5px;letter-spacing:.06em;margin-top:2px}
+#menuhint{font-size:12px;color:var(--dim);letter-spacing:.06em;margin-top:2px}
 #menuhint .key{min-width:1.6em;height:1.6em;font-size:11px;margin-right:.35em;margin-left:.6em}
 #radar{left:var(--gut);bottom:max(18px,env(safe-area-inset-bottom,0px))}
 #radar canvas{width:clamp(118px,16vw,170px);height:clamp(118px,16vw,170px);display:block;border-radius:50%;box-shadow:0 0 0 1.5px var(--faint),0 8px 30px rgba(0,0,0,.45)}
 #street{margin-top:8px;font-size:13px;font-weight:500;letter-spacing:.08em;max-width:clamp(118px,16vw,170px);min-height:1.2em;text-transform:uppercase}
+#tdist{font-size:13px;font-weight:600;color:#ff8a5f;letter-spacing:.06em;min-height:1.2em}
 #speedo{right:max(22px,env(safe-area-inset-right,0px));bottom:max(18px,env(safe-area-inset-bottom,0px));text-align:right;transition:opacity .3s ease}
 #speedo.hide{opacity:0}
 #speedo .rd{display:flex;align-items:flex-end;justify-content:flex-end;gap:10px}
@@ -106,6 +120,9 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
 #pause{align-items:stretch}
 #pause .side{width:min(740px,100vw);background:linear-gradient(90deg,rgba(7,10,14,.95) 60%,rgba(7,10,14,.8));padding:max(28px,env(safe-area-inset-top,0px)) 24px 24px var(--gut);box-sizing:border-box;overflow:auto;display:grid;grid-template-columns:1fr 1fr;gap:0 26px;align-content:start}
 #pause .col{display:flex;flex-direction:column;gap:4px;min-width:0}
+#pause .side{position:relative}
+.x{position:absolute;top:max(16px,env(safe-area-inset-top,0px));right:16px;width:44px;height:44px;border-radius:50%;font-size:20px;line-height:1;background:rgba(243,239,230,.1);color:var(--ink)}
+.x:hover,.x:focus-visible{background:var(--amber);color:#0a0d10}
 #pause h2{grid-column:1/-1}
 @media (max-width:640px){#pause .side{grid-template-columns:1fr}}
 #pause h2{margin:0 0 10px;font:900 44px/1 var(--display);letter-spacing:.06em}
@@ -129,18 +146,43 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
 #controls td .key{margin-right:.3em}
 #controls .close{margin-top:14px}
 #map{flex-direction:row}
-#map canvas{flex:1;min-width:0;height:100%;display:block;cursor:crosshair}
-#map .list{width:min(300px,42vw);background:rgba(7,10,14,.9);padding:max(24px,env(safe-area-inset-top,0px)) 18px 18px;box-sizing:border-box;overflow:auto;display:flex;flex-direction:column;gap:4px}
+#map .mapwrap{flex:1;min-width:0;position:relative}
+#map canvas{width:100%;height:100%;display:block;cursor:crosshair}
+#map-ctl{position:absolute;left:16px;bottom:max(16px,env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:8px}
+#map-ctl button{width:46px;height:46px;border-radius:10px;background:var(--glass2);font:700 22px/1 var(--text);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--faint)}
+#map-ctl button:hover,#map-ctl button:focus-visible{background:var(--amber);color:#0a0d10}
+#map .list{position:relative;width:min(300px,42vw);background:rgba(7,10,14,.9);padding:max(24px,env(safe-area-inset-top,0px)) 18px 18px;box-sizing:border-box;overflow:auto;display:flex;flex-direction:column;gap:4px}
 #map h2{margin:0 0 4px;font:900 36px/1 var(--display);letter-spacing:.06em}
 #map .note{font-size:13px;color:var(--dim);margin-bottom:10px;line-height:1.45}
 #map .legend{margin-top:auto;font-size:13px;color:var(--dim);line-height:1.9}
 #map .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:middle}
-@media (max-width:640px){#map{flex-direction:column}#map .list{width:100%;max-height:44vh}#map canvas{height:56vh}}
+@media (max-width:640px){#map{flex-direction:column}#map .list{width:100%;max-height:44vh}#map .mapwrap{flex:none;height:56vh}}
+@media (max-height:520px){
+  #pause h2{font-size:32px;margin-bottom:4px}
+  .mi{padding:6px 12px;font-size:15px}
+  .sec{margin-top:6px}
+  #map h2{font-size:28px}
+  #map .legend{display:none}
+  #title{gap:12px;padding-top:12px}
+  #title h1{font-size:min(14vw,21vh)}
+  #title .coords,#title .tag{display:none}
+  .go{padding:11px 22px 10px}
+  .go.alt{padding:10px 14px 9px}
+}
 
 /* ---------- touch ---------- */
 #touch{position:fixed;inset:0;z-index:5;pointer-events:none}
 #stickzone{position:absolute;left:0;bottom:0;width:45%;height:62%;pointer-events:auto;touch-action:none}
-#stick{position:absolute;width:128px;height:128px;margin:-64px 0 0 -64px;border-radius:50%;background:rgba(10,14,19,.35);box-shadow:inset 0 0 0 2px var(--faint);display:none}
+#stick{position:absolute;width:128px;height:128px;margin:-64px 0 0 -64px;border-radius:50%;background:rgba(10,14,19,.35);box-shadow:inset 0 0 0 2px var(--faint);display:block}
+#stick.rest{left:calc(max(24px,env(safe-area-inset-left,0px)) + 76px)!important;top:calc(100% - 88px - env(safe-area-inset-bottom,0px))!important;opacity:.85;background:rgba(10,14,19,.22);box-shadow:inset 0 0 0 2px rgba(243,239,230,.38)}
+#stick.rest i{background:rgba(243,239,230,.42)}
+.coach{position:absolute;pointer-events:none;background:var(--glass2);color:var(--ink);font:600 14px/1.35 var(--text);padding:7px 11px;border-radius:8px;opacity:0;transition:opacity .5s ease;max-width:220px}
+.coach.on{opacity:1}
+.coach::after{content:"";position:absolute;border:7px solid transparent}
+#coach-stick{left:calc(max(24px,env(safe-area-inset-left,0px)) + 10px);bottom:calc(178px + env(safe-area-inset-bottom,0px))}
+#coach-stick::after{left:60px;top:100%;border-top-color:var(--glass2)}
+#coach-look{left:56%;top:44%}
+#coach-look::before{content:"⇆ ";color:var(--amber)}
 #stick i{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:rgba(243,239,230,.55)}
 .tb{position:absolute;pointer-events:auto;border-radius:50%;background:var(--glass);box-shadow:inset 0 0 0 1.5px var(--faint);font:700 15px var(--text);color:var(--ink);touch-action:none;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.1}
 .tb.dn{background:rgba(255,180,84,.45)}
@@ -161,21 +203,30 @@ body.touch #speedo{right:auto;left:50%;transform:translateX(-50%);bottom:max(10p
 body.touch #speedo .rd{justify-content:center}
 body.touch #spd{font-size:54px}
 body.touch #sub{margin-bottom:4px}
-body.touch #tl{width:min(360px,calc(100vw - 360px))}
+body.touch #obj{font-size:13.5px;padding:7px 11px 8px}
+body.touch #obj .sub{font-size:12px}
+body.touch #keys{display:none}
+/* touch: the left thumb owns the bottom-left corner, so the radar moves up, the objective sits beside it */
+body.touch #radar{top:calc(12px + env(safe-area-inset-top,0px));bottom:auto}
+body.touch #radar canvas{width:106px;height:106px}
+body.touch #street{font-size:11px;margin-top:5px;max-width:106px}
+body.touch #tdist{font-size:12px}
+body.touch #tl{left:calc(var(--gut) + 122px);top:calc(12px + env(safe-area-inset-top,0px));width:max(190px,min(300px,calc(100vw - 122px - 420px)))}
+body.touch .mi .k,body.touch #map-note .key{display:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 
 <canvas id="view" tabindex="0" aria-label="游戏画面"></canvas>
 
 <div id="hud" hidden>
-  <div id="tl" class="pin"><div id="obj"></div><div id="help"></div></div>
+  <div id="tl" class="pin"><div id="obj"></div><div id="keys"></div><div id="help"></div></div>
   <div id="area" class="pin sh"><b id="dname"></b><small id="dname-en"></small></div>
   <div id="tr" class="pin sh">
-    <div id="clock">18:33</div><div id="sky">黄金时刻</div>
+    <div id="clockrow"><span id="sky">黄金时刻</span><span id="clock">18:33</span></div>
     <div id="stats"></div>
-    <div id="menuhint"><span class="key">Esc</span>菜单<span class="key">M</span>地图</div>
+    <div id="menuhint"><span class="key">Esc</span>菜单<span class="key">M</span>地图<span class="key">H</span>操作</div>
   </div>
-  <div id="radar" class="pin sh"><canvas id="radar-cv" width="352" height="352"></canvas><div id="street"></div></div>
+  <div id="radar" class="pin sh"><canvas id="radar-cv" width="352" height="352"></canvas><div id="street"></div><div id="tdist"></div></div>
   <div id="speedo" class="pin sh"><div id="sub"></div><div class="rd"><span id="spd">0</span><span class="u"><span id="gear">N</span><small id="unit">公里/时</small></span></div></div>
   <div id="prompt" class="pin"></div>
   <div id="banner" class="pin"><small id="ban-top"></small><b id="ban-main"></b><span id="ban-sub"></span></div>
@@ -184,6 +235,8 @@ body.touch #tl{width:min(360px,calc(100vw - 360px))}
 
 <div id="touch" hidden>
   <div id="stickzone"><div id="stick"><i></i></div></div>
+  <div class="coach" id="coach-stick"></div>
+  <div class="coach" id="coach-look"></div>
   <button class="tb" id="t-a" type="button">跳</button>
   <button class="tb" id="t-boost" type="button">冲刺</button>
   <button class="tb" id="t-brk" type="button">刹车</button>
@@ -211,12 +264,13 @@ body.touch #tl{width:min(360px,calc(100vw - 360px))}
     <div class="row chips" id="c-weather"><span class="lab">天气</span></div>
     <div class="row chips" id="c-quality"><span class="lab">画质</span></div>
   </div>
-  <div class="titlehint sh">点击画面锁定鼠标，移动鼠标看四周 · 支持手柄 · <span class="key">Esc</span>随时打开菜单</div>
+  <div class="titlehint sh" id="titlehint">点击画面锁定鼠标，移动鼠标看四周 · 支持手柄 · <span class="key">Esc</span>随时打开菜单</div>
 </div>
 
 <div id="pause" class="overlay" hidden>
   <div class="side" role="dialog" aria-label="暂停菜单">
     <h2>暂停</h2>
+    <button class="x" id="p-close" type="button" aria-label="关闭菜单，继续游戏">✕</button>
     <div class="col">
     <button class="mi" id="p-resume" type="button">继续游戏 <span class="k">Esc</span></button>
     <button class="mi" id="p-map" type="button">地图 · 快速旅行 <span class="k">M</span></button>
@@ -250,10 +304,14 @@ body.touch #tl{width:min(360px,calc(100vw - 360px))}
 </div>
 
 <div id="map" class="overlay" hidden>
-  <canvas id="map-cv" aria-label="城市地图"></canvas>
+  <div class="mapwrap">
+    <canvas id="map-cv" aria-label="城市地图"></canvas>
+    <div id="map-ctl"><button type="button" id="map-zin" aria-label="放大">+</button><button type="button" id="map-zout" aria-label="缩小">−</button><button type="button" id="map-me" aria-label="回到我的位置">◎</button></div>
+  </div>
   <div class="list">
     <h2>地图</h2>
-    <div class="note">点击地点快速前往，或直接点地图上的街道。滚轮缩放，拖动平移。<br>按 <span class="key">M</span> 或 <span class="key">Esc</span> 关闭。</div>
+    <button class="x" id="map-close" type="button" aria-label="关闭地图">✕</button>
+    <div class="note" id="map-note">点一个地点，或直接点地图上的街道，就会快速前往那里。</div>
     <div id="map-places"></div>
     <div class="legend"><div><i style="background:#f3efe6"></i>你的位置</div><div><i style="background:#ff6a3d"></i>当前目标</div><div><i style="background:#ffb326"></i>奶茶订单</div><div><i style="background:#9fe8ff"></i>计时赛起点</div><div><i style="background:#d7263d"></i>你的车</div></div>
   </div>

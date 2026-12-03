@@ -34,10 +34,13 @@ export class TouchStick {
   constructor(zone, knob) {
     this.x = this.y = 0; this.id = null; const R = 52;
     const ring = knob.parentElement;
+    // at rest the stick waits, dimmed, where a left thumb naturally lands, so it is clear where to put it
+    const rest = () => { ring.classList.add('rest'); ring.style.left = ring.style.top = ''; knob.style.transform = ''; };
+    rest();
     zone.addEventListener('pointerdown', (e) => {
       if (this.id !== null) return; this.id = e.pointerId; zone.setPointerCapture?.(e.pointerId);
       const r = zone.getBoundingClientRect(); this.ox = e.clientX; this.oy = e.clientY;
-      ring.style.display = 'block'; ring.style.left = `${e.clientX - r.left}px`; ring.style.top = `${e.clientY - r.top}px`; knob.style.transform = '';
+      ring.classList.remove('rest'); ring.style.left = `${e.clientX - r.left}px`; ring.style.top = `${e.clientY - r.top}px`; knob.style.transform = '';
       e.preventDefault();
     });
     zone.addEventListener('pointermove', (e) => {
@@ -46,7 +49,7 @@ export class TouchStick {
       if (d > R) { dx *= R / d; dy *= R / d; }
       this.x = dx / R; this.y = -dy / R; knob.style.transform = `translate(${dx}px, ${dy}px)`;
     });
-    const end = (e) => { if (e.pointerId !== this.id) return; this.id = null; this.x = this.y = 0; ring.style.display = 'none'; };
+    const end = (e) => { if (e.pointerId !== this.id) return; this.id = null; this.x = this.y = 0; rest(); };
     zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end);
   }
 }
@@ -65,6 +68,50 @@ export function promptsHTML(list, dev) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The controls card: what your hands do in this mode, drawn as the keys themselves, not a sentence.
+// Touch has no keys to draw: it gets labels pinned next to the stick and over the look area instead.
+const PADROUND = { A: 'a', B: 'b', X: 'x', Y: 'y' };
+const cap = (k, dev) => {
+  if (dev === 'pad') return PADROUND[k] ? `<i class="key pad ${PADROUND[k]}">${k}</i>` : `<i class="key padw">${k}</i>`;
+  return `<i class="key${k.length > 2 ? ' w' : ''}">${k}</i>`;
+};
+export const KEYTIPS = {
+  walk: {
+    kb: [[['W', 'A', 'S', 'D'], '移动'], [['鼠标'], '看四周'], [['Shift'], '冲刺'], [['空格'], '跳，空中再按扇翅膀，按住滑翔'], [['F'], '上车（走到车旁边）']],
+    pad: [[['左摇杆'], '移动'], [['右摇杆'], '看四周'], [['X'], '冲刺'], [['A'], '跳，按住滑翔'], [['Y'], '上车']],
+    touch: { stick: '按住拖动 · 走路', look: '在这边拖动 · 看四周' },
+  },
+  drive: {
+    kb: [[['W'], '油门'], [['S'], '刹车 · 倒车'], [['A', 'D'], '转向'], [['空格'], '手刹漂移'], [['Shift'], '氮气'], [['F'], '下车']],
+    pad: [[['RT'], '油门'], [['LT'], '刹车 · 倒车'], [['左摇杆'], '转向'], [['A'], '手刹'], [['X'], '氮气'], [['Y'], '下车']],
+    touch: { stick: '上推油门 · 下拉刹车 · 左右转向', look: '在这边拖动 · 看四周' },
+  },
+  fly: {
+    kb: [[['W'], '推油门，在水面滑跑'], [['↓'], '到 130 公里/时后按住：拉起'], [['←', '→'], '横滚'], [['A', 'D'], '方向舵'], [['J'], '跳伞']],
+    pad: [[['RT'], '推油门'], [['左摇杆'], '起速后往后拉：起飞 · 左右横滚'], [['RB'], '跳伞']],
+    touch: { stick: '起速后往下拉：起飞 · 左右横滚', look: '在这边拖动 · 看四周' },
+  },
+  flyAir: {
+    kb: [[['↑', '↓'], '压低 / 拉起机头'], [['←', '→'], '横滚'], [['A', 'D'], '方向舵'], [['W', 'S'], '油门'], [['J'], '跳伞']],
+    pad: [[['左摇杆'], '俯仰和横滚'], [['RT', 'LT'], '油门'], [['RB'], '跳伞']],
+    touch: { stick: '前推俯冲 · 后拉抬头 · 左右横滚', look: '在这边拖动 · 看四周' },
+  },
+  dive: {
+    kb: [[['W'], '向前冲'], [['S'], '减速'], [['A', 'D'], '转向'], [['空格'], '开伞']],
+    pad: [[['左摇杆'], '方向'], [['A'], '开伞']],
+    touch: { stick: '拖动控制方向', look: '在这边拖动 · 看四周' },
+  },
+};
+const MODE_CN = { walk: '步行', drive: '驾驶', fly: '水上飞机', flyAir: '飞行', dive: '跳伞' };
+/** HTML for the controls card of a mode, for a keyboard or a gamepad. */
+export function keysHTML(mode, dev) {
+  const t = KEYTIPS[mode]; if (!t) return '';
+  const d = dev === 'pad' ? 'pad' : 'kb', rows = t[d] || t.kb;
+  const foot = d === 'pad' ? `${cap('Menu', 'pad')}菜单　${cap('View', 'pad')}地图` : `${cap('H', 'kb')}显示 / 收起　${cap('Esc', 'kb')}菜单　${cap('M', 'kb')}地图`;
+  return `<div class="kt">${MODE_CN[mode] || ''} · 操作</div>` + rows.map(([ks, label]) => `<div class="kr"><span class="kk">${ks.map((k) => cap(k, d)).join('')}</span><span>${label}</span></div>`).join('') + `<div class="kf">${foot}</div>`;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Controls reference: one table per mode, keyboard and gamepad side by side
 const K = (...k) => k.map((x) => `<span class="key">${x}</span>`).join('');
 const CONTROLS = {
@@ -77,7 +124,7 @@ const CONTROLS = {
   '跳伞': [['向前冲 / 减速', K('W') + ' / ' + K('S'), '左摇杆 前 / 后'], ['转向', K('A') + ' / ' + K('D'), '左摇杆 左右'], ['开伞', K('空格'), K('A')], ['开伞后刹车 / 着陆前拉平', K('S'), '左摇杆 后'],
     ['着陆后步行', K('空格'), K('A')], ['着陆后回到车上', K('Enter'), K('Y')], ['重新跳', K('R') + ' 或 ' + K('1') + '–' + K('5'), '—']],
   '通用': [['暂停菜单', K('Esc'), K('Menu')], ['地图 · 快速旅行', K('M') + ' 或 ' + K('Tab'), K('View')], ['换时间', K('T'), '十字键 ↑'], ['下雨 / 放晴', K('N'), '十字键 →'], ['慢动作', K('Z'), '—'],
-    ['拍照模式', K('P'), '—'], ['隐藏界面', K('H'), '—'], ['帧率显示', K('O'), '—']],
+    ['拍照模式', K('P'), '—'], ['显示 / 收起操作卡', K('H'), '—'], ['隐藏界面', K('U'), '—'], ['帧率显示', K('O'), '—']],
 };
 export function showControls(mode) {
   const tabs = $('ctl-tabs'), table = $('ctl-table'), names = Object.keys(CONTROLS);
@@ -120,6 +167,8 @@ export class MapView {
       if (x > -40 && x < 860 && z > -1000 && z < 1720) this.onTravel({ name: '地图上的这个位置', x, z, street: true });
     });
   }
+  zoomBy(f) { this.zoom = Math.min(7, Math.max(1, this.zoom * f)); this.draw(this.st); }
+  centerMe() { if (this.st && this.st.me) { this.cx = this.st.me[0]; this.cz = this.st.me[1]; this.draw(this.st); } }
   fit() {
     const r = this.cv.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
     this.cv.width = Math.max(2, Math.round(r.width * d)); this.cv.height = Math.max(2, Math.round(r.height * d)); this.d = d;
@@ -131,7 +180,16 @@ export class MapView {
   toWorld(px, py) { return [(px * this.d - this.ox) / this.s, (py * this.d - this.oz) / this.s]; }
   /** st: { me: [x, z, heading], car: [x, z], target, errand, races: [[x, z], ...] } */
   draw(st) {
-    this.st = st; if (this.reset && st.me) { this.reset = false; this.zoom = 2.4; this.cx = Math.min(900, Math.max(-100, st.me[0])); this.cz = Math.min(1700, Math.max(-1000, st.me[1])); } this.fit();
+    this.st = st;
+    if (this.reset && st.me) {
+      // open on you, but keep the city filling the frame: no half-screen of open bay when you stand on the waterfront
+      this.reset = false; this.zoom = 1.7; this.cx = st.me[0]; this.cz = st.me[1]; this.fit();
+      const hw = this.cv.width / 2 / this.s, hh = this.cv.height / 2 / this.s;
+      const lim = (v, lo, hi, h) => (hi - lo < 2 * h ? (lo + hi) / 2 : Math.min(hi - h, Math.max(lo + h, v)));
+      const inCity = st.me[0] > -160 && st.me[0] < 860 && st.me[1] > -1000 && st.me[1] < 1720;
+      if (inCity) { this.cx = lim(st.me[0], -160, 860, hw); this.cz = lim(st.me[1], -1000, 1720, hh); }
+    }
+    this.fit();
     const c = this.ctx, s = this.s, W = this.cv.width, Hh = this.cv.height, P = (x, z) => this.toScreen(x, z);
     c.fillStyle = '#1a2127'; c.fillRect(0, 0, W, Hh);
     // water west of the seawall
@@ -168,6 +226,10 @@ export class MapView {
       const [mx, mz] = P(st.me[0], st.me[1]), h = st.me[2], d = this.d;
       c.save(); c.translate(mx, mz); c.rotate(-h + Math.PI); c.fillStyle = '#f3efe6'; c.strokeStyle = '#000'; c.lineWidth = 2 * d;
       c.beginPath(); c.moveTo(0, -12 * d); c.lineTo(9 * d, 10 * d); c.lineTo(0, 5 * d); c.lineTo(-9 * d, 10 * d); c.closePath(); c.fill(); c.stroke(); c.restore();
+      // "you" tag, so the arrow cannot be mistaken for a landmark
+      c.font = `700 ${Math.round(fs * 1.05)}px "Noto Sans SC",sans-serif`; const tw = c.measureText('你在这里').width + 12 * d;
+      c.fillStyle = 'rgba(243,239,230,0.95)'; c.beginPath(); c.roundRect?.(mx - tw / 2, mz + 16 * d, tw, fs * 1.6, 4 * d); c.fill();
+      c.fillStyle = '#0a0d10'; c.textAlign = 'center'; c.fillText('你在这里', mx, mz + 16 * d + fs * 1.15);
     }
   }
 }

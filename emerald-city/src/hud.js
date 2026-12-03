@@ -12,6 +12,17 @@ export class Hud {
     this.stats = $('stats'); this.speedo = $('speedo');
     this.cv = $('radar-cv'); this.ctx = this.cv.getContext('2d'); this.lastDistrict = ''; this.lastStreet = ''; this.tick = 0; this.toastT = 0;
     this.hint = $('help'); this.hintT = 0; this.unit = $('unit'); this.sub = $('sub');
+    this.tdist = $('tdist'); this.keysEl = $('keys'); this.keysT = 0; this.keysOn = false; this.keysPinned = false;
+  }
+  /** The controls card. secs = 0 keeps it up until hideKeys(). */
+  keys(html, secs = 12) {
+    if (html) this.keysEl.innerHTML = html;
+    this.keysEl.classList.add('has'); requestAnimationFrame(() => requestAnimationFrame(() => { if (this.keysOn) this.keysEl.classList.add('on'); }));
+    this.keysOn = true; this.keysPinned = secs === 0; this.keysT = secs;
+  }
+  hideKeys() {
+    this.keysOn = false; this.keysPinned = false; this.keysEl.classList.remove('on');
+    setTimeout(() => { if (!this.keysOn) this.keysEl.classList.remove('has'); }, 400);
   }
   /** A line in the help box, top-left. */
   say(text, secs = 4) { this.hint.textContent = String(text).split(' · ').join('\u00a0· '); this.hint.classList.add('on'); this.hintT = secs; }
@@ -49,7 +60,14 @@ export class Hud {
     }
     if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.dist.classList.remove('on'); }
     if (this.hintT > 0) { this.hintT -= dt; if (this.hintT <= 0) this.hint.classList.remove('on'); }
+    if (this.keysOn && !this.keysPinned) { this.keysT -= dt; if (this.keysT <= 0) this.hideKeys(); }
     if ((this.tick & 1) === 0) this.radar(o);
+    if ((this.tick & 7) === 0) {
+      // how far the objective is, under the radar
+      let t = '';
+      if (o.target) { const d = Math.hypot(o.target[0] - o.x, o.target[1] - o.z); t = d < 1000 ? `目标 ${Math.max(10, Math.round(d / 10) * 10)} 米` : `目标 ${(d / 1000).toFixed(1)} 公里`; }
+      if (t !== this._td) { this._td = t; this.tdist.textContent = t; }
+    }
   }
   radar(o) {
     const p = { pos: { x: o.x, z: o.z }, heading: o.heading };

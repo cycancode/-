@@ -25,6 +25,12 @@ export function createWater() {
         }
         return g;
       }
+      // ripples of wavelength L (metres), as a slope; stretched across the wind
+      vec2 rip(vec2 p, float L, float t){
+        vec2 q = p / L * vec2(1.0, 0.5) + vec2(t * 0.06, t * 0.03) + L * 0.37;
+        float n = vnoise(q);
+        return vec2(vnoise(q + vec2(0.35, 0.0)) - n, (vnoise(q + vec2(0.0, 0.35)) - n) * 0.5) / 0.35;
+      }
       void main(){
         vec2 p = vW.xz;
         vec3 vv = cameraPosition - vW; float dist = length(vv); vec3 V = vv / dist;
@@ -42,11 +48,27 @@ export function createWater() {
         float hg = 1.0 - smoothstep(0.03, 0.12, fp);          // the glitter is finer still: it fades sooner
         // far off the swell flattens toward a mirror: seen from height, a calm bay reflects the clouds whole instead of in combs
         vec2 grad = waveGrad(p, t, fp) * 0.055 * farFade * farFade + ng * chop * mix(0.25, 1.0, farFade) * hf;
+        // from any height the open water is not one mirror: the wind lays ruffled patches and lanes on it, with glassy
+        // slicks between, and their ripples are drawn at whatever wavelength is a few pixels here (two octaves
+        // cross-faded by the pixel footprint), so they neither vanish into a mirror nor alias into sparkle
+        float wind = smoothstep(0.36, 0.66, fbm(vec2(p.x * 0.0011, p.y * 0.0026) + vec2(t * 0.004, 0.0) + vnoise(p * 0.004) * 0.7));
+        float farK = smoothstep(120.0, 800.0, dist);
+        float lv = log2(max(fp * 5.0, 0.5)), lf = floor(lv), lt = lv - lf;
+        vec2 rg = rip(p, exp2(lf), t) * (1.0 - lt) + rip(p, exp2(lf + 1.0), t) * lt;
+        grad += rg * farK * mix(0.004, 0.03, wind);
         vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
         vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.002; R = normalize(R);
         float ndv = max(dot(N, V), 0.0);
         float fres = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
         vec3 refl = skyColor(R, 0.0);
+        // and where the wind has ruffled it, the countless unresolved wavelets blur that reflection: average it over a
+        // lobe (spread sideways and up), so the clouds soften into a sheen and the patches read against the slicks
+        float rough = wind * farK;
+        if (rough > 0.02) {
+          vec3 sd1 = normalize(vec3(-R.z, 0.0, R.x));
+          vec3 rb = skyColor(normalize(R + sd1 * 0.16 + vec3(0.0, 0.05, 0.0)), 0.0) + skyColor(normalize(R - sd1 * 0.16 + vec3(0.0, 0.05, 0.0)), 0.0) + skyColor(normalize(R + vec3(0.0, 0.12, 0.0)), 0.0);
+          refl = mix(refl, (refl + rb) * 0.25 * 0.93, rough);
+        }
         vec3 deep = vec3(0.012, 0.045, 0.055) * (uAmb * 1.6 + uLightCol * 0.10) ;
         // subsurface scatter toward the light on wave faces
         deep += vec3(0.02, 0.09, 0.08) * uLightCol * 0.06 * max(dot(N.xz, -normalize(uLightDir.xz + 1e-4)), 0.0);

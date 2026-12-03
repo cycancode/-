@@ -57,7 +57,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
       nn = normalize(nn + vec3(tang.x, 0.0, tang.y) * side * cleaver * 0.45 * macro);
       // wind-packed snow up close: drifts tens of metres across and sastrugi (sharp wind-carved ridges a few metres
       // apart, lying across the prevailing wind), so a snowfield in sun has form, not a flat white glare
-      float leeSh = 0.0;
+      float leeSh = 0.0, cavSh = 0.0, grainSh = 0.0;
       if (nearK > 0.01) {
         vec2 dr = qg(p * 0.03 + 11.0, 0.3) * 0.35;
         // one prevailing wind; the ridges bend through the noise warp (a position-dependent wind vector dotted with
@@ -71,7 +71,18 @@ const mountainMat = () => new THREE.ShaderMaterial({
         // only where a ridge spans several pixels: finer than that it would alias into contour-line moire
         float alias = 1.0 - smoothstep(0.12, 0.3, fwidth(ph));
         vec2 sg = wdir * lee * 0.24 * amp * closeK * alias;
-        leeSh = smoothstep(0.72, 0.84, sr) * (1.0 - smoothstep(0.9, 1.0, sr)) * amp * closeK * alias;
+        leeSh = smoothstep(0.79, 0.82, sr) * (1.0 - smoothstep(0.86, 0.95, sr)) * amp * closeK * alias;   // a crisp shadowed lip, not a band
+        // and the surface itself: wind-crust lumps about a metre across and a finer scale of crust and old tracks,
+        // each kept only while it spans a few pixels, with snow filling the hollows a shade bluer
+        float pxs = length(fwidth(lp));
+        float f1 = (1.0 - smoothstep(0.35, 0.7, pxs * 0.8)) * closeK, f2 = (1.0 - smoothstep(0.35, 0.7, pxs * 3.1)) * closeK;
+        vec2 g1 = qg(lp * 0.8 + 17.0, 0.3) * 0.8 * 0.22 * f1, g2 = qg(lp * 3.1 + 5.0, 0.3) * 3.1 * 0.035 * f2;
+        cavSh = (0.5 - qf(lp * 0.8 + 17.0)) * f1 + (0.5 - qf(lp * 3.1 + 5.0)) * 0.5 * f2;
+        // grain: the crust's own few-centimetre texture, only right at the feet
+        float f3 = (1.0 - smoothstep(0.35, 0.7, pxs * 14.0)) * closeK;
+        vec2 g3 = qg(lp * 14.0 + 3.0, 0.3) * 14.0 * 0.0045 * f3;
+        grainSh = (hash21(floor(lp * 55.0)) - 0.5) * (1.0 - smoothstep(0.3, 0.6, pxs * 55.0)) * closeK + (qf(lp * 14.0 + 3.0) - 0.5) * 0.6 * f3;
+        sg += g1 + g2 + g3;
         nn = normalize(nn - vec3(dr.x + sg.x, 0.0, dr.y + sg.y) * nearK);
       }
       float slopeD = 1.0 - nn.y;
@@ -116,7 +127,9 @@ const mountainMat = () => new THREE.ShaderMaterial({
       snowC = mix(snowC, vec3(0.10, 0.28, 0.44), crevR * 0.8);
       snowC = mix(snowC, vec3(0.22, 0.20, 0.19), moraine * 0.55);                         // medial moraine: a grey stripe down the ice
       snowC *= 1.0 - 0.10 * icefall * onR;                                                // broken, shadowed ice in the icefalls
-      snowC *= mix(vec3(1.0), vec3(0.70, 0.80, 1.0), leeSh);                       // blue-grey hollow in each ridge's lee
+      snowC *= mix(vec3(1.0), vec3(0.76, 0.84, 1.0), leeSh);
+      snowC *= mix(vec3(1.0), vec3(0.80, 0.87, 1.0), clamp(cavSh * 0.9, 0.0, 1.0));
+      snowC *= 1.0 + grainSh * 0.10;                       // blue-grey hollow in each ridge's lee
       alb = mix(alb, snowC, snow);
       float ndl = max(dot(nn, uLightDir), 0.0);
       float wrap = max(dot(nn, uLightDir) * 0.5 + 0.5, 0.0);

@@ -631,6 +631,14 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       emis += lampCol * spec * fres * (wet * 0.55 + pud * 1.5) * 11.0 * (0.12 + 0.88 * smoothstep(0.4, 0.85, uWet)) * uNight * (0.75 + 0.5 * n2);
     }
   }
+  // the car's tail lights spill red onto the road behind it after dark (and a little under the rear bumper)
+  if (uNight > 0.01) {
+    vec3 tco = vWPos - uCar.xyz;
+    vec2 tcs = vec2(sin(uCar.w), cos(uCar.w)), tcf = vec2(tcs.y, -tcs.x);
+    float behind = -dot(tco.xz, tcs) - 2.2, tac = dot(tco.xz, tcf);
+    float tg = smoothstep(-0.4, 0.5, behind) * exp(-max(behind, 0.0) / 1.7) * exp(-tac * tac / 1.2) * step(abs(tco.y), 1.5);
+    emis += (col * 1.7 + vec3(0.012)) * vec3(1.0, 0.07, 0.03) * tg * uNight * (1.0 + 2.0 * max(wetAmt, pud) * uWet);
+  }
   totalEmissiveRadiance += emis;
   // mirror-like only once it has actually rained; a merely damp street keeps its soft sky reflection
   gSSR = max(clamp(wetAmt * step(0.9, wetAmt) * 0.30 + pud * 0.62, 0.0, 0.92) * smoothstep(0.42, 0.9, uWet) * smoothstep(900.0, 250.0, camD), lakeM * 0.7);

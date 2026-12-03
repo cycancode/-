@@ -11,18 +11,35 @@ function axis(lo, hi, step, far) {
   // grow gently and cap the cell size: distant country must not turn into kilometre-wide facets
   let s = step, v = lo;
   // past 24 km the haze has the land: cells can grow large again, out to the far plane, so the world has no edge
-  const cap = (v) => (Math.abs(v) > 24000 ? 2400 : 320);
+  const cap = (v) => (Math.abs(v) > 24000 ? 2400 : Math.abs(v) < 5600 ? 60 : 320);   // fine out to the lake and the suburbs: houses and bridges sit on it
   while (v > -far) { s = Math.min(s * 1.22, cap(v)); v -= s; a.unshift(v); }
   s = step; v = hi;
   while (v < far) { s = Math.min(s * 1.22, cap(v)); v += s; a.push(v); }
   return a;
 }
 
-export function createGround() {
+let AXES = null;
+function groundAxes() {
+  if (AXES) return AXES;
   const xs = axis(-180, 1000, 7, 62000), zs = axis(-1200, 1900, 7, 62000);
   // the seawall drops 25 m in 9 m: give it its own 1 m rows so the promenade stays flat right up to the wall
   for (let x = -42; x <= -24; x += 1) if (!xs.some((v) => Math.abs(v - x) < 0.4)) xs.push(x);
   xs.sort((a, b) => a - b);
+  return (AXES = { xs, zs });
+}
+const findCell = (a, v) => { let lo = 0, hi = a.length - 2; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (a[m] <= v) lo = m; else hi = m - 1; } return lo; };
+/** Height of the ground mesh as drawn (its triangles, not the smooth H): for things that must sit on it. */
+export function groundMeshH(x, z) {
+  const { xs, zs } = groundAxes();
+  const i = findCell(xs, x), j = findCell(zs, z);
+  const fx = (x - xs[i]) / (xs[i + 1] - xs[i]), fz = (z - zs[j]) / (zs[j + 1] - zs[j]);
+  const ha = H(xs[i], zs[j]), hb = H(xs[i + 1], zs[j]), hc = H(xs[i], zs[j + 1]), hd = H(xs[i + 1], zs[j + 1]);
+  // triangles (a, c, b) and (b, c, d): the diagonal runs from b to c
+  return fx + fz <= 1 ? ha + (hb - ha) * fx + (hc - ha) * fz : hd + (hc - hd) * (1 - fx) + (hb - hd) * (1 - fz);
+}
+
+export function createGround() {
+  const { xs, zs } = groundAxes();
   const nx = xs.length, nz = zs.length;
   const pos = new Float32Array(nx * nz * 3), nrm = new Float32Array(nx * nz * 3);
   let k = 0;

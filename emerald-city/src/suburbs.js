@@ -7,6 +7,7 @@ import { H } from './world.js';
 import { patch } from './atmosphere.js';
 import { splitInstanced } from './util.js';
 import { nearBridge } from './bridges.js';
+import { groundMeshH } from './ground.js';
 
 // --- JS twins of the GLSL noise used by the ground shader (util.js NOISE_GLSL) ---
 const fr = (x) => x - Math.floor(x);
@@ -74,7 +75,7 @@ export function suburbPlacements(maxR = 4200) {
         for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) if (roadD(tx + ox * w / 2, tz + oz * d / 2) < 9) { clear = false; break; }
         if (!clear) continue;
         // ground under the corners (the warp is near-uniform over one lot, so world footprint ~ lot footprint)
-        const hs = [H(x - w / 2, z - d / 2), H(x + w / 2, z - d / 2), H(x - w / 2, z + d / 2), H(x + w / 2, z + d / 2)];
+        const G = groundMeshH, hs = [G(x - w / 2, z - d / 2), G(x + w / 2, z - d / 2), G(x - w / 2, z + d / 2), G(x + w / 2, z + d / 2), G(x, z)];
         const yMin = Math.min(...hs), yMax = Math.max(...hs); if (yMax - yMin > 6) continue;
         // roof colour: the shader's neighbourhood palette, per lot
         const hoodR = fbm3(x * 0.0011 + 61, z * 0.0011 + 61);
@@ -101,6 +102,18 @@ function roofGeometry() {
     o, 0, o, -o, 0, o, 0, 1, o,
     -o, 0, -o, 0, 1, -o, 0, 1, o, -o, 0, -o, 0, 1, o, -o, 0, o,     // slopes
     o, 0, -o, o, 0, o, 0, 1, o, o, 0, -o, 0, 1, o, 0, 1, -o,
+  ];
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals();
+  return g;
+}
+
+function hipGeometry() {
+  // unit hip: footprint [-0.5,0.5]^2 plus overhang, a short ridge along z at y=1
+  const o = 0.56, r = o - 0.42, P = [
+    -o, 0, -o, 0, 1, -r, o, 0, -o,                                   // end triangles
+    o, 0, o, 0, 1, r, -o, 0, o,
+    -o, 0, -o, -o, 0, o, 0, 1, r, -o, 0, -o, 0, 1, r, 0, 1, -r,       // side trapezoids
+    o, 0, -o, 0, 1, -r, 0, 1, r, o, 0, -o, 0, 1, r, o, 0, o,
   ];
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals();
   return g;
@@ -145,18 +158,55 @@ export function createSuburbs() {
     key: 'suburbroof',
   });
   const wallGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  const roofGeo = roofGeometry();
-  const walls = new THREE.InstancedMesh(wallGeo, wallMat, list.length), roofs = new THREE.InstancedMesh(roofGeo, roofMat, list.length);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
-  list.forEach((h, i) => {
-    q.setFromAxisAngle(up, h.ridgeZ ? 0 : Math.PI / 2);
-    const sx = h.ridgeZ ? h.w : h.d, sz = h.ridgeZ ? h.d : h.w;
-    m.compose(v.set(h.x, h.y - 3, h.z), q, s.set(sx, h.wallH + 3, sz)); walls.setMatrixAt(i, m);
-    walls.setColorAt(i, c.setRGB(h.sid[0], h.sid[1], h.sid[2]));
-    m.compose(v.set(h.x, h.y + h.wallH, h.z), q, s.set(sx * (h.flat ? 0.92 : 1), h.roofH, sz * (h.flat ? 0.92 : 1))); roofs.setMatrixAt(i, m);
-    roofs.setColorAt(i, c.setRGB(h.rc[0], h.rc[1], h.rc[2]));
-  });
-  walls.castShadow = roofs.castShadow = false; walls.receiveShadow = roofs.receiveShadow = true;
-  group.add(...splitInstanced(walls, 500), ...splitInstanced(roofs, 500));
+  const boxGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  // every house gets a body; some a cross-gabled wing, a chimney, a porch; roofs are gabled or hipped
+  const bodies = [], gables = [], hips = [], chims = [], porchRoofs = [], posts = [];
+  const rnd = (h, k) => hash21(h.x * 0.173 + k * 7.1, h.z * 0.191 + k * 3.3);
+  for (const h of list) {
+    const r1 = rnd(h, 1), r2 = rnd(h, 2), r3 = rnd(h, 3), r4 = rnd(h, 4);
+    const sx = h.ridgeZ ? h.w : h.d, sz = h.ridgeZ ? h.d : h.w, rot = h.ridgeZ ? 0 : Math.PI / 2;
+    bodies.push({ x: h.x, y: h.y - 3, z: h.z, rot, sx, sy: h.wallH + 3, sz, col: h.sid });
+    const hip = !h.flat && r1 < 0.32;
+    (hip ? hips : gables).push({ x: h.x, y: h.y + h.wallH, z: h.z, rot, sx: sx * (h.flat ? 0.92 : 1), sy: h.roofH, sz: sz * (h.flat ? 0.92 : 1), col: h.rc });
+    if (h.flat) continue;
+    // ridge direction in world space
+    const rx = h.ridgeZ ? 0 : 1, rz = h.ridgeZ ? 1 : 0;           // unit vector along the ridge
+    const px = rz, pz = rx;                                        // across the ridge
+    const along = h.ridgeZ ? h.d : h.w, across = h.ridgeZ ? h.w : h.d;
+    if (r2 < 0.45) {
+      // a wing, gabled across the main ridge, stepping out on one side
+      const side = r3 < 0.5 ? -1 : 1, ww = along * 0.42, wd = across * 0.5 + 2.2, wh = Math.max(2.8, h.wallH - (r4 < 0.5 ? 0 : 1.2));
+      const cx = h.x + rx * (along * 0.24) * side + px * (across * 0.5 + 2.2 - wd / 2) * (r4 < 0.5 ? 1 : -1) * 1.0;
+      const cz = h.z + rz * (along * 0.24) * side + pz * (across * 0.5 + 2.2 - wd / 2) * (r4 < 0.5 ? 1 : -1) * 1.0;
+      const wrot = rot + Math.PI / 2;
+      bodies.push({ x: cx, y: h.y - 3, z: cz, rot: wrot, sx: ww, sy: wh + 3, sz: wd, col: h.sid });
+      gables.push({ x: cx, y: h.y + wh, z: cz, rot: wrot, sx: ww, sy: Math.min(h.roofH, ww * 0.42), sz: wd, col: h.rc });
+    } else if (r2 < 0.75) {
+      // a porch along the long side: a low roof on two posts
+      const side = r3 < 0.5 ? -1 : 1, pw = along * 0.55, pd = 2.0;
+      const cx = h.x + px * (across / 2 + pd / 2) * side, cz = h.z + pz * (across / 2 + pd / 2) * side;
+      porchRoofs.push({ x: cx, y: h.y + 2.6, z: cz, rot, sx: h.ridgeZ ? pd : pw, sy: 0.18, sz: h.ridgeZ ? pw : pd, col: h.rc });
+      for (const e of [-0.45, 0.45]) posts.push({ x: cx + px * (pd * 0.4) * side + rx * pw * e, y: h.y, z: cz + pz * (pd * 0.4) * side + rz * pw * e, rot: 0, sx: 0.18, sy: 2.6, sz: 0.18, col: [0.8, 0.8, 0.78] });
+    }
+    if (r4 > 0.45) {
+      const off = (r1 - 0.5) * 0.5;
+      chims.push({ x: h.x + rx * along * off + px * across * 0.18, y: h.y + h.wallH - 0.5, z: h.z + rz * along * off + pz * across * 0.18, rot: 0, sx: 0.75, sy: h.roofH + 1.3, sz: 0.75, col: r3 < 0.5 ? [0.42, 0.22, 0.17] : [0.45, 0.44, 0.42] });
+    }
+  }
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+  const inst = (geo, mat, items, shadow = false) => {
+    if (!items.length) return [];
+    const im = new THREE.InstancedMesh(geo, mat, items.length);
+    items.forEach((it, i) => {
+      im.setMatrixAt(i, m.compose(v.set(it.x, it.y, it.z), q.setFromAxisAngle(up, it.rot), sv.set(it.sx, it.sy, it.sz)));
+      im.setColorAt(i, c.setRGB(it.col[0], it.col[1], it.col[2]));
+    });
+    im.castShadow = shadow; im.receiveShadow = true;
+    return splitInstanced(im, 500);
+  };
+  const plainMat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), { frag: `diffuseColor.rgb *= 0.85 + 0.3 * vnoise(vWPos.xy * vec2(3.0, 9.0) + vWPos.z); gAmbOcc = 0.85;`, key: 'suburbplain' });
+  group.add(...inst(wallGeo, wallMat, bodies), ...inst(roofGeometry(), roofMat, gables), ...inst(hipGeometry(), roofMat, hips),
+    ...inst(boxGeo, plainMat, chims), ...inst(boxGeo, roofMat, porchRoofs), ...inst(boxGeo, plainMat, posts));
+  group.userData.parts = { bodies: bodies.length, gables: gables.length, hips: hips.length, chims: chims.length, porches: porchRoofs.length };
   return group;
 }

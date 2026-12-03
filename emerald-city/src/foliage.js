@@ -262,13 +262,25 @@ export function treeMaterials() {
     // furrowed bark: long vertical ridges, plates and grain, with relief
     frag: /* glsl */ `
       float ang = atan(vWNrm.z, vWNrm.x);
-      float fur = vnoise(vec2(ang * 7.0, vWPos.y * 3.2)) * 0.5 + vnoise(vec2(ang * 17.0 + 3.0, vWPos.y * 8.0)) * 0.32 + vnoise(vec2(ang * 40.0, vWPos.y * 21.0)) * 0.18;
-      float ridge = smoothstep(0.30, 0.66, fur);
+      // plates of bark split by deep, wandering vertical furrows; finer splits inside the plates; every octave fades
+      // out once it would be finer than a pixel, so the trunk never boils into grain
+      float yb = vWPos.y;
+      vec2 bq = vec2(ang * 6.0, yb * 0.9 + vnoise(vec2(ang * 3.0, yb * 0.35)) * 0.9);
+      float n1b = vnoise(bq), fw1 = fwidth(n1b);
+      float furrow = (1.0 - smoothstep(0.035, 0.11 + fw1, abs(n1b - 0.5))) * (1.0 - smoothstep(0.25, 0.5, fw1));
+      vec2 bq2 = bq * vec2(2.3, 2.9) + 5.0;
+      float n2b = vnoise(bq2), fw2 = fwidth(n2b);
+      float split = (1.0 - smoothstep(0.03, 0.08 + fw2, abs(n2b - 0.5))) * (1.0 - smoothstep(0.12, 0.3, fw2));
+      float tex = vnoise(vec2(ang * 30.0, yb * 26.0)), fw3 = fwidth(tex);
+      tex = mix(tex, 0.5, smoothstep(0.08, 0.3, fw3));
+      float plate = vnoise(floor(bq * vec2(1.0, 1.0)) + 3.0);                 // each plate weathered its own shade
+      float ridge = 1.0 - max(furrow, split * 0.6);
       float gr = triDetail(vWPos, normalize(vWNrm), 0.55).a;
-      float bk = vnoise(vec2(ang * 5.0, vWPos.y * 1.6));
-      diffuseColor.rgb *= (0.55 + 0.75 * ridge) * (0.62 + 0.76 * gr) * (0.8 + 0.4 * bk) * 1.8;
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.13, 0.06), 0.35 * smoothstep(0.55, 0.8, vnoise(vec2(ang * 2.0, vWPos.y * 0.5 + 9.0))) * smoothstep(3.0, 0.0, length(vWPos - cameraPosition) * 0.0 + 1.0));
-      normal = bumpN(normal, -vViewPosition, (ridge * 0.014 + gr * 0.004) * smoothstep(60.0, 12.0, length(vWPos - cameraPosition)), 1.0);
+      diffuseColor.rgb *= (0.30 + 0.85 * ridge) * (0.78 + 0.44 * tex) * (0.75 + 0.5 * plate) * (0.8 + 0.4 * gr) * 1.9;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.16, 0.14), 0.25 * smoothstep(0.6, 0.85, plate) * ridge);   // pale lichen-grey plates
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.13, 0.06), 0.35 * smoothstep(0.55, 0.8, vnoise(vec2(ang * 2.0, yb * 0.5 + 9.0))) * (1.0 - furrow));
+      // relief from the broad furrows only: a derivative bump of the fine octaves turns into 2x2-pixel blocks
+      normal = bumpN(normal, -vViewPosition, 0.012 * smoothstep(0.0, 0.05, (n1b - 0.5) * (n1b - 0.5)) * smoothstep(60.0, 12.0, length(vWPos - cameraPosition)), 1.0);
       gAmbOcc = 0.62 + 0.3 * ridge;
       ${SEE_THROUGH}
       ${TREE_LAMP_FRAG}`,

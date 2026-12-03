@@ -5955,7 +5955,16 @@ float box2(vec2 p, vec2 lo, vec2 hi){ return aaStep(lo.x, p.x) * (1.0 - aaStep(h
     // three colour temperatures: warm tungsten, neutral LED, cool fluorescent office light
     float tq = hash21(vec2(sec, flr) + seed * 3.0);
     vec3 tintAvg = tq < 0.4 ? vec3(1.0, 0.70, 0.40) : tq < 0.75 ? vec3(1.0, 0.88, 0.70) : vec3(0.74, 0.88, 1.0);
-    vec3 interiorAvg = tintAvg * 0.5 * (litAvg * mix(0.04, 3.6, patchLit) * mix(1.0, 0.55, uNight) + uAmb.g * 0.3);
+    // a far tower is still built of floors: the dark spandrel band between storeys (and, fainter, the mullions between
+    // bays) stays drawn while a storey is a couple of pixels tall, so the lit patches read as strips of windows
+    // rather than a mosaic of glowing tiles; past that it settles to its average
+    float fpxV = fwidth(v) / floorH, fpxU = fwidth(u) / bw;
+    float frV = fract(v / floorH), frU = fract(u / bw);
+    float wV = fpxV * 0.7 + 1e-4, wU = fpxU * 0.7 + 1e-4;
+    float bandV = smoothstep(0.24 - wV, 0.24 + wV, frV) * (1.0 - smoothstep(0.93 - wV, 0.93 + wV, frV));
+    float bandU = mix(1.0, smoothstep(0.05 - wU, 0.05 + wU, frU) * (1.0 - smoothstep(0.95 - wU, 0.95 + wU, frU)), 0.6);
+    float frameF = mix(bandV, 0.69, smoothstep(0.3, 0.6, fpxV)) * mix(bandU, 0.94, smoothstep(0.3, 0.6, fpxU)) / (0.69 * 0.94);
+    vec3 interiorAvg = tintAvg * 0.5 * (litAvg * mix(0.12, 3.0, patchLit) * frameF * mix(1.0, 0.55, uNight) + uAmb.g * 0.3);
     interior = mix(interior, interiorAvg, lod);
     float F = 0.06 + 0.94 * pow(1.0 - max(dot(-vdir, Nw), 0.0), 5.0);
     totalEmissiveRadiance += interior * see * (1.0 - blind) * (1.0 - F) * (1.0 - recess * 0.5);

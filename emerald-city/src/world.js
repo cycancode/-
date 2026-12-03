@@ -46,6 +46,13 @@ export function northShore(z) {
   return k * (2400 + 260 * (fbm(z * 0.0012 + 5, 1.7, 3) - 0.5));
 }
 
+let KERRY_Y, kerryBusy = false;
+/** Level of the Kerry Park terrace: the hillside's height at its middle, before it is levelled. */
+export function kerryY() {
+  if (KERRY_Y === undefined) { kerryBusy = true; KERRY_Y = H(150, -686); kerryBusy = false; }
+  return KERRY_Y;
+}
+
 /** Terrain height in metres. Sea level = 0. */
 export function H(x, z) {
   let h = 3 + 46 * smoothstep(60, 760, x) + 80 * smoothstep(900, 2600, x);
@@ -68,6 +75,9 @@ export function H(x, z) {
   }
   const dx = xq - 230, dz = z + 930;
   h += 92 * Math.exp(-(dx * dx / (2 * 380 * 380) + dz * dz / (2 * 300 * 300))) * smoothstep(-70, 300, xq);
+  // Kerry Park: a level terrace cut into the hillside (the fill and the cut either end are held by rockeries)
+  const kw = (1 - smoothstep(0, 8, Math.max(124 - x, x - 176, 0))) * (1 - smoothstep(0, 8, Math.max(-696 - z, z + 676, 0)));
+  if (kw > 0 && !kerryBusy) h = lerp(h, kerryY(), kw);
   // Magnolia: a bluff rising out of the bay west of Interbay
   const mx = x + 1500, mz = z + 2700;
   h += 95 * Math.exp(-(mx * mx / (2 * 650 * 650) + mz * mz / (2 * 900 * 900)));

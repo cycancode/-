@@ -397,16 +397,16 @@ function createKerryPark() {
   const z = KERRY.z + 9;
   mb.set('color', 0.30, 0.29, 0.27);
   const y0 = H(150, z);
-  mb.box(150, y0 - 1.2, z - 4, 74, 3.0, 12);                      // viewing terrace
+  mb.box(150, y0 - 1.2, z - 4, 50, 3.0, 12);                      // viewing terrace
   mb.set('color', 0.10, 0.11, 0.12);
-  mb.box(150, y0 + 1.35, z + 1.9, 74, 0.09, 0.09); mb.box(150, y0 + 0.8, z + 1.9, 74, 0.05, 0.05);
-  for (let x = 113; x <= 187; x += 2) mb.box(x, y0 + 0.85, z + 1.9, 0.07, 1.1, 0.07);
+  mb.box(150, y0 + 1.35, z + 1.9, 50, 0.09, 0.09); mb.box(150, y0 + 0.8, z + 1.9, 50, 0.05, 0.05);
+  for (let x = 125; x <= 175; x += 2) mb.box(x, y0 + 0.85, z + 1.9, 0.07, 1.1, 0.07);
   // the steel sculpture
   mb.set('color', 0.12, 0.10, 0.09);
   mb.box(172, y0 + 2.4, z - 5, 3.2, 4.2, 0.5); mb.box(172, y0 + 5.0, z - 5, 0.5, 2.4, 3.0);
   for (const bx of [128, 140, 160]) { mb.set('color', 0.22, 0.15, 0.10); mb.box(bx, y0 + 0.75, z - 3, 2.0, 0.1, 0.6); mb.box(bx, y0 + 1.1, z - 3.3, 2.0, 0.6, 0.08); mb.set('color', 0.1, 0.1, 0.1); mb.box(bx - 0.8, y0 + 0.5, z - 3, 0.1, 0.5, 0.5); mb.box(bx + 0.8, y0 + 0.5, z - 3, 0.1, 0.5, 0.5); }
-  addCollider(113, z + 1.5, 187, z + 2.4, y0 + 1.4);
-  addCollider(113, z - 10, 187, z + 2, y0 + 0.3);                   // the terrace itself: something to stand on
+  addCollider(125, z + 1.5, 175, z + 2.4, y0 + 1.4);
+  addCollider(125, z - 10, 175, z + 2, y0 + 0.3);                   // the terrace itself: something to stand on
   const mesh = new THREE.Mesh(mb.build(), patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.2 }), {
     // board-formed concrete on the terrace: grain, pour lines, panel joints, rain streaks under the coping
     frag: /* glsl */ `

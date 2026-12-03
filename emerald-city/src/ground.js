@@ -26,6 +26,10 @@ function groundAxes() {
   for (let x = -42; x <= -24; x += 1) if (!xs.some((v) => Math.abs(v - x) < 0.4)) xs.push(x);
   // rows for the sidewalk edge and the rockery face behind it along every avenue (see H)
   for (let c = 0; c <= 800; c += 100) for (const o of [8.3, 11.5, 11.9, 12.5, 13.2, 14.0, 14.8, 16.0]) for (const x of [c - o, c + o]) if (!xs.some((v) => Math.abs(v - x) < 0.25)) xs.push(x);
+  // Kerry Park's terrace and the banks either side of it
+  for (const x of [116, 119, 121.5, 124, 128, 172, 176, 178.5, 181, 184]) if (!xs.some((v) => Math.abs(v - x) < 0.25)) xs.push(x);
+  for (const z of [-704, -700, -698, -696, -692, -688, -684, -680, -676, -674, -672, -668]) if (!zs.some((v) => Math.abs(v - z) < 0.25)) zs.push(z);
+  zs.sort((a, b) => a - b);
   xs.sort((a, b) => a - b);
   return (AXES = { xs, zs });
 }
@@ -304,15 +308,17 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     vec3 pav = vec3(0.20, 0.195, 0.19) * (0.85 + 0.3 * n1) * (1.0 - 0.3 * joint * smoothstep(150.0, 30.0, camD)) * (0.66 + 0.68 * cd);
     vec3 grass = turf(p, vec3(0.04, 0.095, 0.02), vec3(0.07, 0.13, 0.03), n1, n3, gd, camD);
     slope = mix(vec2(dgx.g, dgz.g) * 0.9, vec2(dgx.b, dgz.b) * 2.2, resid);
-    col = mix(pav, grass, resid * smoothstep(0.25, 0.4, fbm(p * 0.05 + 2.0)));
+    float kerryLawn = step(111.5, p.x) * step(p.x, 188.5) * step(-708.5, p.y) * step(p.y, -611.5);   // Kerry Park's block is all lawn
+    col = mix(pav, grass, max(resid * smoothstep(0.25, 0.4, fbm(p * 0.05 + 2.0)), kerryLawn));
     col *= 0.8;
     rough = 0.85; wetAmt = 0.6 * (1.0 - resid);
     // Seattle rockery: where Queen Anne's banks drop steeply to the sidewalk, a dry-stacked wall of rounded basalt boulders
     // holds the yard up, mossy in the joints, with ivy and grass spilling over its ragged top
     vec3 gNb = normalize(vWNrm);
-    float alongA = ax < szd ? p.y : p.x;
+    bool faceX = abs(gNb.x) > abs(gNb.z);                 // a wall facing east or west runs along z
+    float alongA = faceX ? p.y : p.x;
     float rn = vnoise(vec2(alongA * 0.5, vWPos.y * 0.8));
-    float rk = resid * step(ax, szd) * smoothstep(0.90, 0.78, gNb.y + 0.06 * rn) * step(dRoad, 16.5);
+    float rk = resid * smoothstep(0.90, 0.78, gNb.y + 0.06 * rn);
     if (rk > 0.0) {
       vec2 rq = vec2(alongA, vWPos.y * 1.35) / 0.95;
       vec2 ri = floor(rq), rf = fract(rq);
@@ -342,7 +348,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       stone = mix(stone, vec3(0.035, 0.075, 0.025) * (0.7 + 0.6 * n3), spill * 0.85);
       col = mix(col, mix(vec3(0.16, 0.155, 0.14), stone, rAA), rk);
       // each boulder bulges: tilt the normal across it along the wall
-      slope = mix(slope, vec2(ax < szd ? 0.0 : 1.0, ax < szd ? 1.0 : 0.0) * (-rd1.x) * 0.9 * (1.0 - gap) * rAA, rk);
+      slope = mix(slope, vec2(faceX ? 0.0 : 1.0, faceX ? 1.0 : 0.0) * (-rd1.x) * 0.9 * (1.0 - gap) * rAA, rk);
       bump = mix(bump, (F1 - 0.4) * 0.6 * rAA, rk);
       rough = mix(rough, 0.92, rk); wetAmt = max(wetAmt, 0.7 * rk);
     }

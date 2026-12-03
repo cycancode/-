@@ -877,7 +877,7 @@ function boot() {
     }
     return { hits: hits.slice(0, 40), n: hits.length, objects: list.length, minGround: +minG.toFixed(1), minGroundT: +minGt.toFixed(2) };
   };
-  window.__g = { parked, post, flyover, flyCheck, camera, atm, scene, player, plane, diver, errands, pearls, races, fx, story, walker, walkCam, startWalk, diveCam, flyCam, hud, police, fun, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
+  window.__g = { U, parked, post, flyover, flyCheck, camera, atm, scene, player, plane, diver, errands, pearls, races, fx, story, walker, walkCam, startWalk, diveCam, flyCam, hud, police, fun, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
   requestAnimationFrame((n) => { last = n; frame(n); });
   setTimeout(() => $('loading').classList.add('gone'), SHOT ? 0 : 350);
 }

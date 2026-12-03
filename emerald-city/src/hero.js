@@ -23,6 +23,67 @@ const LOOK = {
   dragon_tooth: { color: 0xffffff, roughness: 0.3, clearcoat: 0.6 },
   dragon_claw: { color: 0xf3e3bd, roughness: 0.4, clearcoat: 0.4 },
 };
+// skin: fine pebbled scales (a cellular relief in the part's own space, so they ride along with each limb),
+// grooves a shade darker, the bumps fading out before they are small enough on screen to shimmer
+const SKIN_VP = 'varying vec3 vObjP;';
+const SKIN_FP = `varying vec3 vObjP;
+vec3 skH3(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
+// nearest and second-nearest feature distance, plus the offset from the nearest feature (for an analytic slope)
+vec2 skCell(vec3 p, out vec3 toC){ vec3 i = floor(p), f = fract(p); float d1 = 9.0, d2 = 9.0; toC = vec3(0.0);
+  for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec3 g = vec3(x, y, z), r = f - (g + skH3(i + g) * 0.8 + 0.1); float d = length(r);
+    if (d < d1) { d2 = d1; d1 = d; toC = r; } else if (d < d2) d2 = d; }
+  return vec2(d1, d2); }`;
+const SKIN_F = (freq, amp) => `{
+  vec3 q = vObjP * ${freq.toFixed(1)};
+  vec3 qx = dFdx(q), qy = dFdy(q);
+  float k = (1.0 - smoothstep(0.18, 0.45, max(length(qx), length(qy)))) * ${amp.toFixed(2)};
+  if (k > 0.001) {
+    vec3 toC; vec2 c = skCell(q, toC);
+    float edge = smoothstep(0.0, 0.24, c.y - c.x);            // 0 in the groove between two scales
+    diffuseColor.rgb *= mix(1.0, 0.97 + 0.03 * edge, k) * (1.0 + 0.05 * k * (skH3(floor(q) + 3.0).x - 0.5));
+    roughnessFactor = clamp(roughnessFactor + 0.06 * k * (1.0 - edge), 0.0, 1.0);
+    // a soft dome per scale, h = 1 - d^2: its slope is analytic, so there are no 2x2-pixel steps
+    vec3 g = -2.0 * toC;
+    vec2 dh = vec2(dot(g, qx), dot(g, qy)) * ${(0.055 / freq).toFixed(5)} * k;
+    vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+    vec3 r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1);
+    normal = normalize(abs(det) * normal - sign(det) * (dh.x * r1 + dh.y * r2));
+  }
+}`;
+// eyes: a glossy black disc gets a dark amber iris ring, lighter at the bottom where the street light bounces in,
+// with faint radial fibres; the pupil and rim stay black so it still reads as a cartoon eye
+const EYE_F = `{
+  float r = length(vEye), aa = max(fwidth(r), 0.004);
+  float iris = smoothstep(0.40 - aa, 0.40 + aa, r) * (1.0 - smoothstep(0.80 - aa, 0.80 + aa, r));
+  float a = atan(vEye.y, vEye.x);
+  float fib = 0.75 + 0.25 * sin(a * 23.0 + sin(a * 7.0) * 2.0) * sin(a * 11.0 + 1.3);
+  vec3 ic = mix(vec3(0.10, 0.045, 0.02), vec3(0.42, 0.20, 0.06), smoothstep(0.15, -0.75, vEye.y)) * fib * (0.7 + 0.5 * smoothstep(0.45, 0.75, r));
+  diffuseColor.rgb = mix(diffuseColor.rgb, ic, iris);
+}`;
+// per-vertex coordinates across each eye's face (0 at its centre, 1 at its rim), measured in the plane facing away
+// from the middle of the head, so the iris shader does not depend on how the asset placed the eyes
+function eyeCoords(group) {
+  const meshes = []; group.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  let headBox = null, best = 0;
+  for (const m of meshes) { if (m.material.userData.look !== 'dragon_skin') continue; const b = new THREE.Box3().setFromBufferAttribute(m.geometry.attributes.position); const v = b.getSize(new THREE.Vector3()).lengthSq(); if (v > best) { best = v; headBox = b; } }
+  if (!headBox) return;
+  const hc = headBox.getCenter(new THREE.Vector3()), up = new THREE.Vector3(0, 1, 0);
+  for (const m of meshes) {
+    if (m.material.userData.look !== 'dragon_eye') continue;
+    const pos = m.geometry.attributes.position, n = pos.count, out = new Float32Array(n * 2), p = new THREE.Vector3();
+    for (const side of [1, -1]) {
+      const box = new THREE.Box3(); let any = false;
+      for (let i = 0; i < n; i++) { p.fromBufferAttribute(pos, i); if ((p.x - hc.x) * side >= 0) { box.expandByPoint(p); any = true; } }
+      if (!any) continue;
+      const c = box.getCenter(new THREE.Vector3()), f = c.clone().sub(hc).normalize(), u = new THREE.Vector3().crossVectors(up, f).normalize(), v = new THREE.Vector3().crossVectors(f, u);
+      let rad = 1e-4; const d = new THREE.Vector3();
+      for (let i = 0; i < n; i++) { p.fromBufferAttribute(pos, i); if ((p.x - hc.x) * side < 0) continue; d.subVectors(p, c); rad = Math.max(rad, Math.hypot(d.dot(u), d.dot(v))); }
+      for (let i = 0; i < n; i++) { p.fromBufferAttribute(pos, i); if ((p.x - hc.x) * side < 0) continue; d.subVectors(p, c); out[i * 2] = d.dot(u) / rad; out[i * 2 + 1] = d.dot(v) / rad; }
+    }
+    m.geometry.setAttribute('aEye', new THREE.BufferAttribute(out, 2));
+  }
+}
 let matCache = null;
 function heroMaterial(name, src, hasColor) {
   matCache = matCache || new Map();
@@ -33,8 +94,10 @@ function heroMaterial(name, src, hasColor) {
   // the GLB's own base colour wins when the asset provides one that is not plain white
   // colours are art-directed here; the asset's own base colour is only used for materials this table does not know
   if (!L.color && src && src.color) m.color.setRGB(src.color[0], src.color[1], src.color[2]);
-  m.envMapIntensity = 1.0;
-  patch(m, { key: 'hero' });
+  m.envMapIntensity = 1.0; m.userData.look = name;
+  const skin = name === 'dragon_skin' || name === 'dragon_belly';
+  if (name === 'dragon_eye') patch(m, { key: 'hero-eye', vertPars: 'attribute vec2 aEye; varying vec2 vEye;', vert: 'vEye = aEye;', fragPars: 'varying vec2 vEye;', frag: EYE_F });
+  else patch(m, skin ? { key: 'hero-' + name, vertPars: SKIN_VP, vert: 'vObjP = position;', fragPars: SKIN_FP, frag: name === 'dragon_skin' ? SKIN_F(62.0, 1.0) : SKIN_F(40.0, 0.35) } : { key: 'hero' });
   matCache.set(key, m); return m;
 }
 
@@ -87,6 +150,7 @@ function fromGLB() {
 /** One animated dragon. `pose(dt, s)` drives every joint from a small state object. */
 export function createHero() {
   const { P, height } = hasHeroAsset() ? fromGLB() : standIn();
+  if (P.head) eyeCoords(P.head.group);
   const root = new THREE.Group();                       // origin at the feet, facing +Z
   const hip = new THREE.Group(); root.add(hip);         // whole-body bob, lean and tumble happen here
   const part = (n) => (P[n] ? P[n].group : new THREE.Group());

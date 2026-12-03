@@ -3,7 +3,7 @@
 // Everything is flat quads with the detail drawn in the shader (pickets and board gaps are cut out analytically).
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { H, addCollider, insideCollider, inGrid, inPark, AVE_PITCH, ST_PITCH, ST_Z0 } from './world.js';
+import { H, addCollider, insideCollider, inGrid, inPark, AVE_PITCH, ST_PITCH, ST_Z0, SHOPS } from './world.js';
 import { groundMeshH } from './ground.js';
 import { patch } from './atmosphere.js';
 import { rng, lerp, splitInstanced } from './util.js';
@@ -109,6 +109,15 @@ export function createYards(placements) {
     if (inLot(jx, jz) || insideCollider(jx, jz, 1.2)) continue;
     shrubs.push({ x: jx, z: jz, s: lerp(0.7, 1.45, rs) * (0.8 + 0.4 * Math.min(1, clump)), c: 0.3 + 0.7 * RB() });
     banks++;
+  }
+  // the promenade's tree beds (laid out as in ground.js and foliage.js): low ornamental planting round the two trunks
+  for (let z0 = -987; z0 < 1728; z0 += 30) {
+    if (SHOPS.some((sp) => Math.abs(z0 + 6 - sp.z) < 16)) continue;
+    for (let dz = 0.6; dz < 11.5; dz += lerp(0.45, 0.8, RB())) {
+      const x = lerp(-20.4, -18.6, RB()), z = z0 + dz;
+      if (Math.abs(z - (z0 + 3)) < 0.9 || Math.abs(z - (z0 + 9)) < 0.9) continue;
+      shrubs.push({ x, z, s: lerp(0.38, 0.62, RB()), c: RB() });
+    }
   }
   YARDS_STATS.banks = banks; YARDS_STATS.shrubs = shrubs.length;
   const group = new THREE.Group(); if (!P.length) return group;

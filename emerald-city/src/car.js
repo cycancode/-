@@ -372,7 +372,43 @@ export const carSpec = (type) => SPECS[type];
 const _glb = new Map();
 const glb = (name) => { if (!_glb.has(name)) _glb.set(name, parseGLB(ASSETS[name])); return _glb.get(name); };
 
-export function carMaterials(color = 0x7d0f12, uniforms = carU, lod = false) {
+// Licence plates: the Blender plates are bare quads, so they get UVs here and a plate drawn on a canvas.
+// A generic design (no real state's plate): pale reflective sheet, embossed dark-blue characters, a green city band.
+const _plates = new Map();
+function plateTexture(text) {
+  if (_plates.has(text)) return _plates.get(text);
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+  const g = c.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, 0, 128); bg.addColorStop(0, '#f2f1ea'); bg.addColorStop(1, '#d9d8cf');
+  g.fillStyle = bg; g.fillRect(0, 0, 256, 128);
+  g.strokeStyle = '#1d2b52'; g.lineWidth = 5; g.strokeRect(4, 4, 248, 120);
+  g.fillStyle = '#1f6b45'; g.fillRect(8, 8, 240, 22);
+  g.fillStyle = '#f2f1ea'; g.font = 'bold 16px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('EMERALD CITY', 128, 20);
+  g.save(); g.translate(128, 80); g.scale(0.78, 1);
+  g.font = 'bold 66px sans-serif';
+  // embossed: a pale lower-right highlight under the ink
+  g.fillStyle = 'rgba(255,255,255,0.7)'; g.fillText(text, 2, 3);
+  g.fillStyle = '#1d2b52'; g.fillText(text, 0, 0);
+  g.restore();
+  g.fillStyle = '#6a6a66'; for (const x of [34, 222]) { g.beginPath(); g.arc(x, 112, 4, 0, 6.3); g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  _plates.set(text, t); return t;
+}
+function plateUV(geometry) {
+  const p = geometry.attributes.position, n = geometry.attributes.normal, uv = new Float32Array(p.count * 2);
+  const box = { [-1]: [1e9, -1e9, 1e9, -1e9], [1]: [1e9, -1e9, 1e9, -1e9] };
+  const sd = (i) => (n ? n.getZ(i) : p.getZ(i)) < 0 ? -1 : 1;
+  for (let i = 0; i < p.count; i++) { const b = box[sd(i)]; b[0] = Math.min(b[0], p.getX(i)); b[1] = Math.max(b[1], p.getX(i)); b[2] = Math.min(b[2], p.getY(i)); b[3] = Math.max(b[3], p.getY(i)); }
+  for (let i = 0; i < p.count; i++) {
+    const s = sd(i), b = box[s], u = (p.getX(i) - b[0]) / Math.max(b[1] - b[0], 1e-4);
+    uv[i * 2] = s > 0 ? u : 1 - u;              // seen from behind, +x is on the viewer's left
+    uv[i * 2 + 1] = (p.getY(i) - b[2]) / Math.max(b[3] - b[2], 1e-4);
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+
+export function carMaterials(color = 0x7d0f12, uniforms = carU, lod = false, plateText = '8KTR 214') {
   const std = (o, opt) => patch(new THREE.MeshStandardMaterial(o), opt || { frag: `gAmbOcc = 0.85;`, key: 'carpart' });
   const lamp = (frag, key) => patch(new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.15 }), { uniforms, fragPars: `uniform float uBrake, uHead;`, frag, key });
   const M = {
@@ -399,7 +435,7 @@ export function carMaterials(color = 0x7d0f12, uniforms = carU, lod = false) {
     brake_disc: std({ color: 0x77797d, roughness: 0.4, metalness: 1 }),
     caliper: std({ color: 0x9c1410, roughness: 0.4 }),
     interior: std({ color: 0x1b1612, roughness: 0.75 }, { frag: `gAmbOcc = 0.55; gEnvOcc = 0.3;`, key: 'carint' }),
-    plate: std({ color: 0xd2d3cd, roughness: 0.4 }),
+    plate: std({ color: 0xffffff, map: plateTexture(plateText), roughness: 0.38 }),
     headlight: lamp(`diffuseColor.rgb = vec3(0.55, 0.56, 0.58); totalEmissiveRadiance += vec3(1.0, 0.96, 0.90) * (1.5 + uNight * 6.0) * uHead;`, 'glbhead'),
     taillight: lamp(`diffuseColor.rgb = vec3(0.22, 0.01, 0.01); totalEmissiveRadiance += vec3(1.0, 0.035, 0.02) * (0.55 + uNight * 2.0 + uBrake * 8.0);`, 'glbtail'),
     indicator: lamp(`diffuseColor.rgb = vec3(0.6, 0.25, 0.02); totalEmissiveRadiance += vec3(1.0, 0.4, 0.03) * uNight * 1.2;`, 'glbind'),
@@ -410,12 +446,12 @@ export function carMaterials(color = 0x7d0f12, uniforms = carU, lod = false) {
 
 /** Hero car from the Blender model: sprung body + four wheel pivots. */
 export function assembleCarGLB(name = 'car_coupe', color = 0x7d0f12, uniforms = carU) {
-  const G = glb(name), mats = carMaterials(color, uniforms), group = new THREE.Group(), body = new THREE.Group();
+  const G = glb(name), mats = carMaterials(color, uniforms, false, 'PUDDING'), group = new THREE.Group(), body = new THREE.Group();
   const isWheel = (n) => /^wheel_/i.test(n.name);
   // which top-level branch a node belongs to
   const wheelNodes = G.nodes.filter(isWheel);
   const inWheel = (n) => wheelNodes.some((w) => G.under(n, w));
-  for (const [mname, { geometry }] of mergeByMaterial(G, (n) => !inWheel(n))) { const m = new THREE.Mesh(geometry, mats(mname)); m.castShadow = !/glass/.test(mname); m.receiveShadow = mname === 'paint'; if (/glass/.test(mname)) m.renderOrder = mname === 'glass' ? 3 : 4; body.add(m); }
+  for (const [mname, { geometry }] of mergeByMaterial(G, (n) => !inWheel(n))) { if (mname === 'plate') plateUV(geometry); const m = new THREE.Mesh(geometry, mats(mname)); m.castShadow = !/glass/.test(mname); m.receiveShadow = mname === 'paint'; if (/glass/.test(mname)) m.renderOrder = mname === 'glass' ? 3 : 4; body.add(m); }
   group.add(body);
   const wheels = wheelNodes.map((w) => {
     const pos = new THREE.Vector3().setFromMatrixPosition(w.world), pivot = new THREE.Group(), spin = new THREE.Group();
@@ -432,6 +468,7 @@ export function assembleCarGLB(name = 'car_coupe', color = 0x7d0f12, uniforms = 
 export function instancedCarGLB(name, count, uniforms) {
   const G = glb(name), mats = carMaterials(0xffffff, uniforms, true), parts = []; let paint = null;
   for (const [mname, { geometry }] of mergeByMaterial(G)) {
+    if (mname === 'plate') plateUV(geometry);
     const m = new THREE.InstancedMesh(geometry, mats(mname), count);
     m.castShadow = mname === 'paint' || mname === 'rubber' || mname === 'trim_black'; m.receiveShadow = mname === 'paint';
     if (mname === 'paint') paint = m; parts.push(m);

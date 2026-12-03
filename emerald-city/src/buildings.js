@@ -430,6 +430,40 @@ export function createCity() {
     rc(0.40, 0.41, 0.43);
   };
 
+  // A tower's podium roof is rarely bare in Seattle: either a sedum green roof laid in trays, or a terrace for the
+  // offices above, with planters, shrubs and a few tables. Fills the ring of roof around the tower (tx0..tz1).
+  const RD = rng(4242);                                  // its own stream: decks must not reshuffle the city
+  const podiumDeck = (l, tx0, tz0, tx1, tz1, y) => {
+    const r = RD();
+    if (r < 0.15) return;
+    const green = r < 0.6, m = 0.9, gap = 0.8, cell = 2.8;
+    const out = (x, z, pad) => x < tx0 - pad || x > tx1 + pad || z < tz0 - pad || z > tz1 + pad;
+    const SEDUM = [[0.13, 0.19, 0.07], [0.20, 0.20, 0.08], [0.24, 0.15, 0.09], [0.10, 0.17, 0.08]];
+    for (let x = l.x0 + m + cell / 2; x < l.x1 - m - cell / 2 + 0.01; x += cell + 0.35) for (let z = l.z0 + m + cell / 2; z < l.z1 - m - cell / 2 + 0.01; z += cell + 0.35) {
+      if (!out(x, z, gap + cell / 2)) continue;
+      if (green) {
+        // trays of sedum in drifts of colour, a gravel margin left at the parapet and round the tower
+        const k = SEDUM[Math.floor(RD() * SEDUM.length)], v = 0.85 + RD() * 0.3;
+        rc(k[0] * v, k[1] * v, k[2] * v, 9); rf.box(x, y + 0.09, z, cell, 0.18, cell);
+      } else {
+        const t = RD();
+        rc(0.47, 0.45, 0.42); rf.box(x, y + 0.05, z, cell + 0.36, 0.1, cell + 0.36);  // pale pavers over the membrane, laid edge to edge
+        if (t < 0.22) {                                                          // a planter with a shrub
+          rc(0.30, 0.29, 0.28); rf.box(x, y + 0.45, z, 1.9, 0.8, 1.9);
+          rc(0.07, 0.13, 0.05, 9); rf.lathe([[0.85, y + 0.85], [1.0, y + 1.35], [0.7, y + 1.9], [0.05, y + 2.15]], 9, { cx: x, cz: z });
+        } else if (t < 0.36) {                                                   // a small tree in a deep planter
+          rc(0.30, 0.29, 0.28); rf.box(x, y + 0.5, z, 1.8, 1.0, 1.8);
+          rc(0.18, 0.13, 0.09); rf.tube([x, y + 1.0, z], [x, y + 2.6, z], 0.09, 5);
+          rc(0.08, 0.15, 0.05, 9); rf.lathe([[0.3, y + 2.2], [1.4, y + 2.9], [1.3, y + 3.8], [0.05, y + 4.4]], 10, { cx: x, cz: z });
+        } else if (t < 0.48) {                                                   // a table and four chairs
+          rc(0.12, 0.12, 0.13, 4); rf.tube([x, y + 0.1, z], [x, y + 0.75, z], 0.04, 5); rf.lathe([[0.0, y + 0.76], [0.5, y + 0.76], [0.5, y + 0.8], [0.0, y + 0.8]], 10, { cx: x, cz: z });
+          for (const [ox, oz] of [[0.85, 0], [-0.85, 0], [0, 0.85], [0, -0.85]]) rf.box(x + ox, y + 0.45, z + oz, 0.42, 0.06, 0.42);
+        }
+      }
+    }
+    rc(0.40, 0.41, 0.43);
+  };
+
   function tower(l, h, o = {}) {
     const [g, gmax] = lotGround(l);
     const base = g - 2.5, top = g + h;
@@ -504,6 +538,7 @@ export function createCity() {
     const maxW = 30 + h * 0.14;
     if (x1 - x0 > maxW) { const c = (x0 + x1) / 2; x0 = c - maxW / 2; x1 = c + maxW / 2; }
     if (z1 - z0 > maxW * 1.25) { const c = (z0 + z1) / 2; z0 = c - maxW * 0.62; z1 = c + maxW * 0.62; }
+    podiumDeck(l, x0, z0, x1, z1, g + ph);
     const kr = R();
     const kind = o.kind !== undefined ? o.kind : kr < 0.56 ? 0 : kr < 0.80 ? 1 : kr < 0.94 ? 2 : 3;
     const crown = R();

@@ -77,8 +77,9 @@ const FinalShader = {
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(vec3(l), col, 1.10);
       col = col * col * (3.0 - 2.0 * col) * 0.35 + col * 0.65;
-      col += vec3(-0.012, 0.004, 0.018) * (1.0 - smoothstep(0.0, 0.45, l));
-      col += vec3(0.016, 0.006, -0.014) * smoothstep(0.45, 1.0, l);
+      // a tint, not an offset: added in linear light, a fixed teal shift wiped the red out of every dark pixel and turned shade navy
+      col *= mix(vec3(0.93, 1.0, 1.07), vec3(1.0), smoothstep(0.0, 0.45, l));
+      col *= mix(vec3(1.0), vec3(1.04, 1.01, 0.965), smoothstep(0.45, 1.0, l));
       // vignette
       col *= mix(1.0, 0.80, smoothstep(0.14, 0.66, r2 * (0.9 + 0.3 / uAspect)));
       // sRGB encode

@@ -193,7 +193,9 @@ export function patch(mat, opt = {}) {
         // sunlight bounced off the ground: warms and lifts everything that faces sideways or down
         + 'iblIrradiance += uLightCol * vec3(1.0, 0.93, 0.84) * (0.11 * max(uLightDir.y, 0.0) * (1.0 - normalize(vWNrm).y)) * gAmbOcc * (1.0 - uNight);\n'
         // and off everything else: a street in shade is still lit by the sunlit walls and sky haze around it
-        + 'iblIrradiance += uLightCol * vec3(1.0, 0.96, 0.90) * (0.075 * smoothstep(0.0, 0.3, uLightDir.y)) * (1.0 - uNight);\n' + (opt.post || ''))
+        + 'iblIrradiance += uLightCol * vec3(1.0, 0.96, 0.90) * (0.075 * smoothstep(0.0, 0.3, uLightDir.y)) * (1.0 - uNight);\n'
+        // the sky-only environment over-blues the shade; real shade also holds light from walls and pavement, which is grey
+        + '{ float il = dot(iblIrradiance, vec3(0.30, 0.55, 0.15)); iblIrradiance = mix(iblIrradiance, vec3(il), 0.30 * (1.0 - uNight)); }\n' + (opt.post || ''))
       .replace('#include <fog_fragment>', (opt.final || '') + '\ngl_FragColor.rgb = applyFog(gl_FragColor.rgb, vWPos);\n#ifdef OPAQUE\ngl_FragColor.a = 1.0 - gSSR;\n#endif');
   };
   const key = strHash((opt.mat || '') + (opt.vertPars || '') + (opt.vertBegin || '') + (opt.vert || '') + (opt.fragPars || '') + (opt.frag || '') + (opt.post || '') + (opt.final || '') + (opt.key || ''));

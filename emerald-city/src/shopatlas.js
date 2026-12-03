@@ -16,6 +16,12 @@ const SHOPS = [
 ];
 export const SHOP_COLS = 4, SHOP_ROWS = 2;
 
+// colour helpers: hex -> lighter / darker css colour
+const hexRGB = (h) => { const n = parseInt(h.slice(1, 7), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const tone = (h, k) => { const [r, g, b] = hexRGB(h); const f = (v) => Math.max(0, Math.min(255, Math.round(k >= 1 ? v + (255 - v) * (k - 1) : v * k))); return `rgb(${f(r)},${f(g)},${f(b)})`; };
+// what the back wall is made of, per shop
+const WALLS = { COFFEE: 'brick', RAMEN: 'slats', BOOKS: 'panel', BIKES: 'whitebrick', FLOWERS: 'whitebrick', RECORDS: 'plain', BAKERY: 'tile', TAILOR: 'stripes' };
+
 let ATLAS = null;
 /** The one shared atlas. */
 export const shopAtlas = () => ATLAS || (ATLAS = makeShopAtlas());
@@ -36,6 +42,29 @@ export function makeShopAtlas() {
     g.fillStyle = S.wall; g.fillRect(0, top, CW, h);
     const sh = g.createLinearGradient(0, top, 0, CH); sh.addColorStop(0, 'rgba(255,240,210,0.25)'); sh.addColorStop(0.5, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.38)');
     g.fillStyle = sh; g.fillRect(0, top, CW, h);
+    // the wall's own material
+    const wk = WALLS[S.name];
+    if (wk === 'brick' || wk === 'whitebrick') {
+      const bw = 34, bh = 13;
+      for (let r = 0; top + r * bh < CH; r++) for (let c = -1; c * bw < CW; c++) {
+        const x = c * bw + (r % 2) * bw / 2, y = top + r * bh;
+        g.fillStyle = wk === 'brick' ? tone(['#8a4a32', '#7a3e2a', '#965238', '#6e3a28'][Math.floor(R() * 4)], 0.85 + R() * 0.3) : `rgba(255,255,255,${0.05 + R() * 0.08})`;
+        g.fillRect(x + 1, y + 1, bw - 2, bh - 2);
+      }
+      g.fillStyle = wk === 'brick' ? 'rgba(40,30,25,0.10)' : 'rgba(0,0,0,0.04)'; g.fillRect(0, top, CW, h);
+    } else if (wk === 'slats') {
+      for (let x = 0; x < CW; x += 16) { g.fillStyle = tone('#8a6a48', 0.8 + R() * 0.35); g.fillRect(x, top, 13, h); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x + 13, top, 3, h); }
+    } else if (wk === 'panel') {
+      for (let x = 0; x < CW; x += 64) { g.fillStyle = 'rgba(60,40,20,0.18)'; g.fillRect(x, top, 2, h); g.fillStyle = 'rgba(255,240,210,0.08)'; g.fillRect(x + 2, top, 2, h); }
+    } else if (wk === 'tile') {
+      for (let r = 0; top + r * 12 < CH; r++) for (let c = -1; c * 26 < CW; c++) { const x = c * 26 + (r % 2) * 13, y = top + r * 12; g.fillStyle = 'rgba(120,110,95,0.25)'; g.fillRect(x, y, 26, 1); g.fillRect(x, y, 1, 12); g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(x + 2, y + 2, 20, 2); }
+    } else if (wk === 'stripes') {
+      for (let x = 0; x < CW; x += 22) { g.fillStyle = 'rgba(60,70,90,0.10)'; g.fillRect(x, top, 9, h); }
+    }
+    // wainscot / skirting along the bottom
+    g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(0, CH - 70, CW, 70); g.fillStyle = 'rgba(255,255,255,0.10)'; g.fillRect(0, CH - 70, CW, 2);
+    // everything in the room casts a soft shadow onto the wall behind it
+    g.shadowColor = 'rgba(0,0,0,0.38)'; g.shadowBlur = 9; g.shadowOffsetX = 2; g.shadowOffsetY = 4;
     // a board or poster
     const bx = 30 + R() * 250, bw = 150 + R() * 60;
     g.fillStyle = '#1b1a18'; g.fillRect(bx, top + 22, bw, 70);
@@ -50,8 +79,13 @@ export function makeShopAtlas() {
         let x = 22;
         while (x < CW - 30) {
           const w = 8 + R() * 22, hh = minH + R() * (maxH - minH); if (R() < 0.12) { x += w; continue; }
-          g.fillStyle = S.stock[Math.floor(R() * S.stock.length)]; g.fillRect(x, sy - hh, w - 2, hh);
-          g.fillStyle = 'rgba(255,255,255,0.14)'; g.fillRect(x, sy - hh, 2, hh);
+          const sc = S.stock[Math.floor(R() * S.stock.length)], ig = g.createLinearGradient(x, 0, x + w - 2, 0);
+          ig.addColorStop(0, tone(sc, 1.25)); ig.addColorStop(0.35, sc); ig.addColorStop(1, tone(sc, 0.55));
+          g.fillStyle = ig; g.fillRect(x, sy - hh, w - 2, hh);
+          g.save(); g.shadowColor = 'transparent';
+          g.fillStyle = 'rgba(255,255,255,0.16)'; g.fillRect(x + 1, sy - hh, w - 4, 2);
+          if (R() < 0.5) { g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(x + 2, sy - hh * 0.6, w - 6, 3); }      // a label
+          g.restore();
           x += w;
         }
         g.fillStyle = '#3a2c20'; g.fillRect(12, sy, CW - 24, 7); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(12, sy + 7, CW - 24, 5);
@@ -69,11 +103,25 @@ export function makeShopAtlas() {
         for (let k = 0; k < 18; k++) { g.fillStyle = S.stock[Math.floor(R() * S.stock.length)]; g.beginPath(); g.ellipse(60 + k * 23, CH - 140 - (k % 2) * 36, 10, 7, 0, 0, 6.283); g.fill(); }
       }
       for (let k = 0; k < 3; k++) {
-        const tx = 40 + k * 160 + R() * 30;
-        silhouette(tx, CH - 150, 90, 8, '#2a1d14'); silhouette(tx + 42, CH - 142, 6, 60, '#2a1d14');            // table
-        silhouette(tx - 18, CH - 110, 22, 6, '#3a2a1e'); silhouette(tx - 9, CH - 104, 4, 50, '#3a2a1e');        // stools
-        silhouette(tx + 92, CH - 110, 22, 6, '#3a2a1e'); silhouette(tx + 101, CH - 104, 4, 50, '#3a2a1e');
-        if (R() < 0.6) { g.fillStyle = S.stock[0]; g.beginPath(); g.arc(tx + 30, CH - 156, 6, 0, 6.283); g.fill(); }
+        const tx = 40 + k * 160 + R() * 30, fy = CH - 92;
+        // floor contact shadows
+        g.save(); g.shadowColor = 'transparent'; const fs = g.createRadialGradient(tx + 45, fy, 4, tx + 45, fy, 80); fs.addColorStop(0, 'rgba(0,0,0,0.35)'); fs.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = fs; g.beginPath(); g.ellipse(tx + 45, fy, 80, 12, 0, 0, 6.283); g.fill(); g.restore();
+        // a café table: round top seen a little from above, a pedestal, a cast foot
+        g.fillStyle = '#1e1510'; g.fillRect(tx + 42, fy - 62, 6, 60); g.beginPath(); g.ellipse(tx + 45, fy - 2, 18, 4, 0, 0, 6.283); g.fill();
+        const tg = g.createLinearGradient(0, fy - 74, 0, fy - 62); tg.addColorStop(0, '#7a5a3e'); tg.addColorStop(1, '#3a2818');
+        g.fillStyle = tg; g.beginPath(); g.ellipse(tx + 45, fy - 68, 46, 8, 0, 0, 6.283); g.fill();
+        g.fillStyle = '#2a1c12'; g.fillRect(tx - 1, fy - 68, 92, 5);
+        // two bentwood chairs, backs toward the table's sides
+        for (const [cxp, dir] of [[tx - 22, 1], [tx + 112, -1]]) {
+          g.fillStyle = '#2b1e14';
+          g.fillRect(cxp - 10, fy - 40, 3, 40); g.fillRect(cxp + 8, fy - 40, 3, 40);                         // legs
+          g.beginPath(); g.ellipse(cxp, fy - 42, 15, 4, 0, 0, 6.283); g.fill();                                 // seat
+          const bxp = cxp - dir * 13; g.fillRect(bxp - 2, fy - 86, 4, 44);                                      // back post
+          g.lineWidth = 4; g.strokeStyle = '#2b1e14'; g.beginPath(); g.arc(bxp + dir * 9, fy - 80, 10, dir > 0 ? Math.PI : 0, dir > 0 ? 1.5 * Math.PI : -0.5 * Math.PI, dir < 0); g.stroke();
+        }
+        if (R() < 0.7) { g.fillStyle = '#f2ede4'; g.fillRect(tx + 24, fy - 82, 12, 12); g.fillStyle = S.stock[0]; g.fillRect(tx + 26, fy - 80, 8, 3); }   // a cup
+        if (R() < 0.5) { g.fillStyle = '#e8e2d6'; g.fillRect(tx + 54, fy - 74, 22, 4); }                                                  // a plate
       }
       if (kind === 'RAMEN') {        // noren curtain and paper lanterns
         for (let k = 0; k < 5; k++) silhouette(150 + k * 44, top, 40, 70, k % 2 ? '#8f1d16' : '#a8261c');
@@ -110,17 +158,42 @@ export function makeShopAtlas() {
     }
     // counter with a till, at one end
     const cx = R() < 0.5 ? 20 : CW - 250;
-    g.fillStyle = S.counter; g.fillRect(cx, CH - 118, 230, 118);
-    g.fillStyle = 'rgba(255,255,255,0.10)'; g.fillRect(cx, CH - 118, 230, 9);
+    const cg = g.createLinearGradient(0, CH - 118, 0, CH); cg.addColorStop(0, tone(S.counter, 1.15)); cg.addColorStop(1, tone(S.counter, 0.55));
+    g.fillStyle = cg; g.fillRect(cx, CH - 118, 230, 118);
+    g.save(); g.shadowColor = 'transparent';
+    g.fillStyle = tone(S.counter, 1.45); g.fillRect(cx - 6, CH - 124, 242, 8);                       // the top, overhanging, catching the lamps
+    g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(cx, CH - 116, 230, 4);
+    for (let k = 0; k < 40; k++) { g.fillStyle = `rgba(0,0,0,${0.03 + R() * 0.05})`; g.fillRect(cx, CH - 112 + R() * 110, 230, 1); }   // grain
+    g.restore();
+    // a potted plant on the counter's far end
+    const px = cx + (cx < 100 ? 20 : 190); g.fillStyle = '#b8754a'; g.fillRect(px - 9, CH - 146, 18, 22);
+    for (let k = 0; k < 9; k++) { g.fillStyle = k % 3 ? '#3f7a3a' : '#2f5f2c'; g.beginPath(); g.ellipse(px + (R() - 0.5) * 26, CH - 152 - R() * 22, 5 + R() * 5, 9 + R() * 6, (R() - 0.5) * 1.6, 0, 6.283); g.fill(); }
     g.fillStyle = 'rgba(0,0,0,0.25)'; for (let k = 1; k < 4; k++) g.fillRect(cx + k * 57, CH - 106, 3, 106);
     g.fillStyle = '#1a1a1c'; g.fillRect(cx + 150, CH - 150, 44, 32); g.fillStyle = '#9fd0e0'; g.fillRect(cx + 155, CH - 146, 34, 18);
     // pendant lamps and their pools of light
+    g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetX = g.shadowOffsetY = 0;
+    // the room's light: darker toward the corners and the floor, the ceiling line in shadow
+    g.globalCompositeOperation = 'multiply';
+    const vg = g.createRadialGradient(CW / 2, top + h * 0.4, 60, CW / 2, top + h * 0.45, CW * 0.75);
+    vg.addColorStop(0, '#ffffff'); vg.addColorStop(1, '#8a8078'); g.fillStyle = vg; g.fillRect(0, top, CW, h);
+    const cl = g.createLinearGradient(0, top, 0, top + 40); cl.addColorStop(0, '#6a625a'); cl.addColorStop(1, '#ffffff'); g.fillStyle = cl; g.fillRect(0, top, CW, 40);
+    g.globalCompositeOperation = 'source-over';
     for (let k = 0; k < 3; k++) {
-      const lx = 80 + k * 176 + (R() - 0.5) * 40, ly = top + 30;
-      const rg = g.createRadialGradient(lx, ly, 2, lx, ly, 120); rg.addColorStop(0, 'rgba(255,232,180,0.75)'); rg.addColorStop(0.25, 'rgba(255,220,160,0.22)'); rg.addColorStop(1, 'rgba(255,220,160,0)');
-      g.fillStyle = rg; g.fillRect(lx - 120, ly - 30, 240, 240);
-      g.fillStyle = '#16140f'; g.fillRect(lx - 1, top, 2, 24); g.fillStyle = '#fff2d0'; g.beginPath(); g.arc(lx, ly, 8, 0, 6.283); g.fill();
+      const lx = 80 + k * 176 + (R() - 0.5) * 40, ly = top + 34;
+      g.globalCompositeOperation = 'lighter';
+      const rg = g.createRadialGradient(lx, ly + 10, 2, lx, ly + 40, 150); rg.addColorStop(0, 'rgba(255,214,150,0.45)'); rg.addColorStop(0.3, 'rgba(255,200,130,0.14)'); rg.addColorStop(1, 'rgba(255,200,130,0)');
+      g.fillStyle = rg; g.fillRect(lx - 150, ly - 20, 300, 300);
+      g.globalCompositeOperation = 'source-over';
+      // cord, metal dome shade, the bulb glowing under its rim
+      g.fillStyle = '#16140f'; g.fillRect(lx - 1, top, 2, 22);
+      const sg = g.createLinearGradient(lx - 18, 0, lx + 18, 0); sg.addColorStop(0, '#1c1a17'); sg.addColorStop(0.4, '#4a463e'); sg.addColorStop(1, '#141210');
+      g.fillStyle = sg; g.beginPath(); g.moveTo(lx - 5, ly - 12); g.lineTo(lx + 5, ly - 12); g.quadraticCurveTo(lx + 18, ly - 6, lx + 19, ly + 4); g.lineTo(lx - 19, ly + 4); g.quadraticCurveTo(lx - 18, ly - 6, lx - 5, ly - 12); g.fill();
+      g.fillStyle = '#fff6dc'; g.beginPath(); g.ellipse(lx, ly + 4, 15, 3.5, 0, 0, 6.283); g.fill();
     }
+    // film of grain so the flat fills read as surfaces
+    const id = g.getImageData(x0, y0 + top, CW, h), dd = id.data;     // (image data ignores the transform)
+    for (let k = 0; k < dd.length; k += 4) { const n = (R() - 0.5) * 14; dd[k] += n; dd[k + 1] += n; dd[k + 2] += n; }
+    g.putImageData(id, x0, y0 + top);
     g.restore();
   });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;

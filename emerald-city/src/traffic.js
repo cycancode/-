@@ -197,6 +197,9 @@ export class Traffic {
         const c = list[i], s = this.sets[c.type], dx = c.x - cx, dz = c.z - cz;
         const d2 = cam ? dx * dx + dz * dz + cy * cy * 0.25 : 1e6;
         if (cam && dx * dx + dz * dz > lim * lim) continue;
+        // the chase camera can end up inside a car stopped right behind the player: seen from within, only its
+        // wheels and mirrors would float in the frame, so a car the camera is inside is not drawn
+        if (cam && dx * dx + dz * dz < 3.4 * 3.4 && cy - c.m.elements[13] < 2.4) continue;
         const L = s.mid && d2 < 36 * 36 && s.mid.n < s.mid.cap ? s.mid : s.far, k = L.n++;
         L.paint.setMatrixAt(k, c.m); L.rest.setMatrixAt(k, c.m); L.paint.setColorAt(k, c.col);
         if (d2 < 260 * 260) s.blob.setMatrixAt(s.bn++, c.m);

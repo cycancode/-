@@ -4466,7 +4466,8 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       float strip = smoothstep(0.75, 0.8, vnoise(vec2(p.x * 0.31, p.y * 0.012) + 3.0)) + smoothstep(0.78, 0.82, vnoise(vec2(p.x * 0.012, p.y * 0.31) + 9.0));
       col *= 1.0 - 0.22 * clamp(strip, 0.0, 1.0);
       // tar seams and cracks
-      float crack = smoothstep(0.03, 0.0, abs(vnoise(p * 0.35 + 7.0) - 0.5)) * smoothstep(0.5, 0.7, vnoise(p * 0.07 + 3.0));
+      float cn = vnoise(p * 0.35 + 7.0 + (vec2(vnoise(p * 3.1), vnoise(p * 3.1 + 7.0)) - 0.5) * 0.5);
+      float crack = (1.0 - smoothstep(0.008, 0.008 + fwidth(cn), abs(cn - 0.5))) * smoothstep(0.5, 0.7, vnoise(p * 0.07 + 3.0)) * smoothstep(0.4, 0.55, vnoise(p * 0.6 + 2.0));
       col *= 1.0 - 0.45 * crack * smoothstep(120.0, 20.0, camD);
       // tyre-polished wheel tracks
       bool onAve = ax < szd;
@@ -4501,9 +4502,15 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
         }
       }
       // tar snakes: wandering lines of crack sealant, black and shiny
-      float snake = smoothstep(0.04, 0.012, abs(vnoise(p * 0.5 + 21.0) - 0.5)) * smoothstep(0.42, 0.6, vnoise(p * 0.05 + 8.0)) * smoothstep(90.0, 15.0, camD);
-      col *= 1.0 - 0.6 * snake;
-      rough -= 0.12 * snake;
+      // they follow the cracks: mostly running down the lane or straight across it, jagged, in broken runs
+      vec2 sq = vec2(lon, lat) + (vec2(vnoise(p * 2.7 + 3.0), vnoise(p * 2.7 + 11.0)) - 0.5) * 0.22;
+      float nL = vnoise(vec2(sq.x * 0.07, sq.y * 0.85) + 21.0), nT = vnoise(vec2(sq.x * 0.85, sq.y * 0.05) + 37.0);
+      float lnL = 1.0 - smoothstep(0.010, 0.010 + fwidth(nL) * 1.2, abs(nL - 0.5));
+      float lnT = 1.0 - smoothstep(0.010, 0.010 + fwidth(nT) * 1.2, abs(nT - 0.5));
+      float runs = smoothstep(0.38, 0.5, vnoise(sq * vec2(0.35, 0.6) + 4.0));
+      float snake = max(lnL, lnT * step(0.55, vnoise(vec2(sq.x * 0.11, 2.0)))) * runs * smoothstep(0.45, 0.62, vnoise(p * 0.05 + 8.0)) * smoothstep(90.0, 15.0, camD);
+      col *= 1.0 - 0.5 * snake;
+      rough -= 0.08 * snake;
       float wear = 0.55 + 0.45 * smoothstep(0.25, 0.7, vnoise(p * 0.9 + 5.0));
       float paint = 0.0; vec3 pc = vec3(0.62);
       if (other > 12.6) {

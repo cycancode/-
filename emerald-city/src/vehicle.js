@@ -7,6 +7,26 @@ import { assembleCar, assembleCarGLB, hasCarAsset, blobMaterial, blobGeometry, c
 import { makeGlows } from './props.js';
 import { clamp, damp, lerp, smoothstep } from './util.js';
 
+let _cookie = null;
+function lowBeamCookie() {
+  if (_cookie) return _cookie;
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'), img = g.createImageData(S, S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = (x + 0.5) / S * 2 - 1, v = (y + 0.5) / S * 2 - 1;      // v > 0: above the beam axis (flipped below)
+    // cut-off line: flat on the left, stepping up 15 degrees-ish on the right (the kerb side)
+    const cut = 0.02 + 0.05 * smoothstep(0.0, 0.35, u);
+    const top = 1 - smoothstep(cut - 0.025, cut + 0.025, v);
+    const hot = Math.exp(-((u / 0.35) ** 2) - (((v + 0.03) / 0.1) ** 2)), wide = Math.exp(-((u / 0.7) ** 2) - (((v + 0.08) / 0.28) ** 2));
+    const k = Math.min(1, top * (0.9 * hot + 0.3 * wide) * (0.25 + 0.75 * smoothstep(-0.75, -0.2, v)) * (1 - 0.65 * smoothstep(0.0, 0.04, v)));   // little light on the bonnet's own patch of road
+    const i = ((S - 1 - y) * S + x) * 4, val = Math.round(255 * k);
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = val; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  _cookie = new THREE.CanvasTexture(c); _cookie.colorSpace = THREE.NoColorSpace;
+  return _cookie;
+}
+
 const G = 9.81;
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _l = new THREE.Vector3(), _u = new THREE.Vector3(), _m = new THREE.Matrix4();
 
@@ -36,8 +56,11 @@ export class Player {
     const blob = new THREE.Mesh(blobGeometry(this.spec), blobMaterial()); blob.renderOrder = 2;
     this.root.add(blob);
     // headlights
-    this.spot = new THREE.SpotLight(0xfff0d8, 0, 90, 0.55, 0.7, 1.3);
-    this.spot.position.set(0, 0.75, 1.9); this.spot.target.position.set(0, -0.2, 14);
+    // a dipped beam, not a torch: a wide, flat fan with a sharp upper cut-off (raised a little on the kerb side),
+    // brightest just under the cut-off, so it paints a long pool down the road without lighting the house fronts
+    this.spot = new THREE.SpotLight(0xfff0d8, 0, 120, 0.62, 0.25, 1.1);
+    this.spot.map = lowBeamCookie();
+    this.spot.position.set(0, 0.75, 1.9); this.spot.target.position.set(0, 0.45, 40);
     this.root.add(this.spot, this.spot.target);
     this.glow = makeGlows([{ p: [0.74, 0.66, 2.24], c: [5, 4.7, 4.0], s: 0.6 }, { p: [-0.74, 0.66, 2.24], c: [5, 4.7, 4.0], s: 0.6 }]);
     this.root.add(this.glow);

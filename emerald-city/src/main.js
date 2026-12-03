@@ -712,7 +712,7 @@ function boot() {
     }
     player.driver.root.visible = state.inCar !== false; if (player.driver.root.visible) player.driver.pose(sdt, { sit: 1, turn: player.input.steer * 2.2 });
     if (player.impact > 0.25 && t - lastImpact > 0.25) { sound.thud(player.impact); lastImpact = t; }
-    player.spot.intensity = 260 * smoothstep(0.25, 0.7, U.uNight.value);
+    player.spot.intensity = (window.__headI || 3200) * smoothstep(0.25, 0.7, U.uNight.value);
     if (mode === 'fly') sound.update({ vf: 14 + plane.rpm * 40, throttle: plane.throttle, slip: plane.spray * 6 }, state.rain, true, plane.speed * 0.8);
     else if (mode === 'dive') sound.update({ vf: 0, throttle: 0, slip: 0 }, state.rain, false, diver.state === 'landed' ? 2 : diver.speed * (diver.state === 'freefall' ? 1.5 : 0.9));
     else if (mode === 'flyover') sound.update({ vf: 0, throttle: 0, slip: 0 }, 0, false, (state.flySpeed || 0) * 0.6);

@@ -39,7 +39,7 @@ const indusAt = (x, z) => sstep(1740, 1900, z) * (x <= 950 ? 1 : 0) * (x >= -20 
 
 const SIDING = [[0.78, 0.77, 0.73], [0.62, 0.64, 0.62], [0.70, 0.66, 0.56], [0.46, 0.52, 0.56], [0.52, 0.57, 0.48], [0.80, 0.74, 0.62], [0.42, 0.40, 0.38], [0.66, 0.50, 0.40]];
 
-export function suburbPlacements(maxR = 3300) {
+export function suburbPlacements(maxR = 4200) {
   const out = [];
   const cx = 400, cz = 500;
   for (const big of [false, true]) {

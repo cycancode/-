@@ -5308,11 +5308,11 @@ float treeLamp(vec3 w, float gy){
       vec3 vd = normalize(vWPos - cameraPosition);
       totalEmissiveRadiance += diffuseColor.rgb * uLightCol * pow(max(dot(vd, uLightDir), 0.0), 2.5) * 0.4;
       gAmbOcc = mix(0.5, 0.95, smoothstep(-0.6, 0.8, ny)); gEnvOcc = 0.25;`,key:"canopylod"}),z=[[.24,.13,.04],[.25,.08,.04],[.2,.19,.06]];for(let[b,c,p]of[[d,a,!1],[u,i,!0]]){if(!c.length)continue;let X=new je(b,P,c.length);c.forEach(([h,x,V,q],W)=>{l.makeRotationY(r()*6.283).scale(new N(q,q*(.85+r()*.35),q)).setPosition(h,x-.3,V),X.setMatrixAt(W,l);let H=.8+r()*.4,y=r(),m=p?[.045,.08,.05]:y<.06?z[0]:y<.1?z[1]:y<.15?z[2]:[.068,.108,.038];X.setColorAt(W,o.setRGB(m[0]*H,m[1]*H,m[2]*H))}),X.castShadow=!1,X.receiveShadow=!1,X.frustumCulled=!1,v.add(...qn(X,2e3))}return v.userData.count=a.length+i.length,v}function M8(r,t){let e=(l,o)=>{let d=Math.sin(l*127.1+o*311.7)*43758.5453;return d-Math.floor(d)},f=Math.floor(r),n=Math.floor(t),s=r-f,a=t-n,i=s*s*(3-2*s),v=a*a*(3-2*a);return(e(f,n)*(1-i)+e(f+1,n)*i)*(1-v)+(e(f,n+1)*(1-i)+e(f+1,n+1)*i)*v}var F8=()=>new me({uniforms:{...ee,uPeak:{value:ue.h},uHazeK:{value:1}},vertexShader:`
-    varying vec3 vW; varying vec3 vN; varying float vH;
-    attribute float aH;
-    void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vH = aH;
+    varying vec3 vW; varying vec3 vN; varying float vH; varying float vCv;
+    attribute float aH; attribute float aCv;
+    void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vH = aH; vCv = aCv;
       gl_Position = projectionMatrix * viewMatrix * w; }`,fragmentShader:`
-    varying vec3 vW; varying vec3 vN; varying float vH;
+    varying vec3 vW; varying vec3 vN; varying float vH; varying float vCv;
     uniform float uPeak, uHazeK;
     ${lr}
     // quintic value noise: smooth second derivative, so close-up shading has no lattice creases
@@ -5396,13 +5396,18 @@ float treeLamp(vec3 w, float gy){
       // share a pixel: thinner than that they broke up into blue speckle and dashes across the glaciers
       float crq = rr * 260.0 + qn(vec2(ang * 300.0, rr * 30.0)) * 2.5, crw = fwidth(crq);
       float crevR = smoothstep(0.08 + crw, 0.0, abs(fract(crq) - 0.5)) * (0.08 / (0.08 + crw)) * (1.0 - smoothstep(0.3, 0.6, crw)) * icefall * onR * smoothstep(5000.0, 600.0, cd) * (1.0 - cleaver) * smoothstep(0.06, 0.12, rr);
-      float snowLine = 0.34 + (dn - 0.5) * 0.22;
+      float snowLine = 0.31 + (dn - 0.5) * 0.22;
       // snow holds by altitude and lets go on steep ground; the edge is ragged, not a contour line
       float snow = smoothstep(snowLine - 0.05, snowLine + 0.08, h - slope * 0.42 + (fine - 0.5) * 0.05 + (d2 - 0.5) * 0.05 + (d3 - 0.5) * 0.025 * nearK);
       // dark cleavers and rock bands breaking through the ice
       float crag = smoothstep(0.46, 0.66, qn(p * 0.0042 + 2.0) * qn(p * 0.0125 + 7.0) * 2.4 + slope * 0.95) * (1.0 - smoothstep(0.52, 0.86, h));
       snow *= 1.0 - crag * 0.66;
       snow *= 1.0 - cleaver * 0.85;
+      // the real cleavers: wherever the mountain's own surface crests into a ridge (convex across, from the mesh) or
+      // drops into a headwall, the ice cannot hold and dark rock stands out between the glaciers; the summit dome
+      // and the gentle snowfields stay white
+      float ridgeRock = smoothstep(0.2, 0.44, vCv + (d2 - 0.5) * 0.12 + (fine - 0.5) * 0.08 + smoothstep(0.3, 0.6, slope) * 0.3) * onR * smoothstep(0.95, 0.82, h);
+      snow *= 1.0 - ridgeRock * 0.92 * mix(0.5, 1.0, nearK);
       // up close, snow only holds on the gentler micro-facets
       snow *= mix(1.0, smoothstep(0.66, 0.34, slopeD + (d2 - 0.5) * 0.22), nearK * 0.85);
       float tree = smoothstep(0.24, 0.11, h + (dn - 0.5) * 0.12 + (d1 - 0.5) * 0.06 + slope * 0.08);
@@ -5455,7 +5460,7 @@ float treeLamp(vec3 w, float gy){
       col += uLightCol * glint * snow * closeK * 0.5;
       col = applyFogK(col, vW, uHazeK);
       gl_FragColor = vec4(col, 1.0);
-    }`});function Wx(){let t=ue.r,e=new Float32Array(520*520*3),f=new Float32Array(520*520);for(let v=0;v<520;v++)for(let l=0;l<520;l++){let o=l/519*2-1,d=v/519*2-1,u=Math.max(Math.abs(o),Math.abs(d)),P=Math.pow(u,.72),z=o*P*t,b=d*P*t,c=v*520+l,p=_v(z,b);e[c*3]=z,e[c*3+1]=F2(z,b),e[c*3+2]=b,f[c]=p/ue.h}let n=new Uint32Array(519*519*6),s=0;for(let v=0;v<519;v++)for(let l=0;l<519;l++){let o=v*520+l,d=o+1,u=o+520,P=u+1;n[s++]=o,n[s++]=u,n[s++]=d,n[s++]=d,n[s++]=u,n[s++]=P}let a=new te;a.setAttribute("position",new ne(e,3)),a.setAttribute("aH",new ne(f,1)),a.setIndex(new ne(n,1)),a.computeVertexNormals();{let v=a.attributes.normal.array,l=new Float32Array(v.length);for(let o=0;o<2;o++){for(let d=0;d<520;d++)for(let u=0;u<520;u++){let P=0,z=0,b=0;for(let X=-1;X<=1;X++)for(let h=-1;h<=1;h++){let x=(Math.min(519,Math.max(0,d+X))*520+Math.min(519,Math.max(0,u+h)))*3,V=h===0&&X===0?2:1;P+=v[x]*V,z+=v[x+1]*V,b+=v[x+2]*V}let c=Math.hypot(P,z,b)||1,p=(d*520+u)*3;l[p]=P/c,l[p+1]=z/c,l[p+2]=b/c}v.set(l)}}let i=new yt(a,F8());return i.position.set(ue.x,0,ue.z),i.frustumCulled=!1,i}function Tx(r){let t=new me({uniforms:ee,transparent:!0,depthWrite:!1,vertexShader:"varying vec3 vN; varying vec3 vW; varying vec3 vP; void main(){ vP = position; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }",fragmentShader:`varying vec3 vN; varying vec3 vW; varying vec3 vP;
+    }`});function Wx(){let t=ue.r,e=new Float32Array(520*520*3),f=new Float32Array(520*520);for(let l=0;l<520;l++)for(let o=0;o<520;o++){let d=o/519*2-1,u=l/519*2-1,P=Math.max(Math.abs(d),Math.abs(u)),z=Math.pow(P,.72),b=d*z*t,c=u*z*t,p=l*520+o,X=_v(b,c);e[p*3]=b,e[p*3+1]=F2(b,c),e[p*3+2]=c,f[p]=X/ue.h}let n=new Uint32Array(519*519*6),s=0;for(let l=0;l<519;l++)for(let o=0;o<519;o++){let d=l*520+o,u=d+1,P=d+520,z=P+1;n[s++]=d,n[s++]=P,n[s++]=u,n[s++]=u,n[s++]=P,n[s++]=z}let a=new Float32Array(520*520);for(let l=0;l<520;l++)for(let o=0;o<520;o++){let d=l*520+o,u=0;for(let P of[1,3]){let z=[l*520+Math.max(0,o-P),l*520+Math.min(519,o+P),Math.max(0,l-P)*520+o,Math.min(519,l+P)*520+o],b=0,c=0;for(let p of z)b+=e[p*3+1],c+=Math.hypot(e[p*3]-e[d*3],e[p*3+2]-e[d*3+2]);u+=(e[d*3+1]-b/4)/Math.max(c/4,.001)*.5}a[d]=u}let i=new te;i.setAttribute("position",new ne(e,3)),i.setAttribute("aH",new ne(f,1)),i.setAttribute("aCv",new ne(a,1)),i.setIndex(new ne(n,1)),i.computeVertexNormals();{let l=i.attributes.normal.array,o=new Float32Array(l.length);for(let d=0;d<2;d++){for(let u=0;u<520;u++)for(let P=0;P<520;P++){let z=0,b=0,c=0;for(let h=-1;h<=1;h++)for(let x=-1;x<=1;x++){let V=(Math.min(519,Math.max(0,u+h))*520+Math.min(519,Math.max(0,P+x)))*3,q=x===0&&h===0?2:1;z+=l[V]*q,b+=l[V+1]*q,c+=l[V+2]*q}let p=Math.hypot(z,b,c)||1,X=(u*520+P)*3;o[X]=z/p,o[X+1]=b/p,o[X+2]=c/p}l.set(o)}}let v=new yt(i,F8());return v.position.set(ue.x,0,ue.z),v.frustumCulled=!1,v}function Tx(r){let t=new me({uniforms:ee,transparent:!0,depthWrite:!1,vertexShader:"varying vec3 vN; varying vec3 vW; varying vec3 vP; void main(){ vP = position; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }",fragmentShader:`varying vec3 vN; varying vec3 vW; varying vec3 vP;
 ${lr}
       void main(){ vec3 v = normalize(cameraPosition - vW); vec3 n = normalize(vN);
         // a soft lens: densest in the middle, feathered to nothing at the rim and when seen edge-on

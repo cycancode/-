@@ -9,12 +9,12 @@ import { firInstances } from './foliage.js';
 const mountainMat = () => new THREE.ShaderMaterial({
   uniforms: { ...U, uPeak: { value: RAINIER.h }, uHazeK: { value: 1 } },
   vertexShader: /* glsl */ `
-    varying vec3 vW; varying vec3 vN; varying float vH;
-    attribute float aH;
-    void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vH = aH;
+    varying vec3 vW; varying vec3 vN; varying float vH; varying float vCv;
+    attribute float aH; attribute float aCv;
+    void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vH = aH; vCv = aCv;
       gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader: /* glsl */ `
-    varying vec3 vW; varying vec3 vN; varying float vH;
+    varying vec3 vW; varying vec3 vN; varying float vH; varying float vCv;
     uniform float uPeak, uHazeK;
     ${ATM_GLSL}
     // quintic value noise: smooth second derivative, so close-up shading has no lattice creases
@@ -98,13 +98,18 @@ const mountainMat = () => new THREE.ShaderMaterial({
       // share a pixel: thinner than that they broke up into blue speckle and dashes across the glaciers
       float crq = rr * 260.0 + qn(vec2(ang * 300.0, rr * 30.0)) * 2.5, crw = fwidth(crq);
       float crevR = smoothstep(0.08 + crw, 0.0, abs(fract(crq) - 0.5)) * (0.08 / (0.08 + crw)) * (1.0 - smoothstep(0.3, 0.6, crw)) * icefall * onR * smoothstep(5000.0, 600.0, cd) * (1.0 - cleaver) * smoothstep(0.06, 0.12, rr);
-      float snowLine = 0.34 + (dn - 0.5) * 0.22;
+      float snowLine = 0.31 + (dn - 0.5) * 0.22;
       // snow holds by altitude and lets go on steep ground; the edge is ragged, not a contour line
       float snow = smoothstep(snowLine - 0.05, snowLine + 0.08, h - slope * 0.42 + (fine - 0.5) * 0.05 + (d2 - 0.5) * 0.05 + (d3 - 0.5) * 0.025 * nearK);
       // dark cleavers and rock bands breaking through the ice
       float crag = smoothstep(0.46, 0.66, qn(p * 0.0042 + 2.0) * qn(p * 0.0125 + 7.0) * 2.4 + slope * 0.95) * (1.0 - smoothstep(0.52, 0.86, h));
       snow *= 1.0 - crag * 0.66;
       snow *= 1.0 - cleaver * 0.85;
+      // the real cleavers: wherever the mountain's own surface crests into a ridge (convex across, from the mesh) or
+      // drops into a headwall, the ice cannot hold and dark rock stands out between the glaciers; the summit dome
+      // and the gentle snowfields stay white
+      float ridgeRock = smoothstep(0.2, 0.44, vCv + (d2 - 0.5) * 0.12 + (fine - 0.5) * 0.08 + smoothstep(0.3, 0.6, slope) * 0.3) * onR * smoothstep(0.95, 0.82, h);
+      snow *= 1.0 - ridgeRock * 0.92 * mix(0.5, 1.0, nearK);
       // up close, snow only holds on the gentler micro-facets
       snow *= mix(1.0, smoothstep(0.66, 0.34, slopeD + (d2 - 0.5) * 0.22), nearK * 0.85);
       float tree = smoothstep(0.24, 0.11, h + (dn - 0.5) * 0.12 + (d1 - 0.5) * 0.06 + slope * 0.08);
@@ -175,9 +180,22 @@ function buildRainier() {
     const a = j * N + i, b = a + 1, c = a + N, d = c + 1;
     idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d;
   }
+  // convexity across the surface (height above the mean of its neighbours, per metre of cell), at two scales: positive
+  // on ridge crests, where the shader bares rock between the glaciers
+  const aCv = new Float32Array(N * N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const kk = j * N + i; let c = 0;
+    for (const st of [1, 3]) {
+      const nb = [j * N + Math.max(0, i - st), j * N + Math.min(N - 1, i + st), Math.max(0, j - st) * N + i, Math.min(N - 1, j + st) * N + i];
+      let avg = 0, sp = 0; for (const q of nb) { avg += pos[q * 3 + 1]; sp += Math.hypot(pos[q * 3] - pos[kk * 3], pos[q * 3 + 2] - pos[kk * 3 + 2]); }
+      c += (pos[kk * 3 + 1] - avg / 4) / Math.max(sp / 4, 1e-3) * 0.5;
+    }
+    aCv[kk] = c;
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('aH', new THREE.BufferAttribute(aH, 1));
+  g.setAttribute('aCv', new THREE.BufferAttribute(aCv, 1));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.computeVertexNormals();
   // The ridged terrain is finer than the mesh, so raw vertex normals flicker from triangle to triangle and the

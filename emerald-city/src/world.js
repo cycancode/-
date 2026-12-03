@@ -40,6 +40,12 @@ export function lakeAt(x, z) {
   return { water, shoulder };
 }
 
+/** How far west of the seawall line the shore lies north of downtown (0 along the seawall itself). */
+export function northShore(z) {
+  const k = smoothstep(-1150, -2900, z);
+  return k * (2400 + 260 * (fbm(z * 0.0012 + 5, 1.7, 3) - 0.5));
+}
+
 /** Terrain height in metres. Sea level = 0. */
 export function H(x, z) {
   let h = 3 + 46 * smoothstep(60, 760, x) + 80 * smoothstep(900, 2600, x);
@@ -50,6 +56,9 @@ export function H(x, z) {
   // Queen Anne hill
   const dx = x - 230, dz = z + 930;
   h += 92 * Math.exp(-(dx * dx / (2 * 380 * 380) + dz * dz / (2 * 300 * 300)));
+  // Magnolia: a bluff rising out of the bay west of Interbay
+  const mx = x + 1500, mz = z + 2700;
+  h += 95 * Math.exp(-(mx * mx / (2 * 650 * 650) + mz * mz / (2 * 900 * 900)));
   // rolling country beyond the city
   const far = Math.min(1, smoothstep(1100, 2600, x) + 0.7 * smoothstep(2300, 4500, z) + 0.7 * smoothstep(-1700, -3400, z));
   if (far > 0) h += far * 160 * fbm(x * 0.0005 + 3, z * 0.0005 + 7, 4);
@@ -62,7 +71,8 @@ export function H(x, z) {
   }
   // Elliott Bay
   // Elliott Bay; south of the port the shore swings away west, so the road to Rainier is dry land
-  const sea = 1 - smoothstep(-40, -31, x + smoothstep(2500, 5600, z) * 11000);
+  // ...and north of the seawall it bends west round Interbay to the Magnolia bluff, with a ragged natural shore
+  const sea = 1 - smoothstep(-40, -31, x + smoothstep(2500, 5600, z) * 11000 + northShore(z));
   if (sea > 0) {
     h = lerp(h, -22, sea);
     const west = smoothstep(-4600, -6800, x);

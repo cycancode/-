@@ -198,15 +198,17 @@ const FACADE_FRAG = /* glsl */ `
     // ...and they go on in rectangles: a floor, or a section of a floor between cores, never a soft blob across storeys
     // (smooth noise here read as camouflage). Once a storey is under a pixel or so, settle to the average.
     float cpp = fwidth(u) / bw + fwidth(v) / floorH;
-    float flr = floor(v / floorH), sec = floor(u / (bw * 7.0));
+    float flr = floor(v / floorH), sec = floor(u / (bw * (3.0 + floor(hash11(seed * 2.3) * 3.0))));
     float floorOn = hash21(vec2(flr, seed * 3.7));                          // some companies keep whole floors lit
     float secOn = hash21(vec2(sec, flr) + seed * 13.0);
-    float patchQ = max(step(0.76, floorOn), step(0.64, secOn)) * (0.6 + 0.4 * hash21(vec2(sec, flr) + seed * 5.0));
+    float patchQ = max(step(0.86, floorOn), step(0.74, secOn)) * (0.3 + 0.7 * hash21(vec2(sec, flr) + seed * 5.0));
     // inside a lit strip the windows still differ (blinds, desks, a dark meeting room), as long as a window is near a pixel
     patchQ *= mix(0.45 + 0.75 * hash21(vec2(floor(u / bw), flr) + seed), 1.0, smoothstep(0.5, 1.4, cpp));
-    float patchLit = mix(patchQ, 0.36, smoothstep(0.9, 2.2, cpp));
-    vec3 tintAvg = mix(vec3(1.0, 0.70, 0.40), vec3(0.74, 0.88, 1.0), step(0.62, hash21(vec2(sec, flr) + seed * 3.0)));
-    vec3 interiorAvg = tintAvg * 0.5 * (litAvg * mix(0.05, 3.0, patchLit) * mix(1.0, 0.55, uNight) + uAmb.g * 0.3);
+    float patchLit = mix(patchQ, 0.24, smoothstep(0.9, 2.2, cpp));
+    // three colour temperatures: warm tungsten, neutral LED, cool fluorescent office light
+    float tq = hash21(vec2(sec, flr) + seed * 3.0);
+    vec3 tintAvg = tq < 0.4 ? vec3(1.0, 0.70, 0.40) : tq < 0.75 ? vec3(1.0, 0.88, 0.70) : vec3(0.74, 0.88, 1.0);
+    vec3 interiorAvg = tintAvg * 0.5 * (litAvg * mix(0.04, 3.6, patchLit) * mix(1.0, 0.55, uNight) + uAmb.g * 0.3);
     interior = mix(interior, interiorAvg, lod);
     float F = 0.06 + 0.94 * pow(1.0 - max(dot(-vdir, Nw), 0.0), 5.0);
     totalEmissiveRadiance += interior * see * (1.0 - blind) * (1.0 - F) * (1.0 - recess * 0.5);

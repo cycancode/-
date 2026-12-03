@@ -78,7 +78,7 @@ export class Hud {
     c.fillStyle = 'rgba(16,20,24,0.78)'; c.fillRect(0, 0, S, S);
     const cy = R * 1.25;
     c.setTransform(sc * rx, -sc * fx, sc * rz, -sc * fz, R - sc * (p.pos.x * rx + p.pos.z * rz), cy + sc * (p.pos.x * fx + p.pos.z * fz));
-    c.fillStyle = 'rgba(52,96,120,0.85)'; c.beginPath(); c.moveTo(-40000, -40000); c.lineTo(SEA_X, -40000); c.lineTo(SEA_X, 2500); c.lineTo(SEA_X - 11000, 5600); c.lineTo(-40000, 5600); c.closePath(); c.fill();
+    c.fillStyle = 'rgba(52,96,120,0.85)'; c.beginPath(); c.moveTo(-40000, -40000); c.lineTo(SEA_X - 2400, -40000); c.lineTo(SEA_X - 2400, -2900); c.lineTo(SEA_X, -1150); c.lineTo(SEA_X, 2500); c.lineTo(SEA_X - 11000, 5600); c.lineTo(-40000, 5600); c.closePath(); c.fill();
     c.fillStyle = 'rgba(60,104,62,0.75)'; c.fillRect(PARK.x0 + 11, PARK.z0 + 11, PARK.x1 - PARK.x0 - 22, PARK.z1 - PARK.z0 - 22);
     c.fillRect(111, -709, 78, 98);
     const lw = Math.max(15, range / 55);

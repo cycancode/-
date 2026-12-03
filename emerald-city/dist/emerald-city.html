@@ -4599,15 +4599,30 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       // long repair strips
       float strip = smoothstep(0.75, 0.8, vnoise(vec2(p.x * 0.31, p.y * 0.012) + 3.0)) + smoothstep(0.78, 0.82, vnoise(vec2(p.x * 0.012, p.y * 0.31) + 9.0));
       col *= 1.0 - 0.22 * clamp(strip, 0.0, 1.0);
-      // tar seams and cracks
-      float cn = vnoise(p * 0.35 + 7.0 + (vec2(vnoise(p * 3.1), vnoise(p * 3.1 + 7.0)) - 0.5) * 0.5);
-      float crack = (1.0 - smoothstep(0.008, 0.008 + fwidth(cn), abs(cn - 0.5))) * smoothstep(0.5, 0.7, vnoise(p * 0.07 + 3.0)) * smoothstep(0.4, 0.55, vnoise(p * 0.6 + 2.0));
-      col *= 1.0 - 0.45 * crack * smoothstep(120.0, 20.0, camD);
       // tyre-polished wheel tracks
       bool onAve = ax < szd;
       float lat = onAve ? p.x - floor(p.x / 100.0 + 0.5) * 100.0 : p.y - (ST_Z0 + floor((p.y - ST_Z0) / 120.0 + 0.5) * 120.0);
       float lon = onAve ? p.y : p.x;
       float other = onAve ? szd : ax;
+      // utility cuts: rectangles of newer asphalt let into the old, edged by a thin glossy line of tar sealant along
+      // the saw cut. The saw wanders a little, and the new surface has none of the old one's cracks
+      float cutIn = 0.0, cutSeam = 0.0, cutTone = 0.0;
+      if (other > 12.6) {
+        vec2 cq = vec2(lon / 9.0, (lat + 21.0) / 3.5);
+        vec2 ch = hash22(floor(cq) + 17.0);
+        if (ch.x > 0.88) {
+          vec2 fq = fract(cq), lo = 0.06 + ch * 0.22, hi = 0.94 - ch.yx * 0.28;
+          float e = min(min(fq.x - lo.x, hi.x - fq.x) * 9.0, min(fq.y - lo.y, hi.y - fq.y) * 3.5) + (vnoise(p * 1.7 + 4.0) - 0.5) * 0.05;
+          float ew = fwidth(e) + 1e-4;
+          cutIn = clamp(e / ew + 0.5, 0.0, 1.0);
+          cutSeam = 1.0 - smoothstep(0.035, 0.035 + ew, abs(e + 0.01));
+          cutTone = ch.y;
+        }
+      }
+      // tar seams and cracks
+      float cn = vnoise(p * 0.35 + 7.0 + (vec2(vnoise(p * 3.1), vnoise(p * 3.1 + 7.0)) - 0.5) * 0.5);
+      float crack = (1.0 - smoothstep(0.008, 0.008 + fwidth(cn), abs(cn - 0.5))) * smoothstep(0.5, 0.7, vnoise(p * 0.07 + 3.0)) * smoothstep(0.4, 0.55, vnoise(p * 0.6 + 2.0));
+      col *= 1.0 - 0.45 * crack * smoothstep(120.0, 20.0, camD) * (1.0 - cutIn);
       float al = abs(lat);
       float track = exp(-pow((mod(al, 3.5) - 1.75) / 0.55, 2.0)) ;
       // each lane: a dark oil-drip line down its middle, and two wheel paths either side polished pale
@@ -4623,18 +4638,10 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       bump = (n3 - 0.5) * 0.5;
       // the street is resurfaced a block at a time and sun-faded unevenly: broad lighter and darker stretches
       col *= 0.86 + 0.28 * vnoise(p * 0.028 + 50.0);
-      // utility cuts: rectangles of newer, darker asphalt with a glossy sealed seam round them
-      if (other > 12.6) {
-        vec2 cq = vec2(lon / 9.0, (lat + 21.0) / 3.5);
-        vec2 ch = hash22(floor(cq) + 17.0);
-        if (ch.x > 0.82) {
-          vec2 fq = fract(cq), lo = 0.06 + ch * 0.22, hi = 0.94 - ch.yx * 0.28;
-          float e = min(min(fq.x - lo.x, hi.x - fq.x) * 9.0, min(fq.y - lo.y, hi.y - fq.y) * 3.5);
-          float inR = step(0.0, e), seam = smoothstep(0.09, 0.0, abs(e));
-          col *= mix(1.0, 0.55 + 0.12 * ch.y, inR) * (1.0 - 0.6 * seam);
-          rough += 0.08 * inR - 0.15 * seam;
-        }
-      }
+      // the cut: a shade darker and more even (its binder is fresh, its stones not yet exposed), the sealant black and shiny
+      col = mix(col, mix(col, vec3(dot(col, vec3(0.333))), 0.5) * (0.76 + 0.12 * cutTone), cutIn);
+      col *= 1.0 - 0.7 * cutSeam;
+      rough += 0.05 * cutIn - 0.3 * cutSeam;
       // tar snakes: wandering lines of crack sealant, black and shiny
       // they follow the cracks: mostly running down the lane or straight across it, jagged, in broken runs
       vec2 sq = vec2(lon, lat) + (vec2(vnoise(p * 2.7 + 3.0), vnoise(p * 2.7 + 11.0)) - 0.5) * 0.22;
@@ -4643,6 +4650,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       float lnT = 1.0 - smoothstep(0.010, 0.010 + fwidth(nT) * 1.2, abs(nT - 0.5));
       float runs = smoothstep(0.38, 0.5, vnoise(sq * vec2(0.35, 0.6) + 4.0));
       float snake = max(lnL, lnT * step(0.55, vnoise(vec2(sq.x * 0.11, 2.0)))) * runs * smoothstep(0.45, 0.62, vnoise(p * 0.05 + 8.0)) * smoothstep(90.0, 15.0, camD);
+      snake *= 1.0 - cutIn;
       col *= 1.0 - 0.5 * snake;
       rough -= 0.08 * snake;
       float wear = 0.55 + 0.45 * smoothstep(0.25, 0.7, vnoise(p * 0.9 + 5.0));

@@ -171,7 +171,9 @@ const SSRShader = {
         vec3 P = viewPos(vUv);
         vec3 N = normalize(cross(dFdx(P), dFdy(P))); if (N.z < 0.0) N = -N;
         // far off, depth is too coarse to rebuild a clean normal; level surfaces (water, streets) are level, so say so
-        N = normalize(mix(N, uUp, smoothstep(0.85, 0.97, dot(N, uUp))));
+        // and past a few hundred metres the rebuilt normal is mostly depth noise, which scatters a calm bay into dots
+        float nu = dot(N, uUp);
+        N = normalize(mix(N, uUp, max(smoothstep(0.85, 0.97, nu), smoothstep(180.0, 700.0, -P.z) * smoothstep(0.3, 0.6, nu))));
         vec3 V = normalize(P);
         // rougher (less reflective) surfaces scatter the ray a little
         float j = h21(gl_FragCoord.xy + fract(uTime) * 61.0);
@@ -193,6 +195,9 @@ const SSRShader = {
                 vec3 a = prev, b = p;
                 for (int k = 0; k < 5; k++) { vec3 m = (a + b) * 0.5; vec4 cm = uProj * vec4(m, 1.0); vec2 sm = cm.xy / cm.w * 0.5 + 0.5; if (m.z < viewPos(sm).z) b = m; else a = m; }
                 vec4 cb = uProj * vec4(b, 1.0); hit = cb.xy / cb.w * 0.5 + 0.5;
+                // a flat bay cannot see itself: a ray that grazes back into the same plane further off has hit nothing
+                vec3 Ph = viewPos(hit);
+                if (abs(dot(Ph - P, N)) < 0.008 * length(Ph - P) + 0.3) hit = vec2(-1.0);
               }
               break;
             }

@@ -113,7 +113,8 @@ function boot() {
   if (params.has('time')) state.hour = state.hourTarget = parseFloat(params.get('time'));
   if (params.has('rain')) state.rain = state.rainTarget = parseFloat(params.get('rain'));
     if (matchMedia('(pointer: coarse)').matches || innerWidth < 720) state.quality = 'Medium';      // phones: lighter shadows, same sharpness
-  if (params.has('q')) state.quality = params.get('q');
+  if (params.has('q')) { const qn = params.get('q'); const k = Object.keys(QUALITY).find((n) => n.toLowerCase() === qn.toLowerCase()); if (k) state.quality = k; }
+  if (!QUALITY[state.quality]) state.quality = 'High';      // a stale or mistyped setting must never break the renderer
   atm.setTime(state.hour); atm.setWeather(state.rain);
 
   function resize() {

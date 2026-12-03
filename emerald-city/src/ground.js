@@ -125,7 +125,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
   float n2 = vnoise(p * 1.7);
   float n3 = vnoise(p * 9.0);
   vec3 col; float rough = 0.9; float wetAmt = 0.0; float pud = 0.0; vec3 emis = vec3(0.0);
-  float bump = 0.0;
+  float bump = 0.0; vec3 nOff = vec3(0.0);
   // sampled outside the branches so the mip level is well defined everywhere
   vec2 duv = p / 1.5;
   vec4 d0 = texture2D(tDetail, duv);
@@ -332,24 +332,32 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       float rpx = length(fwidth(rq));
       float rAA = 1.0 - smoothstep(0.25, 0.6, rpx);
       float edge = F2 - F1;
-      float gap = (1.0 - smoothstep(0.04, 0.16 + rpx, edge)) * rAA;
-      float rh = hash21(rid + 17.0);
-      vec3 stone = mix(vec3(0.135, 0.135, 0.135), vec3(0.17, 0.155, 0.135), rh) * (0.7 + 0.45 * hash21(rid + 3.0));   // dark basalt
-      stone *= 0.8 + 0.4 * vnoise(p * 6.0 + vWPos.y * 4.0);                                     // pitted surface
-      float rmoss = smoothstep(0.45, 0.8, vnoise(rq * 1.7 + 2.0) + 0.35 * (1.0 - smoothstep(0.0, 0.3, edge)));
-      stone = mix(stone, vec3(0.06, 0.09, 0.03) * (0.8 + 0.4 * n3), rmoss * 0.7);
-      stone = mix(stone, vec3(0.24, 0.24, 0.21), smoothstep(0.72, 0.8, vnoise(rq * 4.0 + 7.0)) * 0.35 * rAA);   // lichen
-      // rounded boulders: lit on their upper faces, shadowed underneath and down into the joints
-      float rsz = 0.75 + 0.5 * hash21(rid + 29.0);
-      stone *= mix(1.0, clamp(1.0 - 1.0 * rd1.y / rsz, 0.45, 1.3) * (0.55 + 0.45 * smoothstep(0.0, 0.32, edge)), rAA);
-      stone = mix(stone, vec3(0.012, 0.014, 0.01), gap * 0.92);
-      // ivy and long grass spill over the top course
-      float spill = smoothstep(0.62, 0.86, gNb.y + 0.12 * (vnoise(rq * 2.0) - 0.5)) * step(12.8, dRoad);
+      float gap = (1.0 - smoothstep(0.025, 0.11 + rpx, edge)) * rAA;
+      float rh = hash21(rid + 17.0), rh2 = hash21(rid + 41.0);
+      // dark basalt, each boulder its own shade: blue-grey, brown-grey, a few weathered pale ones
+      vec3 stone = mix(mix(vec3(0.120, 0.125, 0.132), vec3(0.165, 0.150, 0.128), rh), vec3(0.23, 0.225, 0.21), step(0.86, rh2) * 0.7);
+      stone *= 0.72 + 0.4 * hash21(rid + 3.0);
+      float pit = vnoise(rq * 9.0 + rid * 3.1) * 0.6 + vnoise(rq * 23.0) * 0.4;
+      stone *= mix(1.0, 0.78 + 0.42 * pit, rAA * (1.0 - smoothstep(0.08, 0.2, rpx)));       // pitted, grainy surface
+      float joint = 1.0 - smoothstep(0.0, 0.22, edge);
+      float rmoss = smoothstep(0.62, 0.95, vnoise(rq * 1.7 + 2.0) + 0.45 * joint);
+      stone = mix(stone, vec3(0.05, 0.075, 0.03) * (0.8 + 0.4 * n3), rmoss * 0.55);
+      stone = mix(stone, vec3(0.26, 0.26, 0.22), smoothstep(0.74, 0.8, vnoise(rq * 4.0 + 7.0)) * 0.3 * rAA);   // lichen
+      // rounded boulders: occluded toward the joints, and (below) a real dome normal lit by the sun
+      float rsz = 0.42 + 0.2 * hash21(rid + 29.0);
+      stone *= mix(1.0, 0.45 + 0.55 * smoothstep(0.0, 0.3, edge), rAA);
+      stone = mix(stone, vec3(0.010, 0.011, 0.008), gap * 0.95);
+      // ivy and long grass spill over the top course only
+      float spill = smoothstep(14.0, 14.6, dRoad + 0.9 * (vnoise(rq * 1.3) - 0.5)) * step(0.6, gNb.y);
       stone = mix(stone, vec3(0.035, 0.075, 0.025) * (0.7 + 0.6 * n3), spill * 0.85);
       col = mix(col, mix(vec3(0.16, 0.155, 0.14), stone, rAA), rk);
       // each boulder bulges: tilt the normal across it along the wall
-      slope = mix(slope, vec2(faceX ? 0.0 : 1.0, faceX ? 1.0 : 0.0) * (-rd1.x) * 0.9 * (1.0 - gap) * rAA, rk);
-      bump = mix(bump, (F1 - 0.4) * 0.6 * rAA, rk);
+      vec3 rT = faceX ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+      vec3 rB = normalize(vec3(0.0, 1.0, 0.0) - gNb * gNb.y + 1e-4);
+      vec2 dome = clamp(-rd1 * vec2(1.0, 1.25) / rsz, -1.0, 1.0);
+      nOff = (rT * dome.x + rB * dome.y) * 1.1 * (1.0 - gap) * rAA * rk * (1.0 - spill);
+      slope *= 1.0 - rk;
+      bump = mix(bump, 0.0, rk);
       rough = mix(rough, 0.92, rk); wetAmt = max(wetAmt, 0.7 * rk);
     }
   } else {
@@ -564,7 +572,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     float ph = fract(uTime * 1.3 + hash21(rc) * 7.0);
     ripple = sin((length(rf) - ph * 0.5) * 60.0) * smoothstep(0.5, 0.0, abs(length(rf) - ph * 0.5) * 8.0) * (1.0 - ph) * uRain;
   }
-  vec3 wn = normalize(vWNrm + vec3(bump * 0.12, 0.0, (n2 - 0.5) * bump * 0.2) + vec3(ripple * 0.10 * pud, 0.0, 0.0) - vec3(slope.x, 0.0, slope.y) * (1.0 - pud));
+  vec3 wn = normalize(vWNrm + nOff + vec3(bump * 0.12, 0.0, (n2 - 0.5) * bump * 0.2) + vec3(ripple * 0.10 * pud, 0.0, 0.0) - vec3(slope.x, 0.0, slope.y) * (1.0 - pud));
   normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
   diffuseColor.rgb = col;
   // lakes are water: smooth, level, and they mirror the sky

@@ -59,7 +59,13 @@ export function H(x, z) {
   // the hill is taken at the road's centre line, so the carriageway is level side to side and the kerbs, sidewalks
   // and yards take up the slope, the way a street is cut into a real hillside.
   let xq = x;
-  if (z > -975 && x > -12 && x < 812) { const c = Math.round(x / AVE_PITCH) * AVE_PITCH, d = x - c; xq = c + d * smoothstep(8.6, 18, Math.abs(d)); }
+  if (z > -975 && x > -12 && x < 812) {
+    // mid-block the sidewalk stays level too and the yard is held up (or down) by a steep rockery just behind it;
+    // where a cross street meets the avenue the slope stays a gentle ramp the cars can drive
+    const c = Math.round(x / AVE_PITCH) * AVE_PITCH, d = x - c;
+    const sd = Math.abs(((z - ST_Z0 + 60) % ST_PITCH + ST_PITCH) % ST_PITCH - 60), k = smoothstep(13, 22, sd);
+    xq = c + d * smoothstep(8.6 + 3.2 * k, 18 - 3.4 * k, Math.abs(d));
+  }
   const dx = xq - 230, dz = z + 930;
   h += 92 * Math.exp(-(dx * dx / (2 * 380 * 380) + dz * dz / (2 * 300 * 300))) * smoothstep(-70, 300, xq);
   // Magnolia: a bluff rising out of the bay west of Interbay

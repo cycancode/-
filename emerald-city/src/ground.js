@@ -24,6 +24,8 @@ function groundAxes() {
   const xs = axis(-180, 1000, 7, 62000), zs = axis(-1200, 1900, 7, 62000);
   // the seawall drops 25 m in 9 m: give it its own 1 m rows so the promenade stays flat right up to the wall
   for (let x = -42; x <= -24; x += 1) if (!xs.some((v) => Math.abs(v - x) < 0.4)) xs.push(x);
+  // rows for the sidewalk edge and the rockery face behind it along every avenue (see H)
+  for (let c = 0; c <= 800; c += 100) for (const o of [8.3, 11.5, 11.9, 12.5, 13.2, 14.0, 14.8, 16.0]) for (const x of [c - o, c + o]) if (!xs.some((v) => Math.abs(v - x) < 0.25)) xs.push(x);
   xs.sort((a, b) => a - b);
   return (AXES = { xs, zs });
 }
@@ -305,6 +307,45 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     col = mix(pav, grass, resid * smoothstep(0.25, 0.4, fbm(p * 0.05 + 2.0)));
     col *= 0.8;
     rough = 0.85; wetAmt = 0.6 * (1.0 - resid);
+    // Seattle rockery: where Queen Anne's banks drop steeply to the sidewalk, a dry-stacked wall of rounded basalt boulders
+    // holds the yard up, mossy in the joints, with ivy and grass spilling over its ragged top
+    vec3 gNb = normalize(vWNrm);
+    float alongA = ax < szd ? p.y : p.x;
+    float rn = vnoise(vec2(alongA * 0.5, vWPos.y * 0.8));
+    float rk = resid * step(ax, szd) * smoothstep(0.90, 0.78, gNb.y + 0.06 * rn) * step(dRoad, 16.5);
+    if (rk > 0.0) {
+      vec2 rq = vec2(alongA, vWPos.y * 1.35) / 0.95;
+      vec2 ri = floor(rq), rf = fract(rq);
+      float F1 = 9.0, F2 = 9.0; vec2 rid = vec2(0.0), rd1 = vec2(0.0);
+      for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+        vec2 o = vec2(float(i), float(j));
+        vec2 c = o + 0.05 + 0.9 * hash22(ri + o) - rf;
+        float d = length(c * vec2(1.0, 1.25));
+        if (d < F1) { F2 = F1; F1 = d; rid = ri + o; rd1 = c; } else if (d < F2) F2 = d;
+      }
+      float rpx = length(fwidth(rq));
+      float rAA = 1.0 - smoothstep(0.25, 0.6, rpx);
+      float edge = F2 - F1;
+      float gap = (1.0 - smoothstep(0.04, 0.16 + rpx, edge)) * rAA;
+      float rh = hash21(rid + 17.0);
+      vec3 stone = mix(vec3(0.19, 0.185, 0.18), vec3(0.24, 0.215, 0.18), rh) * (0.7 + 0.45 * hash21(rid + 3.0));
+      stone *= 0.8 + 0.4 * vnoise(p * 6.0 + vWPos.y * 4.0);                                     // pitted surface
+      float rmoss = smoothstep(0.45, 0.8, vnoise(rq * 1.7 + 2.0) + 0.35 * (1.0 - smoothstep(0.0, 0.3, edge)));
+      stone = mix(stone, vec3(0.06, 0.09, 0.03) * (0.8 + 0.4 * n3), rmoss * 0.7);
+      stone = mix(stone, vec3(0.30, 0.30, 0.24), smoothstep(0.72, 0.8, vnoise(rq * 4.0 + 7.0)) * 0.4 * rAA);   // lichen
+      // rounded boulders: lit on their upper faces, shadowed underneath and down into the joints
+      float rsz = 0.75 + 0.5 * hash21(rid + 29.0);
+      stone *= mix(1.0, clamp(1.0 - 1.1 * rd1.y / rsz, 0.45, 1.45) * (0.55 + 0.45 * smoothstep(0.0, 0.32, edge)), rAA);
+      stone = mix(stone, vec3(0.012, 0.014, 0.01), gap * 0.92);
+      // ivy and long grass spill over the top course
+      float spill = smoothstep(0.62, 0.86, gNb.y + 0.12 * (vnoise(rq * 2.0) - 0.5)) * step(12.8, dRoad);
+      stone = mix(stone, vec3(0.035, 0.075, 0.025) * (0.7 + 0.6 * n3), spill * 0.85);
+      col = mix(col, mix(vec3(0.16, 0.155, 0.14), stone, rAA), rk);
+      // each boulder bulges: tilt the normal across it along the wall
+      slope = mix(slope, vec2(ax < szd ? 0.0 : 1.0, ax < szd ? 1.0 : 0.0) * (-rd1.x) * 0.9 * (1.0 - gap) * rAA, rk);
+      bump = mix(bump, (F1 - 0.4) * 0.6 * rAA, rk);
+      rough = mix(rough, 0.92, rk); wetAmt = max(wetAmt, 0.7 * rk);
+    }
   } else {
     // ---------- open country, shore, seabed ----------
     float hgt = vWPos.y;

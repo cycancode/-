@@ -4,6 +4,7 @@ import { createGround } from './ground.js';
 import { createMountains } from './mountains.js';
 import { createWater } from './water.js';
 import { createCity } from './buildings.js';
+import { createParkedCars } from './parked.js';
 import { createSuburbs } from './suburbs.js';
 import { createBridges, createBridgeTraffic } from './bridges.js';
 import { createNeedle } from './needle.js';
@@ -82,7 +83,7 @@ function boot() {
   const mtn = createMountains();
   scene.add(createGround(), mtn.group, createWater());
   const city = createCity(); scene.add(city.group);
-  const suburbs = createSuburbs(); const bridgeTraffic = createBridgeTraffic(); scene.add(suburbs, createBridges(), bridgeTraffic.group);
+  const suburbs = createSuburbs(); const bridgeTraffic = createBridgeTraffic(); const parked = createParkedCars(); scene.add(suburbs, createBridges(), bridgeTraffic.group, parked.group);
   const needle = createNeedle(); scene.add(needle.group);
   const props = createProps(city, needle); scene.add(props.group);
   const rain = createRain(); scene.add(rain);
@@ -663,7 +664,7 @@ function boot() {
       if (walker.stepped) { walker.stepped = false; sound.step?.(walker.speed); }
     }
     // ---- saucer, stunts, splashes, the law ----
-    bridgeTraffic.update(t);
+    bridgeTraffic.update(t); parked.update(sdt, camera.position);
     const fe = fun.update(sdt, t, { car: mode === 'drive' ? player : null, plane: mode === 'fly' ? plane.pos : null });
     player.lift = fe.lift || null;
     if (fe.abductStart) hud.say('糟了……', 4); if (fe.abductEnd) { hud.say('被送回来了。保修作废。', 5); player.lift = null; }

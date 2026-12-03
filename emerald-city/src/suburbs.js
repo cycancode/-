@@ -258,3 +258,5 @@ export function createSuburbs() {
   group.userData.parts = { bodies: bodies.length, gables: gables.length, hips: hips.length, chims: chims.length, porches: porchRoofs.length };
   return group;
 }
+
+export { warp as subWarp, hash21 as subHash21, fbm3 as subFbm3, sstep as subStep, inGrid as subInGrid };

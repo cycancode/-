@@ -1,0 +1,110 @@
+// Cars parked in the suburban car parks (the bays painted by ground.js). Every car is a cheap box car; the few
+// nearest the camera are swapped for the real low-poly model, so a walk past a car park shows proper cars.
+import * as THREE from 'three';
+import { H } from './world.js';
+import { patch } from './atmosphere.js';
+import { MB } from './util.js';
+import { groundMeshH } from './ground.js';
+import { nearBridge } from './bridges.js';
+import { subWarp, subHash21, subFbm3, subStep, subInGrid } from './suburbs.js';
+import { instancedCarGLB, hasCarAsset } from './car.js';
+
+const ST_Z0 = -960;
+const PAINT = [0x0d0f12, 0x15171a, 0xb9bcc0, 0xd8d9d6, 0x8a8d90, 0x5b6066, 0x7a1414, 0x10284a, 0x1d3a2c, 0x6f6a5c, 0xc8c2b0, 0x23425e, 0x30343a, 0xe8e8e6];
+
+function placements(maxR = 3200) {
+  const out = [], cx = 400, cz = 500;
+  for (let by = Math.floor((cz - maxR) / 120) - 2; by <= Math.ceil((cz + maxR) / 120) + 2; by++) {
+    for (let bx = Math.floor((cx - maxR) / 100) - 2; bx <= Math.ceil((cx + maxR) / 100) + 2; bx++) {
+      const bh = subHash21(bx + 17, by + 17);
+      if (bh < 0.10 || bh >= 0.17) continue;                         // same rule as the ground shader's `lot`
+      const pcx = (bx + 0.5) * 100 - 50, pcz = (by + 0.5) * 120 + ST_Z0 - 60;   // block centre in warped space
+      if ((pcx - cx) ** 2 + (pcz - cz) ** 2 > maxR * maxR) continue;
+      // the shader's block cell is centred on a crossroads: its bays fill the four corners round it, and the roads
+      // and pavements are painted over them, so only bays clear of both (> 7.5 m from a road's centre) get a car
+      for (const ry of [-39, -21, 21, 39]) {
+        for (let k = Math.floor((pcx - 42) / 2.8); k <= Math.ceil((pcx + 42) / 2.8); k++) {
+          const tx = (k + 0.5) * 2.8, tz = pcz + ry;
+          if (Math.abs(tx - pcx) > 40 || Math.abs(tx - pcx) < 8.6) continue;
+          const occ = subHash21(k * 1.7 + 3, tz * 0.37 + 11);
+          if (occ > 0.42) continue;
+          let x = tx, z = tz;
+          for (let it = 0; it < 6; it++) { const [wx, wz] = subWarp(x, z); x += tx - wx; z += tz - wz; }
+          const [wx, wz] = subWarp(x, z); if (Math.abs(wx - tx) > 0.3 || Math.abs(wz - tz) > 0.3) continue;
+          if (subInGrid(x, z) || nearBridge(x, z, 30)) continue;
+          const hgt = H(x, z);
+          const urban = subStep(5600, 2300, Math.hypot(x - cx, z - cz) + 1500 * (subFbm3(x * 0.0006 + 5, z * 0.0006 + 5) - 0.5)) * subStep(260, 110, hgt) * subStep(1.5, 4.5, hgt);
+          if (urban < 0.65) continue;
+          out.push({ x, z, y: groundMeshH(x, z), flip: subHash21(k + 5, tz) < 0.5, col: PAINT[Math.floor(subHash21(k + 9, tz + 2) * PAINT.length)] });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+export function createParkedCars() {
+  const list = placements(), group = new THREE.Group();
+  if (!list.length) return { group, update() {} };
+  // far: a unit box car (body + glasshouse), length along z
+  const cb = new MB({});
+  cb.box(0, 0.26, 0, 1, 0.44, 1);
+  cb.box(0, 0.66, -0.05, 0.86, 0.36, 0.56);
+  const geo = cb.build();
+  const mat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.5 }), {
+    vertPars: 'varying vec3 vLoc;', vert: 'vLoc = position;', fragPars: 'varying vec3 vLoc;',
+    frag: `float glass = step(0.48, vLoc.y) * (1.0 - step(0.9, abs(normalize(vWNrm).y)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.035, 0.04), glass);
+      diffuseColor.rgb *= mix(0.35, 1.0, step(0.14, vLoc.y));                 // wheels and sills in shadow
+      roughnessFactor = mix(roughnessFactor, 0.05, glass);`,
+    key: 'parkedbox',
+  });
+  // bucket by 300 m cells so whole car parks are culled together; remember where each car lives
+  const buckets = new Map();
+  list.forEach((c, i) => { const k = Math.floor(c.x / 300) * 4096 + Math.floor(c.z / 300); let b = buckets.get(k); if (!b) buckets.set(k, (b = [])); b.push(i); });
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
+  const boxM = (c) => m.compose(p.set(c.x, c.y, c.z), q.setFromAxisAngle(up, c.flip ? Math.PI : 0), s.set(1.8, 1.45, 4.5));
+  for (const idx of buckets.values()) {
+    const im = new THREE.InstancedMesh(geo, mat, idx.length);
+    idx.forEach((ci, j) => { const c = list[ci]; im.setMatrixAt(j, boxM(c)); im.setColorAt(j, col.set(c.col)); c.mesh = im; c.slot = j; });
+    im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true;
+    im.castShadow = true; im.receiveShadow = true;
+    im.computeBoundingSphere(); im.boundingSphere.radius += 3;
+    group.add(im);
+  }
+  // near: a pool of real cars that follows the camera
+  const NEAR = 48, zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  let pool = null, shown = [];
+  if (hasCarAsset('car_sedan_lod')) {
+    pool = instancedCarGLB('car_sedan_lod', NEAR, { uBrake: { value: 0 }, uHead: { value: 0 } });
+    for (const part of pool.parts) { for (let i = 0; i < NEAR; i++) part.setMatrixAt(i, zero); part.frustumCulled = false; group.add(part); }
+  }
+  // a coarse grid for the nearest-car search
+  const G = new Map(), gk = (x, z) => Math.floor(x / 100) * 4096 + Math.floor(z / 100);
+  list.forEach((c, i) => { const k = gk(c.x, c.z); let b = G.get(k); if (!b) G.set(k, (b = [])); b.push(i); });
+  let acc = 1;
+  return {
+    group, count: list.length,
+    update(dt, cam) {
+      if (!pool) return;
+      acc += dt; if (acc < 0.4) return; acc = 0;
+      const cxg = Math.floor(cam.x / 100), czg = Math.floor(cam.z / 100), near = [];
+      for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const L = G.get((cxg + a) * 4096 + czg + b); if (L) for (const i of L) { const c = list[i], d = (c.x - cam.x) ** 2 + (c.z - cam.z) ** 2; if (d < 160 * 160) near.push([d, i]); } }
+      near.sort((u, v) => u[0] - v[0]);
+      const next = near.slice(0, NEAR).map((n) => n[1]);
+      for (const i of shown) if (!next.includes(i)) { const c = list[i]; c.mesh.setMatrixAt(c.slot, boxM(c)); c.mesh.instanceMatrix.needsUpdate = true; }
+      for (let j = 0; j < NEAR; j++) {
+        const i = next[j];
+        if (i === undefined) { for (const part of pool.parts) part.setMatrixAt(j, zero); continue; }
+        const c = list[i];
+        c.mesh.setMatrixAt(c.slot, zero); c.mesh.instanceMatrix.needsUpdate = true;
+        m.compose(p.set(c.x, c.y, c.z), q.setFromAxisAngle(up, c.flip ? Math.PI : 0), s.set(1, 1, 1));
+        for (const part of pool.parts) part.setMatrixAt(j, m);
+        pool.paint.setColorAt(j, col.set(c.col));
+      }
+      for (const part of pool.parts) part.instanceMatrix.needsUpdate = true;
+      if (pool.paint.instanceColor) pool.paint.instanceColor.needsUpdate = true;
+      shown = next;
+    },
+  };
+}

@@ -364,14 +364,36 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     roofC = mix(roofC, mix(vec3(0.34, 0.35, 0.36), vec3(0.16, 0.20, 0.24), hash21(lc + 3.0)), indus);
     roofC *= 0.78 + 0.44 * step(0.0, (hash21(lc + 1.0) > 0.5 ? lf.x : lf.y));                      // two pitches, two tones
     vec3 yard = mix(vec3(0.04, 0.085, 0.028), vec3(0.085, 0.125, 0.04), vnoise(p * 0.07));
+    // close up, each lot is its own lawn: kept or let go, greener or browner, with a hedge or fence on the lot line
+    float nearY = 1.0 - smoothstep(0.6, 2.2, mpp);
+    if (nearY > 0.01) {
+      float lt = hash21(lc + 23.0);
+      vec3 lawn = turf(p, vec3(0.04, 0.09, 0.022), vec3(0.075, 0.13, 0.035), n1, n3, grassT, camD);
+      lawn *= mix(vec3(1.0), lt < 0.25 ? vec3(1.25, 1.05, 0.70) : lt > 0.8 ? vec3(0.85, 1.05, 0.9) : vec3(1.0), 0.8);
+      vec2 le = (0.5 - abs(lf)) * lotS;                                                     // metres to the lot line
+      float hedge = (1.0 - smoothstep(0.35, 0.35 + mpp, min(le.x, le.y))) * step(0.35, hash21(lc + 31.0 + step(le.x, le.y)));
+      vec3 hedgeC = hash21(lc + 37.0) < 0.5 ? vec3(0.018, 0.045, 0.02) * (0.7 + 0.6 * vnoise(p * 2.0)) : vec3(0.20, 0.15, 0.10);
+      lawn = mix(lawn, hedgeC, hedge);
+      yard = mix(yard, lawn, nearY * (1.0 - indus));
+    }
     yard = mix(yard, vec3(0.15, 0.145, 0.14), indus * 0.85);
-    vec2 tq = pw / 9.0; float canopy = smoothstep(0.36, 0.24, length(fract(tq) - 0.5 - (hash22(floor(tq)) - 0.5) * 0.35)) * step(0.42, hash21(floor(tq) + 2.0)) * (1.0 - indus);
+    // painted canopies stand in for street trees from altitude; close up they would read as flat dark discs
+    vec2 tq = pw / 9.0; float canopy = smoothstep(0.36, 0.24, length(fract(tq) - 0.5 - (hash22(floor(tq)) - 0.5) * 0.35)) * step(0.42, hash21(floor(tq) + 2.0)) * (1.0 - indus) * smoothstep(0.9, 2.6, mpp);
     vec3 sub = mix(yard, vec3(0.020, 0.048, 0.024) * (0.7 + 0.6 * hash21(floor(tq))), canopy * (1.0 - roofM));
     sub = mix(sub, sub * 0.72 + vec3(0.03), roofM * smoothstep(1.2, 0.3, mpp));                     // a house stands here (suburbs.js): leave only its shade
     sub = mix(sub, roofC, roofM * smoothstep(0.6, 2.5, mpp));                                    // far off, where the houses are sub-pixel, the painted roof stands in
     vec2 bf = fract((pw + vec2(50.0, -ST_Z0 + 60.0)) / vec2(100.0, 120.0)) - 0.5;
     float field = smoothstep(0.30, 0.28, length(bf * vec2(1.0, 1.25))) * step(0.5, hash21(bk + 4.0));
-    sub = mix(sub, mix(vec3(0.05, 0.11, 0.035), vec3(0.11, 0.17, 0.06), field) * (0.85 + 0.3 * vnoise(p * 0.05)), park * (1.0 - canopy * 0.6));
+    vec3 parkC = mix(vec3(0.05, 0.11, 0.035), vec3(0.11, 0.17, 0.06), field) * (0.85 + 0.3 * vnoise(p * 0.05));
+    if (nearY > 0.01 && park > 0.5) {
+      // a mown sports field in stripes, rougher grass round it, worn paths cutting the corners
+      vec3 pt = turf(p, vec3(0.045, 0.10, 0.025), vec3(0.08, 0.15, 0.04), n1, n3, grassT, camD);
+      pt *= mix(1.0, 0.9 + 0.2 * step(0.5, fract(bf.x * 10.0)), field);
+      float path = smoothstep(1.2, 0.6, abs(bf.x * 100.0 - bf.y * 120.0 * 0.8 + (vnoise(p * 0.03) - 0.5) * 20.0)) * (1.0 - field);
+      pt = mix(pt, vec3(0.16, 0.14, 0.11) * (0.8 + 0.4 * n3), path * 0.85);
+      parkC = mix(parkC, pt, nearY);
+    }
+    sub = mix(sub, parkC, park * (1.0 - canopy * 0.6));
     sub = mix(sub, vec3(0.16, 0.16, 0.165) * (1.0 - 0.35 * step(0.82, fract(pw.x / 2.8)) * step(abs(bf.y), 0.35)), lot);
     sub = mix(sub, vec3(0.20, 0.195, 0.185), walkM);
     sub = mix(sub, vec3(0.055, 0.055, 0.06), roadM);

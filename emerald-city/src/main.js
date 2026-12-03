@@ -97,8 +97,8 @@ function boot() {
   const errands = new Errands(scene);
   const pearls = new Pearls(scene, mtn.summit);
   const races = new Races(scene);
-  // game markers (job beams, race beacons and rings, pearls) live on layer 2, so a film can leave them out
-  for (const o of [errands.pick, errands.drop, ...races.starts, races.ring, races.next, pearls.group]) o.traverse((c) => c.layers.set(2));
+  // game markers (job beams, race beacons and rings, pearls) live on layer 2, so a film can leave them out (the saucer too: in the film its tractor beam reads as a stray line in the sky)
+  for (const o of [errands.pick, errands.drop, ...races.starts, races.ring, races.next, pearls.group, fun.ufo.group]) o.traverse((c) => c.layers.set(2));
   camera.layers.enable(2);
   const fx = new Particles(scene);
   const story = new Story(TARGET, mtn.summit);

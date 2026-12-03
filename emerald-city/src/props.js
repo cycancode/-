@@ -197,8 +197,11 @@ function createWaterfront(glows) {
   const mb = new MB({ color: 3 });
   const R = rng(5);
   // seawall promenade edge + railing
-  mb.set('color', 0.33, 0.32, 0.30);
+  mb.set('color', 0.27, 0.265, 0.25);
   mb.box(SEA_X - 0.5, 1.2, 380, 5, 4.4, 2760);
+  // the tide line: a band of weed and wet stain where the bay laps the wall
+  mb.set('color', 0.055, 0.07, 0.05);
+  mb.box(SEA_X - 3.02, 0.35, 380, 0.06, 1.3, 2760);
   mb.set('color', 0.12, 0.13, 0.14);
   mb.box(SEA_X - 2.6, 4.0, 380, 0.08, 0.08, 2740);
   for (let z = -980; z < 1740; z += 4) mb.box(SEA_X - 2.6, 3.7, z, 0.07, 1.0, 0.07);

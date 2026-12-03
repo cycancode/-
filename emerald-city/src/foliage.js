@@ -2,7 +2,7 @@
 // cards carrying procedurally painted leaf clusters and fir fronds.
 import * as THREE from 'three';
 import { MB, rng, lerp, smoothstep, splitInstanced } from './util.js';
-import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, PARK, NEEDLE } from './world.js';
+import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, PARK, NEEDLE, SHOPS } from './world.js';
 import { patch } from './atmosphere.js';
 
 function canvasTex(w, h, draw) {
@@ -209,6 +209,11 @@ export function createTrees(yards) {
     if (insideCollider(x, z, 2.4)) continue;
     if (z > -640 && x < 320 && R() < 0.6) continue;     // keep the viewpoint's sightline clear
     if (R() < 0.36) put(con, x, z, lerp(0.5, 0.95, R()), GR); else put(dec, x, z, lerp(0.8, 1.3, R()), leaf());
+  }
+  // the waterfront promenade's tree row: two trees in every planting bed (beds drawn in ground.js, every 30 m from z = 3)
+  for (let z0 = -987; z0 < 1728; z0 += 30) {
+    if (SHOPS.some((s) => Math.abs(z0 + 6 - s.z) < 16)) continue;
+    for (const dz of [3, 9]) if (R() > 0.08) put(dec, -19.5 + (R() - 0.5) * 0.6, z0 + dz + (R() - 0.5), lerp(0.8, 1.15, R()), R() < 0.12 ? AUT : GR);
   }
   for (let i = 0; i < 16; i++) { const x = lerp(112, 188, R()), z = lerp(-712, -700, R()); put(R() < 0.5 ? con : dec, x, z, lerp(0.8, 1.2, R()), GR); }
   for (let i = 0; i < 5200; i++) {

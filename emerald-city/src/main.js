@@ -852,6 +852,7 @@ function boot() {
   syncChips();
   if (SHOT) {
     const s = params.get('shot') || 'drive', n = +(params.get('spot') || 0);
+    if (params.has('nohud')) state.hudOn = false;
     if (s === 'flyover') startFlyover(+(params.get('flyT') || 0)); else if (s === 'fly') startFly(n); else if (s === 'dive') startDive(n); else if (s === 'photo') setMode('photo'); else if (s === 'walk') startWalk(); else startDrive();
     $('hud').classList.toggle('off', !playing(state.mode) || params.has('nohud')); $('title').classList.add('gone');
   } else setMode('title');

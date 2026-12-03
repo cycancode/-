@@ -1,7 +1,7 @@
 // Terrain mesh with a fully procedural street-grid shader: asphalt, lane paint,
 // crosswalks, sidewalks, puddles, lawns, and analytically reflected street lamps.
 import * as THREE from 'three';
-import { H, WORLD_GLSL } from './world.js';
+import { H, WORLD_GLSL, SHOPS } from './world.js';
 import { patch } from './atmosphere.js';
 
 function axis(lo, hi, step, far) {
@@ -340,10 +340,36 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       vec2 pq = vec2(p.x + 0.45 * step(0.5, fract(p.y / 1.8)), p.y);
       float pj = max(lineAA(abs(fract(pq.x / 0.9 + 0.5) - 0.5) * 0.9, 0.011, fwidth(p.x) + 1e-5), lineAA(abs(fract(pq.y / 0.9 + 0.5) - 0.5) * 0.9, 0.011, fwidth(p.y) + 1e-5));
       float tone = hash21(floor(pq / 0.9));
-      float band = smoothstep(0.42, 0.46, abs(fract(p.y / 7.2) - 0.5));
-      vec3 pv = mix(vec3(0.30, 0.285, 0.265), vec3(0.19, 0.185, 0.18), band) * (0.86 + 0.24 * tone) * (0.66 + 0.68 * concT);
+      // darker granite bands, but only some of them, and soft: from the air a regular comb of stripes reads as a texture
+      float band = smoothstep(0.42, 0.46, abs(fract(p.y / 7.2) - 0.5)) * step(0.55, hash11(floor(p.y / 7.2) + 3.0));
+      vec3 pv = mix(vec3(0.30, 0.285, 0.265), vec3(0.225, 0.215, 0.205), band) * (0.86 + 0.24 * tone) * (0.66 + 0.68 * concT);
+      // weathering at street scale: damp patches and sun-bleached stretches, so the long promenade is not one flat grey
+      pv *= 0.88 + 0.24 * vnoise(p * vec2(0.09, 0.03) + 4.0);
       pv *= 1.0 - 0.5 * pj * smoothstep(140.0, 25.0, camD);
       pv *= mix(0.7, 1.0, smoothstep(-35.5, -33.5, p.x));                 // damp edge at the seawall
+      float fwP = fwidth(p.x) + 1e-5;
+      // the two-way bike path on the city side: dark asphalt, white edge lines, a dashed centre line
+      float bl = smoothstep(-15.9 - fwP, -15.9 + fwP, p.x) * (1.0 - smoothstep(-12.3 - fwP, -12.3 + fwP, p.x));
+      if (bl > 0.0) {
+        vec3 bc = vec3(0.082, 0.084, 0.088) * (0.8 + 0.4 * concT) * (0.9 + 0.2 * vnoise(p * 0.4));
+        float ln = max(max(lineAA(abs(p.x + 15.65), 0.07, fwP), lineAA(abs(p.x + 12.55), 0.07, fwP)), lineAA(abs(p.x + 14.1), 0.06, fwP) * step(0.55, fract(p.y / 4.5)));
+        bc = mix(bc, vec3(0.62, 0.62, 0.60) * (0.8 + 0.3 * concT), ln * smoothstep(400.0, 120.0, camD));
+        pv = mix(pv, bc, bl);
+      }
+      // planting beds under a row of street trees (the same layout drives the trees in foliage.js)
+      float bz = mod(p.y - 3.0, 30.0);
+      float bc6 = p.y - bz + 6.0;                                                         // the bed's centre: beds are kept or dropped whole
+      float shopGap = 1.0${SHOPS.map((s) => ` * step(16.0, abs(bc6 - ${s.z.toFixed(1)}))`).join('')};
+      vec2 bd = vec2(min(p.x + 20.8, -18.2 - p.x), min(bz, 12.0 - bz));                  // distance inside the bed
+      float bedOut = min(bd.x, bd.y);
+      if (bedOut > -0.3 && shopGap > 0.0) {
+        float curb = smoothstep(-0.3 - fwP, -0.3 + fwP, bedOut) * (1.0 - smoothstep(-fwP, fwP, bedOut));
+        float soil = smoothstep(-fwP, fwP, bedOut);
+        float gc = smoothstep(0.35, 0.7, vnoise(p * 1.3) * 0.7 + vnoise(p * 5.0) * 0.3);
+        vec3 bedC = mix(vec3(0.075, 0.055, 0.04), vec3(0.06, 0.10, 0.035) * (0.8 + 0.4 * vnoise(p * 9.0)), gc);
+        pv = mix(pv, vec3(0.40, 0.39, 0.37) * (0.8 + 0.3 * concT), curb);
+        pv = mix(pv, bedC * (0.8 + 0.4 * concT), soil);
+      }
       col = mix(col, pv, prom); rough = mix(rough, 0.78, prom); wetAmt = max(wetAmt, 0.8 * prom);
     }
     // close up: turf where it is green, gravel and packed earth where it is not

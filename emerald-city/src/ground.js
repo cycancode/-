@@ -334,14 +334,14 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       float edge = F2 - F1;
       float gap = (1.0 - smoothstep(0.04, 0.16 + rpx, edge)) * rAA;
       float rh = hash21(rid + 17.0);
-      vec3 stone = mix(vec3(0.19, 0.185, 0.18), vec3(0.24, 0.215, 0.18), rh) * (0.7 + 0.45 * hash21(rid + 3.0));
+      vec3 stone = mix(vec3(0.135, 0.135, 0.135), vec3(0.17, 0.155, 0.135), rh) * (0.7 + 0.45 * hash21(rid + 3.0));   // dark basalt
       stone *= 0.8 + 0.4 * vnoise(p * 6.0 + vWPos.y * 4.0);                                     // pitted surface
       float rmoss = smoothstep(0.45, 0.8, vnoise(rq * 1.7 + 2.0) + 0.35 * (1.0 - smoothstep(0.0, 0.3, edge)));
       stone = mix(stone, vec3(0.06, 0.09, 0.03) * (0.8 + 0.4 * n3), rmoss * 0.7);
-      stone = mix(stone, vec3(0.30, 0.30, 0.24), smoothstep(0.72, 0.8, vnoise(rq * 4.0 + 7.0)) * 0.4 * rAA);   // lichen
+      stone = mix(stone, vec3(0.24, 0.24, 0.21), smoothstep(0.72, 0.8, vnoise(rq * 4.0 + 7.0)) * 0.35 * rAA);   // lichen
       // rounded boulders: lit on their upper faces, shadowed underneath and down into the joints
       float rsz = 0.75 + 0.5 * hash21(rid + 29.0);
-      stone *= mix(1.0, clamp(1.0 - 1.1 * rd1.y / rsz, 0.45, 1.45) * (0.55 + 0.45 * smoothstep(0.0, 0.32, edge)), rAA);
+      stone *= mix(1.0, clamp(1.0 - 1.0 * rd1.y / rsz, 0.45, 1.3) * (0.55 + 0.45 * smoothstep(0.0, 0.32, edge)), rAA);
       stone = mix(stone, vec3(0.012, 0.014, 0.01), gap * 0.92);
       // ivy and long grass spill over the top course
       float spill = smoothstep(0.62, 0.86, gNb.y + 0.12 * (vnoise(rq * 2.0) - 0.5)) * step(12.8, dRoad);

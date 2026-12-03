@@ -419,8 +419,24 @@ function createKerryPark() {
       float streak_ = vnoise(vec2(along_ * 1.3, vWPos.y * 0.12)) * vnoise(vec2(along_ * 0.21, 3.0));
       vec3 cc_ = diffuseColor.rgb * (0.66 + 0.68 * dt_.g) * (1.0 - 0.34 * max(lineH, lineV) * wall_) * (1.0 - 0.45 * streak_ * wall_);
       cc_ *= 0.86 + 0.28 * vnoise(vec2(floor(along_ / 2.4), floor(vWPos.y / 0.75)) * 7.3);
-      // the top is paved: square flags with dark joints
-      if (wn_.y > 0.7) { vec2 fq = abs(fract(vWPos.xz / 1.2 + 0.5) - 0.5) * 1.2; cc_ *= (0.88 + 0.24 * hash21(floor(vWPos.xz / 1.2 + 0.5))) * (1.0 - 0.45 * (1.0 - smoothstep(0.012, 0.012 + fwidth(vWPos.x) * 1.5, min(fq.x, fq.y)))); }
+      // the top is paved
+      if (wn_.y > 0.7) {
+        // exposed-aggregate concrete in 3 m panels with thin saw-cut joints; a band of brick pavers along the railing
+        vec2 wp_ = vWPos.xz, px_ = fwidth(wp_) + 1e-5;
+        vec2 fq = abs(fract(wp_ / 3.0 + 0.5) - 0.5) * 3.0;
+        float jt = max(1.0 - smoothstep(0.006, 0.006 + px_.x * 1.5, fq.x), 1.0 - smoothstep(0.006, 0.006 + px_.y * 1.5, fq.y));
+        float agg = (hash21(floor(wp_ * 45.0)) - 0.5) * (1.0 - smoothstep(0.02, 0.05, max(px_.x, px_.y)));
+        vec3 pc = vec3(0.235, 0.228, 0.215) * (0.9 + 0.2 * hash21(floor(wp_ / 3.0 + 0.5))) * (1.0 + 0.35 * agg) * (1.0 - 0.3 * jt);
+        pc *= 0.82 + 0.3 * vnoise(wp_ * 0.35);                                              // damp patches, sun-faded stretches
+        // the band runs the last metre before the railing (railing at z + 1.9 of the terrace line)
+        float zr_ = ${(KERRY.z + 9 + 1.9).toFixed(2)};
+        float edge = smoothstep(zr_ - 1.25, zr_ - 1.2, wp_.y);
+        vec2 bq = vec2(wp_.x / 0.2 + 0.5 * step(0.5, fract(wp_.y / 0.1 * 0.5)), wp_.y / 0.1);
+        vec2 bf = abs(fract(bq) - 0.5);
+        float bjt = smoothstep(0.40, 0.47, max(bf.x, bf.y)) * (1.0 - smoothstep(0.01, 0.03, px_.x));
+        vec3 brick = vec3(0.23, 0.11, 0.075) * (0.8 + 0.4 * hash21(floor(bq))) * (1.0 - 0.45 * bjt);
+        cc_ = mix(pc, brick, edge);
+      }
       diffuseColor.rgb = mix(diffuseColor.rgb, cc_, conc); roughnessFactor = mix(roughnessFactor, 0.9, conc); metalnessFactor *= 1.0 - conc;`,
     key: 'kerry',
   }));

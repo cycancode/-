@@ -22,6 +22,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
       return mix(mix(hash21(i), hash21(i + vec2(1, 0)), u.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), u.x), u.y); }
     float qf(vec2 p){ return qn(p) * 0.6 + qn(p * 2.13 + 7.7) * 0.28 + qn(p * 4.31 + 3.1) * 0.12; }
     vec2 qg(vec2 p, float e){ float c = qf(p); return vec2(qf(p + vec2(e, 0.0)) - c, qf(p + vec2(0.0, e)) - c) / e; }
+    const float SNOW_RELIEF = 1.8;
     void main(){
       vec3 n = normalize(vN);
       vec2 p = vW.xz;
@@ -58,6 +59,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
       // wind-packed snow up close: drifts tens of metres across and sastrugi (sharp wind-carved ridges a few metres
       // apart, lying across the prevailing wind), so a snowfield in sun has form, not a flat white glare
       float leeSh = 0.0, cavSh = 0.0, grainSh = 0.0;
+      vec3 covN = nn;
       if (nearK > 0.01) {
         vec2 dr = qg(p * 0.03 + 11.0, 0.3) * 0.35;
         // one prevailing wind; the ridges bend through the noise warp (a position-dependent wind vector dotted with
@@ -83,12 +85,18 @@ const mountainMat = () => new THREE.ShaderMaterial({
         vec2 g3 = qg(lp * 14.0 + 3.0, 0.3) * 14.0 * 0.0045 * f3;
         grainSh = (hash21(floor(lp * 55.0)) - 0.5) * (1.0 - smoothstep(0.3, 0.6, pxs * 55.0)) * closeK + (qf(lp * 14.0 + 3.0) - 0.5) * 0.6 * f3;
         sg += g1 + g2 + g3;
-        nn = normalize(nn - vec3(dr.x + sg.x, 0.0, dr.y + sg.y) * nearK);
+        // the light sees the relief exaggerated (in a white field shading is all the form there is); where snow can
+        // lie is still decided by the true slope, or every crest would strip to rock
+        covN = normalize(nn - vec3(dr.x + sg.x, 0.0, dr.y + sg.y) * nearK);
+        nn = normalize(nn - vec3(dr.x + sg.x, 0.0, dr.y + sg.y) * nearK * SNOW_RELIEF);
       }
-      float slopeD = 1.0 - nn.y;
+      float slopeD = 1.0 - covN.y;
       float moraine = smoothstep(0.035, 0.0, abs(ribD - 0.02 - 0.03 * qn(vec2(rr * 40.0, ang * 13.0)))) * smoothstep(0.08, 0.2, rr) * smoothstep(0.7, 0.45, rr) * onR;
       float icefall = smoothstep(0.5, 0.0, abs(fract(rr * 18.0 + wob * 6.0) - 0.5)) * smoothstep(0.55, 0.8, qn(vec2(ang * 40.0, rr * 6.0)));
-      float crevR = smoothstep(0.08, 0.0, abs(fract(rr * 260.0 + qn(vec2(ang * 300.0, rr * 30.0)) * 2.5) - 0.5)) * icefall * onR * smoothstep(5000.0, 600.0, cd) * (1.0 - cleaver) * smoothstep(0.06, 0.12, rr);
+      // crevasse lines are drawn at least a pixel wide and dimmed as they widen, then dropped where several would
+      // share a pixel: thinner than that they broke up into blue speckle and dashes across the glaciers
+      float crq = rr * 260.0 + qn(vec2(ang * 300.0, rr * 30.0)) * 2.5, crw = fwidth(crq);
+      float crevR = smoothstep(0.08 + crw, 0.0, abs(fract(crq) - 0.5)) * (0.08 / (0.08 + crw)) * (1.0 - smoothstep(0.3, 0.6, crw)) * icefall * onR * smoothstep(5000.0, 600.0, cd) * (1.0 - cleaver) * smoothstep(0.06, 0.12, rr);
       float snowLine = 0.34 + (dn - 0.5) * 0.22;
       // snow holds by altitude and lets go on steep ground; the edge is ragged, not a contour line
       float snow = smoothstep(snowLine - 0.05, snowLine + 0.08, h - slope * 0.42 + (fine - 0.5) * 0.05 + (d2 - 0.5) * 0.05 + (d3 - 0.5) * 0.025 * nearK);
@@ -122,7 +130,8 @@ const mountainMat = () => new THREE.ShaderMaterial({
       snowC *= 0.93 + 0.07 * mix(1.0, sast, nearK);
       vec2 fl = normalize(n.xz + vec2(1e-3));
       float flow = vnoise(vec2(dot(p, fl) * 0.022, dot(p, vec2(-fl.y, fl.x)) * 0.0035) + 5.0);
-      float crev = smoothstep(0.06, 0.0, abs(flow - 0.5)) * smoothstep(0.10, 0.24, slope) * (1.0 - smoothstep(0.46, 0.62, slope)) * smoothstep(6000.0, 900.0, cd) * mix(1.0, smoothstep(0.06, 0.12, rr), onR);
+      float flw = fwidth(flow);
+      float crev = smoothstep(0.06 + flw, 0.0, abs(flow - 0.5)) * (0.06 / (0.06 + flw)) * smoothstep(0.10, 0.24, slope) * (1.0 - smoothstep(0.46, 0.62, slope)) * smoothstep(6000.0, 900.0, cd) * mix(1.0, smoothstep(0.06, 0.12, rr), onR);
       snowC = mix(snowC, vec3(0.08, 0.26, 0.42), crev * 0.85);
       snowC = mix(snowC, vec3(0.10, 0.28, 0.44), crevR * 0.8);
       snowC = mix(snowC, vec3(0.22, 0.20, 0.19), moraine * 0.55);                         // medial moraine: a grey stripe down the ice
@@ -133,7 +142,15 @@ const mountainMat = () => new THREE.ShaderMaterial({
       alb = mix(alb, snowC, snow);
       float ndl = max(dot(nn, uLightDir), 0.0);
       float wrap = max(dot(nn, uLightDir) * 0.5 + 0.5, 0.0);
-      vec3 col = alb * (uLightCol * (ndl * 0.85 + wrap * wrap * 0.10 * snow) / 3.14159 * 2.6 + uAmb * (0.55 + 0.45 * nn.y));
+      // snow in shade is lit by the blue sky alone, and a little less of it than rock gets: that is what gives a
+      // snowfield its modelling, the sunlit faces white and every hollow and lee a cool blue-grey
+      vec3 ambS = uAmb * mix(vec3(0.55 + 0.45 * nn.y), vec3(0.88, 0.97, 1.14) * (0.42 + 0.48 * nn.y), snow);
+      vec3 col = alb * (uLightCol * (ndl * 0.85 + wrap * wrap * 0.10 * snow) / 3.14159 * 2.6 + ambS);
+      // forward-scattering sheen: low over a snowfield the surface turns glossy toward the sun, and every ripple and
+      // drift shows in it as a change of brightness (the reason real snow never looks flat at a grazing angle)
+      float nv = max(dot(nn, vdir), 0.0);
+      float sheen = pow(max(dot(reflect(-uLightDir, nn), vdir), 0.0), 6.0) * (0.06 + 0.94 * pow(1.0 - nv, 4.0));
+      col += uLightCol * sheen * snow * 0.32 * (1.0 - uNight);
       // sun glitter on fresh snow
       float glint = step(0.992, hash21(floor(p * 7.0))) * smoothstep(0.16, 0.06, length(fract(p * 7.0) - 0.5)) * pow(max(dot(reflect(-uLightDir, nn), vdir), 0.0), 10.0);   // a pin-point crystal, not a tile
       col += uLightCol * glint * snow * closeK * 0.5;

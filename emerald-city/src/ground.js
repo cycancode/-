@@ -130,8 +130,16 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       float other = onAve ? szd : ax;
       float al = abs(lat);
       float track = exp(-pow((mod(al, 3.5) - 1.75) / 0.55, 2.0)) ;
-      col *= 1.0 - 0.10 * track;
-      rough = 0.86 - 0.12 * track - 0.22 * (agg - 0.5);
+      // each lane: a dark oil-drip line down its middle, and two wheel paths either side polished pale
+      float lnc = mod(al, 3.5) - 1.75;
+      float oil = exp(-pow(lnc / 0.32, 2.0)) * smoothstep(0.42, 0.78, vnoise(vec2(lon * 0.45, lnc * 2.5) + 9.0)) * step(12.6, other);
+      float tyre = exp(-pow((abs(lnc) - 0.85) / 0.28, 2.0)) * step(12.6, other);
+      col *= (1.0 - 0.38 * oil) * (1.0 + 0.12 * tyre);
+      // the pale stones of the aggregate, where the binder has worn off them
+      float near = smoothstep(40.0, 6.0, camD);
+      col *= mix(1.0, 0.6 + 0.8 * smoothstep(0.35, 0.75, agg), near * 0.6);
+      col += vec3(0.020, 0.019, 0.017) * step(0.78, agg) * near * (1.0 - oil);
+      rough = 0.86 - 0.12 * track - 0.22 * (agg - 0.5) - 0.18 * oil - 0.08 * tyre;
       bump = (n3 - 0.5) * 0.5;
       float wear = 0.55 + 0.45 * smoothstep(0.25, 0.7, vnoise(p * 0.9 + 5.0));
       float paint = 0.0; vec3 pc = vec3(0.62);

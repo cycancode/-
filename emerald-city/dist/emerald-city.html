@@ -4219,7 +4219,20 @@ vec3 skyColor(vec3 dir, float q){
     vec3 cc = mix(lit, dark, thick * (0.75 - 0.4 * shade));
     // thin high cirrus
     float ci = 0.0;
-    if (q > 0.5) { ci = smoothstep(0.55, 0.95, vnoise(p * vec2(0.5, 2.6) + 11.0) * vnoise(p * 3.1 + 2.0) * 2.0) * 0.35 * (1.0 - uRain); }
+    if (q > 0.5) {
+      // cirrus is hair, not blobs: long thin fibres combed out along the high wind, gathered in drifting bands,
+      // with hooked tails where the fibres fray. Past where a fibre is a pixel wide it settles to its average.
+      vec2 cp = p * 1.4 + uTime * vec2(0.005, 0.001);
+      vec2 cr = vec2(cp.x * 0.82 + cp.y * 0.57, -cp.x * 0.57 + cp.y * 0.82);
+      cr.y += (vnoise(cr * 0.45 + 21.0) - 0.5) * 2.2 + (vnoise(cr * 1.3 + 4.0) - 0.5) * 0.5;      // the jet stream bends them
+      float band = smoothstep(0.50, 0.78, vnoise(cr * vec2(0.30, 0.9) + 11.0)) * smoothstep(0.3, 0.6, vnoise(cr * 0.7 + 3.0));
+      float warp = vnoise(cr * vec2(0.6, 2.2) + 7.0) * 2.4;
+      float aa = 1.0 - smoothstep(0.02, 0.09, length(fwidth(cr)));
+      float fib = mix(0.5, vnoise(vec2(cr.x * 1.2, cr.y * 22.0 + warp)), aa);
+      float fib2 = mix(0.5, vnoise(vec2(cr.x * 2.6, cr.y * 55.0 + warp * 1.7) + 5.0), aa * aa);
+      float brk = smoothstep(0.25, 0.75, vnoise(vec2(cr.x * 2.2, cr.y * 5.0) + 13.0));           // fibres fade in and out along their length
+      ci = band * smoothstep(0.45, 0.88, fib * 0.65 + fib2 * 0.35 + band * 0.10) * mix(0.35, 1.0, brk) * 0.30 * (1.0 - uRain);
+    }
     float fade = smoothstep(0.005, 0.14, dir.y);
     col = mix(col, uLightCol * 0.22 + uZenith * 0.7 + uHorizon * 0.5, ci * fade * (1.0 - cov));
     col = mix(col, cc, cov * fade * 0.94);

@@ -305,11 +305,17 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     float walkM = (1.0 - smoothstep(7.5, 7.5 + mpp, rd2)) * (1.0 - roadM);
     float indus = smoothstep(1740.0, 1900.0, p.y) * step(p.x, 950.0) * step(-20.0, p.x);          // warehouse flats south of downtown
     vec2 lotS = mix(vec2(20.0, 24.0), vec2(40.0, 48.0), step(0.5, indus));
-    vec2 lc = floor(pw / lotS), lf = fract(pw / lotS) - 0.5;
+    vec2 lotO = vec2(0.0, 12.0) * (1.0 - step(0.5, indus));             // small lots straddle the streets, so the road runs through lot centres
+    vec2 lc = floor((pw - lotO) / lotS), lf = fract((pw - lotO) / lotS) - 0.5;
     float lh = hash21(lc);
     vec2 hs = mix(vec2(0.24, 0.22) + 0.12 * hash22(lc + 5.0), vec2(0.42, 0.40), indus);
     float inRoof = 1.0 - smoothstep(0.0, mpp / lotS.x + 0.004, max(abs(lf.x) - hs.x, abs(lf.y) - hs.y));
     float roofM = inRoof * step(0.20 - indus * 0.1, lh) * step(9.0, rd2);
+    // only whole roofs, clear of the roads, at the lots where suburbs.js stands a house (same rule as there)
+    vec2 lcen = (lc + 0.5) * lotS + lotO, hh = hs * lotS;
+    vec4 cx4 = vec4(lcen.x - hh.x, lcen.x + hh.x, lcen.x - hh.x, lcen.x + hh.x), cz4 = vec4(lcen.y - hh.y, lcen.y - hh.y, lcen.y + hh.y, lcen.y + hh.y);
+    vec4 rdc = min(abs(mod(cx4 + 50.0, 100.0) - 50.0), abs(mod(cz4 - ST_Z0 + 60.0, 120.0) - 60.0));
+    roofM *= step(9.0, min(min(rdc.x, rdc.y), min(rdc.z, rdc.w))) * step(0.65, urban);
     // each neighbourhood has its own roofs (dark composition, red tile, grey, cedar), and each block can be something else:
     // a park, a school field, a parking lot, a strip of shops
     float hoodR = fbm3(p * 0.0011 + 61.0);

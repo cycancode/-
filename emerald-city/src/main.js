@@ -9,7 +9,7 @@ import { createGrass } from './grass.js';
 import { createSuburbs } from './suburbs.js';
 import { createBridges, createBridgeTraffic } from './bridges.js';
 import { createNeedle } from './needle.js';
-import { createProps, createRain, glowU } from './props.js';
+import { createProps, createRain, createSplashes, glowU } from './props.js';
 import { Player, CameraRig } from './vehicle.js';
 import { Aircraft, FlightCam, KEEL } from './aircraft.js';
 import { Skydiver, DiveCam } from './skydiver.js';
@@ -88,6 +88,7 @@ function boot() {
   const needle = createNeedle(); scene.add(needle.group);
   const props = createProps(city, needle); scene.add(props.group);
   const rain = createRain(); scene.add(rain);
+  const splashes = createSplashes(); scene.add(splashes.mesh);
   buildCityHeights();
   const nightFill = new THREE.PointLight(0xffd2a0, 0, 11, 1.4); scene.add(nightFill);
   // groups of small-scale dressing that are hidden chunk by chunk beyond their useful distance
@@ -768,6 +769,7 @@ function boot() {
     if (mode === 'fly' && plane.spray > 0.15) for (let k = 0; k < 3; k++) fx.emit(plane.pos.x + (Math.random() - 0.5) * 3, 0.3, plane.pos.z + (Math.random() - 0.5) * 3, plane.vel.x * 0.4 + (Math.random() - 0.5) * 4, 2 + Math.random() * 3 * plane.spray, plane.vel.z * 0.4 + (Math.random() - 0.5) * 4, { size: 0.8, grow: 3, alpha: 0.35, shade: 0.9, life: 1.1 });
     fx.update(sdt, glowU.uPx.value);
     rain.visible = state.rain > 0.02;
+    splashes.mesh.visible = rain.visible; splashes.update(camera.position, t);
 
     // ---------- post ----------
     const u = post.u;

@@ -4,6 +4,7 @@ import { MB, rng, lerp, smoothstep } from './util.js';
 import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, addCollider, PARK, NEEDLE, KERRY, WHEEL, LAMP_OFF, LAMP_H, SEA_X, BLOCK_INSET } from './world.js';
 import { U, patch, ATM_GLSL } from './atmosphere.js';
 import { createTrees } from './foliage.js';
+import { groundMeshH } from './ground.js';
 import { createFurniture } from './furniture.js';
 import { createHouses } from './houses.js';
 import { createShops } from './cafe.js';
@@ -514,6 +515,109 @@ export function createRain() {
   });
   const l = new THREE.Mesh(g, mat); l.frustumCulled = false; l.renderOrder = 6;
   return l;
+}
+
+// ---------- rain splashes ----------
+// Where the drops land: a field of tiny crowns round the camera, each a thin cup of water thrown up for a fraction of
+// a second with a few beads flung out of its rim, lit like the rain itself (ambient, street lamps, the car's beam).
+export function createSplashes() {
+  const N = 1400, R = rng(11);
+  const pos = new Float32Array(N * 4 * 3), corner = new Float32Array(N * 4 * 2), site = new Float32Array(N * 4 * 4), idx = new Uint32Array(N * 6);
+  const life = new Float32Array(N), seedA = new Float32Array(N * 4);
+  for (let i = 0; i < N; i++) {
+    life[i] = 0.22 + 0.2 * R(); const sd = R();
+    for (let k = 0; k < 4; k++) { corner.set([k & 1 ? 1 : -1, k >> 1], (i * 4 + k) * 2); seedA[i * 4 + k] = sd; site[(i * 4 + k) * 4 + 3] = -1e3; }
+    idx.set([i * 4, i * 4 + 1, i * 4 + 3, i * 4, i * 4 + 3, i * 4 + 2], i * 6);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('aCorner', new THREE.BufferAttribute(corner, 2));
+  g.setAttribute('aSeed', new THREE.BufferAttribute(seedA, 1));
+  const siteAttr = new THREE.BufferAttribute(site, 4); siteAttr.setUsage(THREE.DynamicDrawUsage);
+  g.setAttribute('aSite', siteAttr);
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  const LO = (LAMP_OFF - 2.6).toFixed(2);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      attribute vec2 aCorner; attribute float aSeed; attribute vec4 aSite; uniform float uTime, uRain, uNight; uniform vec4 uCar;
+      varying float vA, vAge, vSeed; varying vec3 vLit; varying vec2 vC;
+      void main(){
+        vec3 c = aSite.xyz;
+        float lifeT = 0.22 + 0.2 * aSeed;
+        float age = (uTime - aSite.w) / lifeT;
+        vec3 lit = vec3(0.0);
+        if (uNight > 0.02) {
+          vec2 q = c.xz;
+          if (q.x > -11.5 && q.x < 811.5 && q.y > -971.5 && q.y < 1691.5) {
+            float kx = floor(q.x / 100.0 + 0.5), sx = q.x - kx * 100.0 < 0.0 ? -1.0 : 1.0;
+            vec2 la = vec2(kx * 100.0 + sx * ${LO}, 20.0 + 40.0 * floor((q.y - 20.0) / 40.0 + 0.5));
+            float kz = floor((q.y + 960.0) / 120.0 + 0.5), zc = -960.0 + kz * 120.0, sz = q.y - zc < 0.0 ? -1.0 : 1.0;
+            vec2 lb = vec2(25.0 + 50.0 * floor((q.x - 25.0) / 50.0 + 0.5), zc + sz * ${LO});
+            float dl2 = min(dot(q - la, q - la), dot(q - lb, q - lb));
+            lit += vec3(1.0, 0.70, 0.38) * exp(-dl2 / 7.0) * 2.6;
+          }
+          vec3 hd = c - vec3(uCar.x, uCar.y + 0.75, uCar.z); vec2 fw = vec2(sin(uCar.w), cos(uCar.w));
+          float al = dot(hd.xz, fw), lat = abs(hd.x * fw.y - hd.z * fw.x);
+          float beam = smoothstep(1.0, 2.5, al) * (1.0 - smoothstep(0.30 * al, 0.30 * al + 1.2, lat)) * (1.0 - smoothstep(0.0, 0.6, hd.y)) / (1.0 + al * al * 0.006);
+          lit += vec3(1.0, 0.96, 0.88) * beam * 5.0;
+          lit *= uNight;
+        }
+        // an upright card facing the eye, its foot on the ground
+        vec3 vd = c - cameraPosition; vec3 rt = normalize(vec3(-vd.z, 0.0, vd.x) + 1e-5);
+        float sz = 0.7 + 0.6 * aSeed;
+        vec3 wp = c + rt * aCorner.x * 0.09 * sz + vec3(0.0, aCorner.y * 0.12 * sz - 0.01, 0.0);
+        vec4 mv = viewMatrix * vec4(wp, 1.0);
+        float d = -mv.z;
+        vA = uRain * step(0.0, age) * (1.0 - step(1.0, age)) * smoothstep(0.8, 2.0, d) * smoothstep(22.0, 12.0, d) * step((1.0 - uRain) * 0.7, aSeed + 0.0001);
+        vAge = clamp(age, 0.0, 1.0); vSeed = aSeed; vLit = lit; vC = vec2(aCorner.x, aCorner.y);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `varying float vA, vAge, vSeed; varying vec3 vLit; varying vec2 vC; uniform vec3 uAmb, uLightCol; uniform float uNight;
+      void main(){
+        if (vA <= 0.0) discard;
+        float a = vAge;
+        // every feature is at least about a pixel wide: a far splash softens into a faint fleck instead of aliasing
+        vec2 pxv = fwidth(vC); float px = max(pxv.x, pxv.y);
+        // the impact: a low soft flash of broken water at the foot, spreading and fading
+        float r = 0.15 + 0.55 * sqrt(a);
+        float bh = max(0.08, px * 0.8), bw = max(r, px);
+        float base = exp(-vC.y * vC.y / (bh * bh) - vC.x * vC.x / (bw * bw)) * (0.08 / bh) * (1.0 - a) * 0.7;
+        // beads flung from the rim on little arcs
+        float beads = 0.0;
+        for (int i = 0; i < 5; i++) {
+          float fi = float(i), h1 = fract(sin(vSeed * 91.7 + fi * 13.1) * 4375.5), h2 = fract(sin(vSeed * 37.3 + fi * 7.7) * 1934.2);
+          float bx = (h1 - 0.5) * 2.0 * (0.25 + 0.75 * a);
+          float by = (0.5 + 0.6 * h2) * 2.6 * a - 2.6 * a * a;
+          vec2 dv = vC - vec2(bx, by);
+          float s2 = 0.006 + 0.004 * h2, e2 = max(s2, px * px * 0.6);
+          beads += exp(-dot(dv, dv) / e2) * (s2 / e2) * step(0.0, by);
+        }
+        float al = vA * min(base + beads * 0.8, 1.0) * (1.0 - a * a) * 0.5;
+        gl_FragColor = vec4((uAmb * 1.6 + uLightCol * 0.15 + vec3(0.5, 0.42, 0.3) * uNight * 0.35 + vLit) * al * 0.9, 1.0);
+      }`,
+  });
+  const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.renderOrder = 6;
+  let last = -1;
+  const update = (cam, t) => {
+    if (!mesh.visible) return;
+    let dirty = false;
+    for (let i = 0; i < N; i++) {
+      const b = site[i * 16 + 3];
+      const lf = 0.22 + 0.2 * seedA[i * 4];
+      if (t - b < lf && b <= t) continue;
+      // respawn: anywhere in a disc round the camera, denser near it; staggered so they never fire in step
+      const r = 1.2 + 21 * Math.pow(Math.random(), 1.25), th = Math.random() * 6.2832;
+      const x = cam.x + Math.cos(th) * r, z = cam.z + Math.sin(th) * r;
+      const y = Math.max(groundMeshH(x, z), 0.02);
+      const nb = last < 0 ? t - Math.random() * lf : t + Math.random() * 0.12;
+      for (let k = 0; k < 4; k++) site.set([x, y, z, nb], (i * 4 + k) * 4);
+      dirty = true;
+    }
+    last = t;
+    if (dirty) siteAttr.needsUpdate = true;
+  };
+  return { mesh, update };
 }
 
 export function createProps(city, needle) {

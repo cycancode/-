@@ -68,7 +68,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
       snow *= 1.0 - cleaver * 0.85;
       // up close, snow only holds on the gentler micro-facets
       snow *= mix(1.0, smoothstep(0.66, 0.34, slopeD + (d2 - 0.5) * 0.22), nearK * 0.85);
-      float tree = smoothstep(0.20, 0.13, h + (dn - 0.5) * 0.1);
+      float tree = smoothstep(0.24, 0.11, h + (dn - 0.5) * 0.12 + (d1 - 0.5) * 0.06 + slope * 0.08);
       // rock: andesite strata, rusty bands, talus
       vec3 rock = mix(vec3(0.10, 0.095, 0.105), vec3(0.17, 0.15, 0.14), fine);
       float strata = vnoise(vec2(vW.y * 0.05 + d1 * 3.0, 3.0));
@@ -80,6 +80,9 @@ const mountainMat = () => new THREE.ShaderMaterial({
       vec3 forest = mix(vec3(0.022, 0.05, 0.028), vec3(0.042, 0.08, 0.034), dn) * (0.8 + 0.4 * vnoise(p * 0.11));
       vec3 meadow = mix(vec3(0.06, 0.09, 0.035), vec3(0.11, 0.11, 0.05), d2);
       forest = mix(forest, meadow, nearK * smoothstep(0.45, 0.65, vnoise(p * 0.004 + 3.0)));
+      // this shader's lighting runs darker than the standard-material ground, so the forest albedo is lifted to meet it
+      // and the range foothills don't stand off the valley floor as a grey slab
+      forest *= 1.4;
       vec3 alb = mix(rock, forest, tree);
       // glaciers: blue ice, wind-carved sastrugi, crevasse fields where the slope breaks
       vec3 snowC = mix(vec3(0.86, 0.90, 0.96), vec3(0.62, 0.74, 0.90), smoothstep(0.55, 0.8, vnoise(p * 0.004 + 9.0)) * 0.5);
@@ -168,7 +171,7 @@ function buildLenticular(summitY) {
 
 // A jagged range drawn as a displaced band of terrain along an arc around the city.
 function buildRange({ cx, cz, radius, a0, a1, height, depth, seed, snow }) {
-  const NA = 420, ND = 14;
+  const NA = 900, ND = 44;
   const pos = [], aH = [], idx = [];
   for (let i = 0; i <= NA; i++) {
     const t = i / NA, a = a0 + (a1 - a0) * t;
@@ -178,8 +181,14 @@ function buildRange({ cx, cz, radius, a0, a1, height, depth, seed, snow }) {
       const s = j / ND;
       const r = radius + (s - 0.45) * depth;
       const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
-      const prof = Math.pow(Math.sin(Math.PI * Math.min(1, s * 1.05)), 0.8);
-      const rough = 0.72 + 0.5 * ridged(x * 0.0005 + seed, z * 0.0005, 4);
+      // the crest wanders, so the band does not read as a regular ridge line
+      const sc = 0.45 + 0.12 * (fbm(t * 6 + seed * 5, 0.3, 3) - 0.5);
+      const off = Math.abs(s - sc) / Math.max(sc, 1 - sc);
+      // peaked cross-section: steep near the crest, long shoulders out to the foothills
+      const prof = Math.pow(1 - off, 1.7) * (0.7 + 0.3 * (1 - off));
+      // spurs and valleys running down from the crest, which break up the flat shoulders
+      const spur = ridged(t * 70 + seed, off * 1.6 + seed, 3);
+      const rough = (0.72 + 0.5 * ridged(x * 0.0005 + seed, z * 0.0005, 4)) * lerp(1, 0.45 + 0.75 * spur, Math.min(1, off * 1.6));
       const h = height * crest * prof * rough;
       pos.push(x, h - 20, z); aH.push((h / height) * snow);
     }

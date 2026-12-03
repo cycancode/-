@@ -211,6 +211,8 @@ export function treeMaterials() {
     return patch(m, {
       vertBegin: WIND + `\n transformed += normal * sin(uTime * 2.3 + position.x * 3.0 + position.y * 2.0 + ph) * 0.05;`,
       frag: /* glsl */ `
+        // living foliage is an olive, part-grey green, not a pure one: pull the paint toward its own grey and warm it
+        { float lumF = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)); diffuseColor.rgb = mix(vec3(lumF), diffuseColor.rgb, ${tone < 0.4 ? '0.78' : '0.58'}) * vec3(1.1, 1.0, 1.0) + vec3(0.0, 0.0, lumF * 0.12); }
         normal = normalize(vNormal);                       // crown-shaped normals on both faces: soft, volumetric shading
         vec3 vd = normalize(vWPos - cameraPosition);
         float back = pow(max(dot(vd, uLightDir), 0.0), 2.5);
@@ -218,7 +220,7 @@ export function treeMaterials() {
         // looking up into a crown: daylight comes through the leaves as a warm yellow-green, so an underside is
         // never a black slab (strongest toward the sun, but the open sky alone lights it too)
         float upv = smoothstep(0.0, 0.5, vd.y) * mix(0.3, 1.0, smoothstep(50.0, 10.0, length(vWPos - cameraPosition)));
-        totalEmissiveRadiance += diffuseColor.rgb * vec3(0.9, 1.2, 0.4) * upv * uLightCol * (0.55 + 1.2 * pow(max(dot(vd, uLightDir), 0.0), 2.0)) * (1.0 - uNight);
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 1.08, 0.62) * upv * uLightCol * (0.55 + 1.2 * pow(max(dot(vd, uLightDir), 0.0), 2.0)) * (1.0 - uNight);
         diffuseColor.rgb *= 0.86 + 0.28 * vnoise(vWPos.xz * 0.6 + vWPos.y * 0.4);
         gAmbOcc = 0.8; gEnvOcc = 0.25;
         ${tone < 0.4 ? `

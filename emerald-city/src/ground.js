@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { H, WORLD_GLSL, SHOPS } from './world.js';
 import { approachGLSL } from './bridges.js';
 import { patch } from './atmosphere.js';
+import { carU } from './car.js';
 
 function axis(lo, hi, step, far) {
   const a = [];
@@ -72,7 +73,9 @@ export function createGround() {
 
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
   patch(mat, {
+    uniforms: { uBrake: carU.uBrake },
     fragPars: WORLD_GLSL + approachGLSL() + /* glsl */ `
+uniform float uBrake;
 float aaStripe(float d, float w){ float fw = fwidth(d) * 0.75 + 1e-4; return 1.0 - smoothstep(w - fw, w + fw, abs(d)); }
 // turf: lush and thin clumps, sun-bleached patches, clover drifts. base = (dark, light) grass colours, k = how much of the variation to use
 vec3 turf(vec2 p, vec3 lo, vec3 hi, float n1, float n3, float gd, float camD){
@@ -632,12 +635,12 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     }
   }
   // the car's tail lights spill red onto the road behind it after dark (and a little under the rear bumper)
-  if (uNight > 0.01) {
+  if (uNight > 0.01 || uBrake > 0.01) {
     vec3 tco = vWPos - uCar.xyz;
     vec2 tcs = vec2(sin(uCar.w), cos(uCar.w)), tcf = vec2(tcs.y, -tcs.x);
     float behind = -dot(tco.xz, tcs) - 2.2, tac = dot(tco.xz, tcf);
     float tg = smoothstep(-0.4, 0.5, behind) * exp(-max(behind, 0.0) / 1.7) * exp(-tac * tac / 1.2) * step(abs(tco.y), 1.5);
-    emis += (col * 1.7 + vec3(0.012)) * vec3(1.0, 0.07, 0.03) * tg * uNight * (1.0 + 2.0 * max(wetAmt, pud) * uWet);
+    emis += (col * 1.7 + vec3(0.012)) * vec3(1.0, 0.07, 0.03) * tg * (uNight + uBrake * (0.2 + 0.9 * uNight)) * (1.0 + 2.0 * max(wetAmt, pud) * uWet);
   }
   totalEmissiveRadiance += emis;
   // mirror-like only once it has actually rained; a merely damp street keeps its soft sky reflection

@@ -56,24 +56,32 @@ function firTexture() {
     const stemTop = 12, stemBot = 256;
     g.lineCap = 'round';
     g.strokeStyle = '#2b2015'; g.lineWidth = 2.6; g.beginPath(); g.moveTo(192, stemBot); g.lineTo(192, stemTop); g.stroke();
-    const TW = 24;
-    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < TW; i++) {
-      const t = (i + 0.5) / TW, y0 = stemBot - 6 - t * (stemBot - stemTop - 10), len = (1 - t * 0.78) * 60 * (0.85 + R() * 0.3);
-      for (const side of [-1, 1]) {
-        const a = (0.98 - t * 0.25 + (R() - 0.5) * 0.18), dx = side * Math.sin(a), dy = -Math.cos(a);
-        if (pass === 0) { g.strokeStyle = '#2d2a16'; g.lineWidth = 1.1; g.beginPath(); g.moveTo(192, y0); g.lineTo(192 + dx * len, y0 + dy * len); g.stroke(); }
-        const n = Math.max(4, Math.floor(len / 2.3));
-        for (let k = 0; k < n; k++) {
-          const sk = (k + 0.3 + R() * 0.4) / n, px = 192 + dx * len * sk, py = y0 + dy * len * sk;
-          const fresh = smoothstep(0.7, 1.0, sk) * 0.8 + smoothstep(0.8, 1.0, t) * 0.5;
-          for (const q of [-1, 1]) {
-            const na = Math.atan2(dy, dx) + q * (0.95 + R() * 0.25) * (1 - sk * 0.2), nl = (5.5 + R() * 2.5) * (1 - sk * 0.35);
-            const hue = 140 - fresh * 45 + R() * 10, lum = (pass ? 15 : 9) + R() * 6 + fresh * 14, sat = 32 + R() * 12 + fresh * 18;
-            const ex = px + Math.cos(na) * nl, ey = py + Math.sin(na) * nl;
-            const gr = g.createLinearGradient(px, py, ex, ey);
-            gr.addColorStop(0, `hsl(${hue},${sat}%,${lum * 0.7}%)`); gr.addColorStop(1, `hsl(${hue - 6},${sat + 6}%,${lum * 1.25}%)`);
-            g.strokeStyle = gr; g.lineWidth = pass ? 1.15 : 1.4; g.beginPath(); g.moveTo(px, py); g.lineTo(ex, ey); g.stroke();
-          }
+    // irregular on purpose: twigs curve, vary in length and spacing, a few are broken off, and needles sit at
+    // uneven angles with some missing, so a frond seen close up never reads as a printed herringbone
+    const TW = 24, tw = [];
+    for (let i = 0; i < TW; i++) for (const side of [-1, 1]) {
+      const t = (i + 0.2 + R() * 0.6) / TW;
+      const broken = R() < 0.08, len = (1 - t * 0.78) * 60 * (0.62 + R() * 0.55) * (broken ? 0.45 : 1);
+      tw.push({ t, side, len, a: 0.98 - t * 0.25 + (R() - 0.5) * 0.4, bend: (R() - 0.3) * 0.5, seed: R() * 1e6, broken });
+    }
+    for (let pass = 0; pass < 2; pass++) for (const w of tw) {
+      const { t, side, len } = w, y0 = stemBot - 6 - t * (stemBot - stemTop - 10);
+      const RR = rng(Math.floor(w.seed) + pass * 7);
+      // the twig curls along its length: heading at fraction s is a + bend*s
+      const at = (sk) => { let x = 192, y = y0; const st = 8; for (let j = 0; j < st; j++) { const an = w.a + w.bend * (j + 0.5) / st * sk; x += side * Math.sin(an) * len * sk / st; y -= Math.cos(an) * len * sk / st; } return [x, y, w.a + w.bend * sk]; };
+      if (pass === 0) { g.strokeStyle = '#2d2a16'; g.lineWidth = 1.1; g.beginPath(); g.moveTo(192, y0); for (let j = 1; j <= 6; j++) { const [x, y] = at(j / 6); g.lineTo(x, y); } g.stroke(); }
+      const n = Math.max(4, Math.floor(len / (2.0 + RR() * 0.8)));
+      for (let k = 0; k < n; k++) {
+        const sk = (k + 0.2 + RR() * 0.6) / n, [px, py, an] = at(sk), dx = side * Math.sin(an), dy = -Math.cos(an);
+        const fresh = (w.broken ? 0 : smoothstep(0.7, 1.0, sk) * 0.8) + smoothstep(0.8, 1.0, t) * 0.5;
+        for (const q of [-1, 1]) {
+          if (RR() < 0.12) continue;
+          const na = Math.atan2(dy, dx) + q * (0.8 + RR() * 0.55) * (1 - sk * 0.2), nl = (4.5 + RR() * 3.5) * (1 - sk * 0.35);
+          const hue = 140 - fresh * 45 + RR() * 12, lum = (pass ? 15 : 9) + RR() * 7 + fresh * 14, sat = 30 + RR() * 14 + fresh * 18;
+          const ex = px + Math.cos(na) * nl, ey = py + Math.sin(na) * nl;
+          const gr = g.createLinearGradient(px, py, ex, ey);
+          gr.addColorStop(0, `hsl(${hue},${sat}%,${lum * 0.7}%)`); gr.addColorStop(1, `hsl(${hue - 6},${sat + 6}%,${lum * 1.25}%)`);
+          g.strokeStyle = gr; g.lineWidth = (pass ? 1.0 : 1.3) + RR() * 0.35; g.beginPath(); g.moveTo(px, py); g.lineTo(ex, ey); g.stroke();
         }
       }
     }
@@ -187,11 +195,14 @@ const TREE_LAMP_FRAG = `totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.
 // nothing on the line of sight), instead of the camera jumping in front of every tree
 const SEE_THROUGH = `
   if (uSeeT.w > 0.5) {
+    // a window that widens toward the hero and is taller than wide, so the whole body shows, not just the head;
+    // fully open in the middle (no leftover dots) and only dithered along its soft rim
     vec3 sa = cameraPosition, sb = uSeeT.xyz - sa; float st = clamp(dot(vWPos - sa, sb) / max(dot(sb, sb), 1e-4), 0.0, 1.0);
-    float sd = length(vWPos - sa - sb * st);
-    float occ = (1.0 - smoothstep(0.5, 1.1, sd)) * (1.0 - smoothstep(0.85, 0.97, st));
+    vec3 sdv = vWPos - sa - sb * st; sdv.y *= sdv.y > 0.0 ? 1.5 : 0.6;   // the hero hangs below the look-at point
+    float sd = length(sdv), srad = mix(0.3, 0.95, st);
+    float occ = (1.0 - smoothstep(srad, srad + 0.22, sd)) * (1.0 - smoothstep(0.9, 0.98, st));
     float dith = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    if (dith < occ * 0.9) discard;
+    if (dith < occ * 1.02) discard;
   }`;
 export function treeMaterials() {
   const mk = (map, tone) => {

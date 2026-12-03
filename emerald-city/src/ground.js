@@ -171,6 +171,24 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       col += vec3(0.020, 0.019, 0.017) * step(0.78, agg) * near * (1.0 - oil);
       rough = 0.86 - 0.12 * track - 0.22 * (agg - 0.5) - 0.18 * oil - 0.08 * tyre;
       bump = (n3 - 0.5) * 0.5;
+      // the street is resurfaced a block at a time and sun-faded unevenly: broad lighter and darker stretches
+      col *= 0.86 + 0.28 * vnoise(p * 0.028 + 50.0);
+      // utility cuts: rectangles of newer, darker asphalt with a glossy sealed seam round them
+      if (other > 12.6) {
+        vec2 cq = vec2(lon / 9.0, (lat + 21.0) / 3.5);
+        vec2 ch = hash22(floor(cq) + 17.0);
+        if (ch.x > 0.82) {
+          vec2 fq = fract(cq), lo = 0.06 + ch * 0.22, hi = 0.94 - ch.yx * 0.28;
+          float e = min(min(fq.x - lo.x, hi.x - fq.x) * 9.0, min(fq.y - lo.y, hi.y - fq.y) * 3.5);
+          float inR = step(0.0, e), seam = smoothstep(0.09, 0.0, abs(e));
+          col *= mix(1.0, 0.55 + 0.12 * ch.y, inR) * (1.0 - 0.6 * seam);
+          rough += 0.08 * inR - 0.15 * seam;
+        }
+      }
+      // tar snakes: wandering lines of crack sealant, black and shiny
+      float snake = smoothstep(0.04, 0.012, abs(vnoise(p * 0.5 + 21.0) - 0.5)) * smoothstep(0.42, 0.6, vnoise(p * 0.05 + 8.0)) * smoothstep(90.0, 15.0, camD);
+      col *= 1.0 - 0.6 * snake;
+      rough -= 0.12 * snake;
       float wear = 0.55 + 0.45 * smoothstep(0.25, 0.7, vnoise(p * 0.9 + 5.0));
       float paint = 0.0; vec3 pc = vec3(0.62);
       if (other > 12.6) {

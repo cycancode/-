@@ -3,6 +3,7 @@
 // Everything is flat quads with the detail drawn in the shader (pickets and board gaps are cut out analytically).
 import * as THREE from 'three';
 import { H, addCollider } from './world.js';
+import { groundMeshH } from './ground.js';
 import { patch } from './atmosphere.js';
 import { rng, lerp, splitInstanced } from './util.js';
 
@@ -22,17 +23,23 @@ export function createYards(placements) {
   const fence = (x0, z0, x1, z1, h, kind, solid = true) => {
     const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / 2.2)); if (len < 0.4) return;
     for (let i = 0; i < n; i++) {
-      const t0 = i / n, t1 = (i + 1) / n, ax = lerp(x0, x1, t0), az = lerp(z0, z1, t0), bx = lerp(x0, x1, t1), bz = lerp(z0, z1, t1), ay = H(ax, az) - 0.05, by = H(bx, bz) - 0.05;
+      const t0 = i / n, t1 = (i + 1) / n, ax = lerp(x0, x1, t0), az = lerp(z0, z1, t0), bx = lerp(x0, x1, t1), bz = lerp(z0, z1, t1), ay = Math.min(H(ax, az), groundMeshH(ax, az)) - 0.05, by = Math.min(H(bx, bz), groundMeshH(bx, bz)) - 0.05;
       quad([ax, ay, az], [bx, by, bz], [bx, by + h + 0.05, bz], [ax, ay + h + 0.05, az], [t0 * len, -0.05, t1 * len, h], kind);
     }
     if (solid) addCollider(Math.min(x0, x1) - 0.08, Math.min(z0, z1) - 0.08, Math.max(x0, x1) + 0.08, Math.max(z0, z1) + 0.08, Math.max(H(x0, z0), H(x1, z1)) + h);
   };
   // a slab lying on the ground (paths, patios), following the slope
   const slab = (x0, z0, x1, z1, kind, lift = 0.035) => {
-    const y = (x, z) => H(x, z) + lift;
     YARD_RECTS.push(x0, z0, x1, z1);
-    quad([x0, y(x0, z1), z1], [x1, y(x1, z1), z1], [x1, y(x1, z0), z0], [x0, y(x0, z0), z0], [0, 0, x1 - x0, z1 - z0], kind);
+    // laid in pieces about a metre across on the ground mesh as drawn, so no part of it sinks under a bulging triangle
+    const y = (x, z) => groundMeshH(x, z) + lift;
+    const nx = Math.max(1, Math.ceil((x1 - x0) / 1.0)), nz = Math.max(1, Math.ceil((z1 - z0) / 1.0));
+    for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) {
+      const sx0 = lerp(x0, x1, a / nx), sx1 = lerp(x0, x1, (a + 1) / nx), sz0 = lerp(z0, z1, b / nz), sz1 = lerp(z0, z1, (b + 1) / nz);
+      quad([sx0, y(sx0, sz1), sz1], [sx1, y(sx1, sz1), sz1], [sx1, y(sx1, sz0), sz0], [sx0, y(sx0, sz0), sz0], [sx0 - x0, z1 - sz1, sx1 - x0, z1 - sz0], kind);
+    }
   };
+
   const box = (cx, cz, w, d, y0, h, sideKind, topKind) => {
     const x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2, y1 = y0 + h;
     YARD_RECTS.push(x0, z0, x1, z1);

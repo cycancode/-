@@ -404,14 +404,51 @@ function createKerryPark() {
   for (let x = 125; x <= 175; x += 2) mb.box(x, y0 + 0.85, z + 1.9, 0.07, 1.1, 0.07);
   // the steel sculpture
   mb.set('color', 0.12, 0.10, 0.09);
-  mb.box(172, y0 + 2.4, z - 5, 3.2, 4.2, 0.5); mb.box(172, y0 + 5.0, z - 5, 0.5, 2.4, 3.0);
-  for (const bx of [128, 140, 160]) { mb.set('color', 0.22, 0.15, 0.10); mb.box(bx, y0 + 0.75, z - 3, 2.0, 0.1, 0.6); mb.box(bx, y0 + 1.1, z - 3.3, 2.0, 0.6, 0.08); mb.set('color', 0.1, 0.1, 0.1); mb.box(bx - 0.8, y0 + 0.5, z - 3, 0.1, 0.5, 0.5); mb.box(bx + 0.8, y0 + 0.5, z - 3, 0.1, 0.5, 0.5); }
+  // two weathering-steel frames, each a slab with a square opening, one standing across the other's top
+  const frame = (cx, cy, cz, w, h, t, ow, oh, alongZ) => {
+    const b = (dx, dy, sw, sh) => alongZ ? mb.box(cx, cy + dy, cz + dx, t, sh, sw) : mb.box(cx + dx, cy + dy, cz, sw, sh, t);
+    const side = (w - ow) / 2, top = (h - oh) / 2;
+    b(-(ow + side) / 2, 0, side, h); b((ow + side) / 2, 0, side, h);
+    b(0, (oh + top) / 2, ow, top); b(0, -(oh + top) / 2, ow, top);
+  };
+  mb.set('color', 0.15, 0.075, 0.045);
+  mb.box(172, y0 + 0.36, z - 5, 3.6, 0.12, 0.9);                       // steel base plate
+  frame(172, y0 + 2.5, z - 5, 3.2, 4.2, 0.32, 1.3, 1.7, false);
+  frame(172.4, y0 + 5.65, z - 5, 2.6, 2.1, 0.32, 1.0, 0.8, true);
+  // slatted park benches on cast-iron ends, facing the view
+  for (const bx of [128, 140, 160]) {
+    const base = new THREE.Matrix4().makeTranslation(bx, y0 + 0.3, z - 3);
+    mb.matrix(base);
+    for (let i = 0; i < 5; i++) { mb.set('color', 0.19 * (0.9 + 0.2 * ((i * 7) % 3) / 2), 0.11, 0.065); mb.box(0, 0.46, -0.20 + i * 0.1, 2.0, 0.03, 0.085); }
+    for (let i = 0; i < 4; i++) { mb.matrix(base.clone().multiply(new THREE.Matrix4().makeRotationX(0.22).setPosition(0, 0.60 + i * 0.105, -0.27 - i * 0.022))); mb.box(0, 0, 0, 2.0, 0.085, 0.028); }
+    mb.matrix(base); mb.set('color', 0.035, 0.035, 0.04);
+    for (const x of [-0.92, 0, 0.92]) {
+      mb.box(x, 0.22, 0.04, 0.05, 0.44, 0.05); mb.box(x, 0.22, -0.24, 0.05, 0.44, 0.05); mb.box(x, 0.44, -0.1, 0.05, 0.03, 0.5);
+      mb.matrix(base.clone().multiply(new THREE.Matrix4().makeRotationX(0.22).setPosition(x, 0.75, -0.33))); mb.box(0, 0, 0, 0.05, 0.5, 0.03); mb.matrix(base);
+    }
+    for (const x of [-0.92, 0.92]) { mb.box(x, 0.66, -0.05, 0.05, 0.03, 0.42); mb.box(x, 0.55, 0.14, 0.05, 0.22, 0.03); }
+    mb.matrix(null);
+  }
   addCollider(125, z + 1.5, 175, z + 2.4, y0 + 1.4);
   addCollider(125, z - 10, 175, z + 2, y0 + 0.3);                   // the terrace itself: something to stand on
   const mesh = new THREE.Mesh(mb.build(), patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.2 }), {
     // board-formed concrete on the terrace: grain, pour lines, panel joints, rain streaks under the coping
     frag: /* glsl */ `
-      float conc = step(0.2, diffuseColor.r);
+      float conc = step(0.2, diffuseColor.r) * step(diffuseColor.r - diffuseColor.b, 0.06);
+      // the bench slats: oiled hardwood, grain along the slat, weathered paler on top
+      float wood_ = step(0.06, diffuseColor.r - diffuseColor.b) * step(diffuseColor.r, 0.22) * step(0.09, diffuseColor.g);
+      if (wood_ > 0.5) {
+        float gr_ = vnoise(vec2(vWPos.x * 1.5, (vWPos.y + vWPos.z) * 60.0)) * 0.6 + vnoise(vec2(vWPos.x * 7.0, (vWPos.y + vWPos.z) * 140.0)) * 0.4;
+        diffuseColor.rgb *= (0.72 + 0.5 * gr_) * mix(1.0, 1.25, step(0.7, normalize(vWNrm).y));
+        roughnessFactor = 0.62;
+      }
+      // weathering steel: rust bloom and darker streaks running down
+      float rust_ = step(0.13, diffuseColor.r) * step(diffuseColor.r, 0.17) * step(diffuseColor.b, 0.05);
+      if (rust_ > 0.5) {
+        float rs_ = vnoise(vWPos.xz * 3.0 + vWPos.y * 2.5) * 0.5 + vnoise(vec2(vWPos.x + vWPos.z, vWPos.y * 0.6) * 4.0) * 0.5;
+        diffuseColor.rgb = mix(vec3(0.09, 0.045, 0.03), vec3(0.22, 0.10, 0.045), rs_);
+        roughnessFactor = 0.85; metalnessFactor = 0.0;
+      }
       vec3 wn_ = normalize(vWNrm); float wall_ = 1.0 - abs(wn_.y);
       vec4 dt_ = triDetail(vWPos, wn_, 1.4);
       float along_ = abs(wn_.x) > abs(wn_.z) ? vWPos.z : vWPos.x;

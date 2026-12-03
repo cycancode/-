@@ -318,7 +318,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     bool faceX = abs(gNb.x) > abs(gNb.z);                 // a wall facing east or west runs along z
     float alongA = faceX ? p.y : p.x;
     float rn = vnoise(vec2(alongA * 0.5, vWPos.y * 0.8));
-    float rk = resid * smoothstep(0.90, 0.78, gNb.y + 0.06 * rn);
+    float rk = resid * smoothstep(0.90, 0.78, gNb.y + 0.06 * rn) * (1.0 - kerryLawn * smoothstep(15.0, 16.0, dRoad));   // Kerry's own banks are lawn
     if (rk > 0.0) {
       vec2 rq = vec2(alongA, vWPos.y * 1.35) / 0.95;
       vec2 ri = floor(rq), rf = fract(rq);
@@ -348,8 +348,8 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       stone *= mix(1.0, 0.45 + 0.55 * smoothstep(0.0, 0.3, edge), rAA);
       stone = mix(stone, vec3(0.010, 0.011, 0.008), gap * 0.95);
       // ivy and long grass spill over the top course only
-      float spill = smoothstep(14.0, 14.6, dRoad + 0.9 * (vnoise(rq * 1.3) - 0.5)) * step(0.6, gNb.y);
-      stone = mix(stone, vec3(0.035, 0.075, 0.025) * (0.7 + 0.6 * n3), spill * 0.85);
+      float spill = max(smoothstep(0.80, 0.88, gNb.y + 0.06 * (vnoise(rq * 1.3) - 0.5)), smoothstep(14.0, 14.6, dRoad + 0.9 * (vnoise(rq * 1.3) - 0.5)) * step(0.6, gNb.y));
+      stone = mix(stone, vec3(0.035, 0.075, 0.025) * (0.7 + 0.6 * n3), spill);
       col = mix(col, mix(vec3(0.16, 0.155, 0.14), stone, rAA), rk);
       // each boulder bulges: tilt the normal across it along the wall
       vec3 rT = faceX ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);

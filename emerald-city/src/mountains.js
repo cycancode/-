@@ -37,13 +37,35 @@ const mountainMat = () => new THREE.ShaderMaterial({
       if (nearK > 0.01) gr += qg(p * 0.09, 0.35) * 0.32 * nearK;
       if (closeK > 0.01) gr += qg(p * 0.55, 0.35) * 0.16 * closeK;
       vec3 nn = normalize(n + vec3(qn(p * 0.006) - 0.5, 0.0, qn(p * 0.006 + 40.0) - 0.5) * 0.55 - vec3(gr.x, 0.0, gr.y));
+      // Rainier's anatomy: glaciers pour off the summit dome in every direction, split by dark rock cleavers that run
+      // down the fall line; each ice stream carries a medial moraine and breaks into crevasses where it steepens
+      vec2 rq = p - vec2(${RAINIER.x.toFixed(1)}, ${RAINIER.z.toFixed(1)});
+      float rr = length(rq) / ${RAINIER.r.toFixed(1)}, onR = step(rr, 1.0);
+      float ang = atan(rq.y, rq.x) / 6.28318;
+      float wob = (qn(vec2(rr * 9.0, ang * 3.0)) - 0.5) * 0.09 + (qn(vec2(rr * 30.0, ang * 11.0 + 4.0)) - 0.5) * 0.025;
+      float ribs = fract(ang * 13.0 + wob * 13.0 + 0.37 * qn(vec2(ang * 5.0, 2.0)));
+      float ribW = 0.14 + 0.12 * qn(vec2(floor(ang * 13.0 + wob * 13.0), 9.0));
+      float ribD = abs(ribs - 0.5) * 2.0;                                                // 1 at the cleaver crest
+      float cleaver = smoothstep(1.0 - ribW, 1.0 - ribW * 0.35, ribD) * smoothstep(0.05, 0.14, rr) * smoothstep(0.78, 0.5, rr) * onR * smoothstep(0.25, 0.6, qn(vec2(rr * 7.0, ang * 13.0 + 3.0)) + 0.3);
+      // the cleaver stands proud: tilt the normal toward its flanks
+      vec2 tang = normalize(vec2(-rq.y, rq.x) + 1e-3);
+      float side = sign(ribs - 0.5);
+      // on the mountain the ice is combed downhill: swap most of the blotchy relief for ridges along the fall line
+      vec3 iso = nn - n;
+      float comb = (qn(vec2(rr * 16.0, ang * 240.0)) - 0.5) * 0.30 + (qn(vec2(rr * 60.0, ang * 900.0)) - 0.5) * 0.12 * nearK;
+      nn = normalize(mix(nn, n + iso * 0.35 + vec3(tang.x, 0.0, tang.y) * comb, onR * smoothstep(0.04, 0.1, rr)));
+      nn = normalize(nn + vec3(tang.x, 0.0, tang.y) * side * cleaver * 0.45 * macro);
       float slopeD = 1.0 - nn.y;
+      float moraine = smoothstep(0.035, 0.0, abs(ribD - 0.02 - 0.03 * qn(vec2(rr * 40.0, ang * 13.0)))) * smoothstep(0.08, 0.2, rr) * smoothstep(0.7, 0.45, rr) * onR;
+      float icefall = smoothstep(0.5, 0.0, abs(fract(rr * 18.0 + wob * 6.0) - 0.5)) * smoothstep(0.55, 0.8, qn(vec2(ang * 40.0, rr * 6.0)));
+      float crevR = smoothstep(0.08, 0.0, abs(fract(rr * 260.0 + qn(vec2(ang * 300.0, rr * 30.0)) * 2.5) - 0.5)) * icefall * onR * smoothstep(5000.0, 600.0, cd) * (1.0 - cleaver);
       float snowLine = 0.34 + (dn - 0.5) * 0.22;
       // snow holds by altitude and lets go on steep ground; the edge is ragged, not a contour line
       float snow = smoothstep(snowLine - 0.05, snowLine + 0.08, h - slope * 0.42 + (fine - 0.5) * 0.05 + (d2 - 0.5) * 0.05 + (d3 - 0.5) * 0.025 * nearK);
       // dark cleavers and rock bands breaking through the ice
       float crag = smoothstep(0.46, 0.66, qn(p * 0.0042 + 2.0) * qn(p * 0.0125 + 7.0) * 2.4 + slope * 0.95) * (1.0 - smoothstep(0.52, 0.86, h));
       snow *= 1.0 - crag * 0.66;
+      snow *= 1.0 - cleaver * 0.85;
       // up close, snow only holds on the gentler micro-facets
       snow *= mix(1.0, smoothstep(0.66, 0.34, slopeD + (d2 - 0.5) * 0.22), nearK * 0.85);
       float tree = smoothstep(0.20, 0.13, h + (dn - 0.5) * 0.1);
@@ -67,6 +89,9 @@ const mountainMat = () => new THREE.ShaderMaterial({
       float flow = vnoise(vec2(dot(p, fl) * 0.022, dot(p, vec2(-fl.y, fl.x)) * 0.0035) + 5.0);
       float crev = smoothstep(0.045, 0.0, abs(flow - 0.5)) * smoothstep(0.10, 0.24, slope) * (1.0 - smoothstep(0.46, 0.62, slope)) * smoothstep(6000.0, 900.0, cd);
       snowC = mix(snowC, vec3(0.08, 0.26, 0.42), crev * 0.85);
+      snowC = mix(snowC, vec3(0.10, 0.28, 0.44), crevR * 0.8);
+      snowC = mix(snowC, vec3(0.22, 0.20, 0.19), moraine * 0.55);                         // medial moraine: a grey stripe down the ice
+      snowC *= 1.0 - 0.10 * icefall * onR;                                                // broken, shadowed ice in the icefalls
       alb = mix(alb, snowC, snow);
       float ndl = max(dot(nn, uLightDir), 0.0);
       float wrap = max(dot(nn, uLightDir) * 0.5 + 0.5, 0.0);

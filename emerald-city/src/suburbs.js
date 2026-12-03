@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { H } from './world.js';
 import { patch } from './atmosphere.js';
 import { splitInstanced } from './util.js';
+import { nearBridge } from './bridges.js';
 
 // --- JS twins of the GLSL noise used by the ground shader (util.js NOISE_GLSL) ---
 const fr = (x) => x - Math.floor(x);
@@ -54,7 +55,7 @@ export function suburbPlacements(maxR = 4200) {
         let x = tx, z = tz;
         for (let it = 0; it < 6; it++) { const [wx, wz] = warp(x, z); x += tx - wx; z += tz - wz; }
         const [wx, wz] = warp(x, z); if (Math.abs(wx - tx) > 0.5 || Math.abs(wz - tz) > 0.5) continue;
-        if (inGrid(x, z)) continue;
+        if (inGrid(x, z) || nearBridge(x, z, 24)) continue;
         const indus = indusAt(x, z); if ((indus > 0.5) !== big) continue;
         const hgt = H(x, z);
         const dC = Math.hypot(x - cx, z - cz);

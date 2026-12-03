@@ -5,6 +5,7 @@ import { createMountains } from './mountains.js';
 import { createWater } from './water.js';
 import { createCity } from './buildings.js';
 import { createSuburbs } from './suburbs.js';
+import { createBridges } from './bridges.js';
 import { createNeedle } from './needle.js';
 import { createProps, createRain, glowU } from './props.js';
 import { Player, CameraRig } from './vehicle.js';
@@ -81,7 +82,7 @@ function boot() {
   const mtn = createMountains();
   scene.add(createGround(), mtn.group, createWater());
   const city = createCity(); scene.add(city.group);
-  const suburbs = createSuburbs(); scene.add(suburbs);
+  const suburbs = createSuburbs(); scene.add(suburbs, createBridges());
   const needle = createNeedle(); scene.add(needle.group);
   const props = createProps(city, needle); scene.add(props.group);
   const rain = createRain(); scene.add(rain);

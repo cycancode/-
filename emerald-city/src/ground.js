@@ -2,6 +2,7 @@
 // crosswalks, sidewalks, puddles, lawns, and analytically reflected street lamps.
 import * as THREE from 'three';
 import { H, WORLD_GLSL, SHOPS } from './world.js';
+import { approachGLSL } from './bridges.js';
 import { patch } from './atmosphere.js';
 
 function axis(lo, hi, step, far) {
@@ -48,7 +49,7 @@ export function createGround() {
 
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
   patch(mat, {
-    fragPars: WORLD_GLSL + /* glsl */ `
+    fragPars: WORLD_GLSL + approachGLSL() + /* glsl */ `
 float aaStripe(float d, float w){ float fw = fwidth(d) * 0.75 + 1e-4; return 1.0 - smoothstep(w - fw, w + fw, abs(d)); }
 // turf: lush and thin clumps, sun-bleached patches, clover drifts. base = (dark, light) grass colours, k = how much of the variation to use
 vec3 turf(vec2 p, vec3 lo, vec3 hi, float n1, float n3, float gd, float camD){
@@ -339,6 +340,16 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     sub = mix(sub, vec3(0.20, 0.195, 0.185), walkM);
     sub = mix(sub, vec3(0.055, 0.055, 0.06), roadM);
     sub = mix(sub, vec3(0.5), roadM * (1.0 - smoothstep(0.12, 0.12 + mpp * 0.5, rd2)) * smoothstep(8.0, 2.0, mpp) * 0.5);
+    // the lake bridges' approach roads, running inland from each end
+    float blz; float brM = bridgeRoad(p, blz);
+    if (brM > 0.5) {
+      float hw = blz < 14.0 ? 1.0 : 0.0;
+      vec3 bc = vec3(0.065, 0.065, 0.07) * (0.85 + 0.3 * vnoise(p * 0.4));
+      float lines = smoothstep(0.15 + mpp, 0.15, abs(blz - 1.4)) + smoothstep(0.15 + mpp, 0.15, abs(blz - 12.0)) * step(0.5, fract(p.x / 12.0));
+      bc += vec3(0.55, 0.53, 0.48) * clamp(lines, 0.0, 1.0) * smoothstep(3.0, 0.5, mpp);
+      vec3 shoulderC = vec3(0.18, 0.18, 0.17);
+      sub = mix(mix(shoulderC, sub, smoothstep(17.0, 19.0, blz)), bc, smoothstep(15.5, 14.5, blz));
+    }
     // from far away: neighbourhood-scale mottling and the arterial grid still read
     float hood = fbm3(p * 0.0021 + 9.0);
     vec3 subAvg = mix(vec3(0.085, 0.10, 0.075), vec3(0.165, 0.16, 0.15), smoothstep(0.35, 0.65, hood));

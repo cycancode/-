@@ -164,10 +164,16 @@ export function createSuburbs() {
       // behind the glass: a dark room, or curtains drawn part-way in a pale fabric
       float curt = step(0.5, hash21(vec2(floor(along / 2.6), sto) + hid + 3.0)) * step(0.17 - 0.08 * hash21(hid + sto), abs(fx - 0.5) + 0.0);
       vec3 inside = mix(vec3(0.05, 0.06, 0.07), vec3(0.42, 0.38, 0.32) * (0.7 + 0.3 * wid), curt * 0.8);
-      vec3 wall = diffuseColor.rgb * (0.9 + 0.1 * step(0.5, fract(hy * 5.0))) * (1.0 - 0.12 * smoothstep(0.75, 1.0, fract(hy * 5.0)));
+      float sidK = 1.0 - smoothstep(0.25, 0.6, fwidth(hy * 5.0));                   // clapboard courses, faded once under a pixel
+      vec3 wall = diffuseColor.rgb * mix(0.94, (0.9 + 0.1 * step(0.5, fract(hy * 5.0))) * (1.0 - 0.12 * smoothstep(0.75, 1.0, fract(hy * 5.0))), sidK);
       vec3 trimC = vec3(0.86, 0.85, 0.80);
       vec3 shutC = hash21(hid + 6.0) < 0.5 ? vec3(0.06, 0.12, 0.08) : vec3(0.05, 0.07, 0.12);
       vec3 doorC = vec3[4](vec3(0.40, 0.06, 0.05), vec3(0.06, 0.14, 0.10), vec3(0.08, 0.10, 0.20), vec3(0.30, 0.20, 0.12))[int(hash21(hid + 8.0) * 3.99)];
+      // the fine work (frames, glazing bars, shutters) only while a window is ten pixels or more; seen edge-on it
+      // would break into jagged slivers
+      float cellPx = fwidth(along) / 2.6 + fwidth(hy) / 2.8;
+      float fineK = 1.0 - smoothstep(0.06, 0.16, cellPx);
+      mun *= fineK; shut *= fineK; trimA *= fineK; doorTrim *= fineK;
       vec3 near = wall;
       near = mix(near, shutC * (0.8 + 0.2 * step(0.5, fract(fy * 22.0))), shut);
       near = mix(near, trimC, clamp(trimA + doorTrim, 0.0, 1.0));

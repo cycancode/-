@@ -195,8 +195,17 @@ const FACADE_FRAG = /* glsl */ `
     float shop = 0.6 + 0.5 * step(0.5, fract(hp.x * 2.0 + rh)) * step(hp.y, 0.55) + 0.4 * step(0.72, hp.y);
     vec3 interior = roomTint * shadeR * fit * (lit * (store ? 0.40 * shop : 0.42) + (uAmb.g * 0.9 + uLightCol.g * 0.04) * 0.35);
     // far away a tower is not evenly lit: whole floors and corners of floors are on or off, in patches larger than a pixel
-    float patchLit = smoothstep(0.38, 0.70, vnoise(vec2(u / (bw * 9.0), v / floorH) + seed * 13.0)) * (0.55 + 0.45 * vnoise(vec2(u / (bw * 2.5), v / (floorH * 0.8)) + seed * 7.0));
-    vec3 tintAvg = mix(vec3(1.0, 0.80, 0.56), vec3(0.80, 0.90, 1.0), smoothstep(0.4, 0.6, vnoise(vec2(u / (bw * 12.0), v / (floorH * 3.0)) + seed * 3.0)));
+    // ...and they go on in rectangles: a floor, or a section of a floor between cores, never a soft blob across storeys
+    // (smooth noise here read as camouflage). Once a storey is under a pixel or so, settle to the average.
+    float cpp = fwidth(u) / bw + fwidth(v) / floorH;
+    float flr = floor(v / floorH), sec = floor(u / (bw * 7.0));
+    float floorOn = hash21(vec2(flr, seed * 3.7));                          // some companies keep whole floors lit
+    float secOn = hash21(vec2(sec, flr) + seed * 13.0);
+    float patchQ = max(step(0.76, floorOn), step(0.64, secOn)) * (0.6 + 0.4 * hash21(vec2(sec, flr) + seed * 5.0));
+    // inside a lit strip the windows still differ (blinds, desks, a dark meeting room), as long as a window is near a pixel
+    patchQ *= mix(0.45 + 0.75 * hash21(vec2(floor(u / bw), flr) + seed), 1.0, smoothstep(0.5, 1.4, cpp));
+    float patchLit = mix(patchQ, 0.36, smoothstep(0.9, 2.2, cpp));
+    vec3 tintAvg = mix(vec3(1.0, 0.70, 0.40), vec3(0.74, 0.88, 1.0), step(0.62, hash21(vec2(sec, flr) + seed * 3.0)));
     vec3 interiorAvg = tintAvg * 0.5 * (litAvg * mix(0.05, 3.0, patchLit) * mix(1.0, 0.55, uNight) + uAmb.g * 0.3);
     interior = mix(interior, interiorAvg, lod);
     float F = 0.06 + 0.94 * pow(1.0 - max(dot(-vdir, Nw), 0.0), 5.0);
@@ -242,9 +251,13 @@ const FACADE_FRAG = /* glsl */ `
     gAmbOcc = mix(0.60, 1.0, smoothstep(0.0, 45.0, v));
     // lit windows of the mirrored skyline at night
     // by day the mirror shows the buildings across the street: sunlit stone and a grid of their windows
-    vec3 oppo = mix(vec3(0.44, 0.41, 0.37), vec3(0.22, 0.26, 0.31), step(0.5, fract(az * 3.0 + seed * 0.61))) * (uLightCol * 0.30 * smoothstep(-0.05, 0.25, uLightDir.y) + uAmb * 0.45);
+    // the facades across the street alternate stone and glass, but softly: a hard switch, jittered pane by pane, breaks a
+    // curtain wall into camouflage blotches from a distance
+    float oz = fract(az * 3.0 + seed * 0.61);
+    float oppoK = smoothstep(0.30, 0.50, oz) * smoothstep(0.98, 0.80, oz);
+    vec3 oppo = mix(vec3(0.40, 0.375, 0.345), vec3(0.24, 0.27, 0.31), mix(oppoK, 0.5, lod * 0.7)) * (uLightCol * 0.30 * smoothstep(-0.05, 0.25, uLightDir.y) + uAmb * 0.45);
     float ogrid = 0.93 + 0.07 * smoothstep(0.25, 0.4, abs(fract(az * 61.0) - 0.5)) * smoothstep(0.2, 0.35, abs(fract(R.y * 47.0) - 0.5)) * (1.0 - lod);
-    oppo *= 0.55 + 0.9 * vnoise(vec2(az * 5.0 + seed, R.y * 2.0));
+    oppo *= mix(0.72 + 0.56 * vnoise(vec2(az * 5.0 + seed, R.y * 2.0)), 1.0, lod * 0.6);
     // shop glass is clear: it shows the shop, with only a ghost of the street on it
     totalEmissiveRadiance += oppo * ogrid * occl * glass * (1.0 - blind) * (gcol * 1.4 + F) * smoothstep(-0.35, 0.0, R.y) * (store ? 0.22 : 1.0);
     totalEmissiveRadiance += vec3(1.0, 0.8, 0.55) * occl * glass * uNight * 0.05 * smoothstep(0.55, 0.7, vnoise(vec2(az * 40.0, R.y * 60.0))) * (1.0 - lod);

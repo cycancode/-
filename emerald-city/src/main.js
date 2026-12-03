@@ -28,11 +28,13 @@ import { Sound } from './audio.js';
 import { H, groundHeight, KERRY, NEEDLE, WHEEL, RAINIER } from './world.js';
 import { clamp, damp, lerp, smoothstep } from './util.js';
 import { bootViewer } from './viewer.js';
+import { createFlyover } from './flyover.js';
 import { loadAssets } from './assets.gen.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const SHOT = params.has('shot');
+const CAPTURE = +(params.get('flycap') || 0);      // frames per second of a recorded drone flight (fixed time step)
 const NORENDER = params.has('norender');      // automated playthroughs: run the game, skip the drawing
 
 const PRESETS = [
@@ -163,8 +165,11 @@ function boot() {
     state.mode = m;
     $('title').classList.toggle('gone', m !== 'title');
     $('hud').hidden = false; $('hud').classList.toggle('off', !playing(m) || !state.hudOn);
-    $('photo').hidden = m !== 'photo';
-    $('touch').hidden = !(playing(m) && touchDevice); state.touchKey = '';
+    $('photo').hidden = m !== 'photo' || !state.hudOn;
+    $('fly').hidden = m !== 'flyover'; $('fly').classList.remove('cap');
+    if (m === 'photo') { $('photo').textContent = touchDevice ? '拍照模式 · 拖动看 · 摇杆移动 · 升 / 降 · 退出' : '拍照模式 · 拖动或移动鼠标看 · WASD 移动 · Q/E 升降 · 滚轮缩放 · P 退出'; $('photo').style.opacity = '1'; state.photoHintT = 6; }
+    // photo mode on a phone keeps the stick and buttons: they move the camera and lead back out
+    $('touch').hidden = !((playing(m) || m === 'photo') && touchDevice); state.touchKey = '';
     if (m !== 'walk' && m !== 'photo' && m !== 'title') walker.root.visible = false;
     if (playing(m)) { sound.start(); canvas.focus(); hud.lastDistrict = ''; hud.tick = 0; hud.quiet = true; }
     if (m === 'drive') rig.snap();
@@ -240,6 +245,34 @@ function boot() {
     startDrive();
   }
   // the main way in: on foot on the waterfront, car parked beside you, first objective a few steps away
+  // ---- "fly over Seattle": the scripted drone flight ----
+  const flyover = createFlyover();
+  function startFlyover(at = 0) {
+    state.flySaved = { hour: state.hour, hourTarget: state.hourTarget, rain: state.rainTarget };
+    state.flyT = at; flyover.reset(); setRain(0); state.rain = 0; atm.setWeather(0);
+    walker.root.visible = false; diver.root.visible = false;
+    setMode('flyover'); sound.start(); state.flyStartAt = performance.now();
+    $('fly-skip').textContent = touchDevice ? '轻点屏幕跳过' : state.dev === 'pad' ? '按任意键跳过' : '按任意键或点击跳过';
+  }
+  function endFlyover() {
+    const s = state.flySaved; state.flySaved = null;
+    if (s) { state.hour = state.hourTarget = s.hour; atm.setTime(state.hour); if (s.rain > 0.5) setRain(1); }
+    setMode('title');
+  }
+  function flyoverCamera(dt) {
+    state.flyT += CAPTURE ? 1 / CAPTURE : dt;
+    const T = state.flyT;
+    if (T >= flyover.END && !SHOT) { endFlyover(); return 0; }
+    const f = flyover.sample(Math.min(T, flyover.END), CAPTURE ? 1 / CAPTURE : dt);
+    state.hour = state.hourTarget = f.hour; atm.setTime(f.hour);
+    camera.position.copy(f.pos); camera.up.set(0, 1, 0);
+    _a.copy(f.pos).add(f.look); camera.lookAt(_a); camera.rotateZ(f.roll);
+    camera.fov = f.fov; camera.updateProjectionMatrix();
+    state.flySpeed = f.speed;
+    const cap = $('fly-cap');
+    if (f.cap) { if (cap.dataset.a !== f.cap.a) { cap.dataset.a = f.cap.a; $('fly-a').textContent = f.cap.a; $('fly-b').textContent = f.cap.b; } cap.style.opacity = f.cap.o.toFixed(3); } else cap.style.opacity = '0';
+    return Math.min(1, T / 0.7, (flyover.END - T) / 1.2 + (SHOT ? 1 : 0));
+  }
   function startGame() { const s = SPOTS[3]; player.place(s.x, s.z, 0); startWalk(-14.5, 558.5, -1.75); lockPointer(); }
   const syncStart = () => { $('b-start').firstChild.textContent = story.i > 0 && !story.finished ? '继续游戏' : '开始游戏'; $('b-start-sub').textContent = story.finished ? '主线已完成 · 城市随便逛' : story.i > 0 ? `主线第 ${story.i + 1}/${story.steps.length} 步 · 从海滨出发` : '从海滨出发 · 跟着雷达走'; };
   syncStart();
@@ -248,6 +281,7 @@ function boot() {
   $('b-fly').addEventListener('click', () => { startFly(0); lockPointer(); });
   $('b-dive').addEventListener('click', () => { startDive(0); lockPointer(); });
   $('b-photo').addEventListener('click', () => { setMode('photo'); lockPointer(); });
+  $('b-flyover').addEventListener('click', () => startFlyover());
   $('b-help').addEventListener('click', () => openControls());
 
   // ---------- input ----------
@@ -352,13 +386,14 @@ function boot() {
   // ---- every action, from any device ----
   function press(k) {
     const m = state.mode, ov = overlay();
+    if (m === 'flyover' && !ov) { endFlyover(); return; }
     if (ov) {
       const recent = performance.now() - (state.lockLostAt || 0) < 300;      // the Esc that released the cursor is not also a "close"
       if ((k === 'Escape' && !recent) || ((k === 'KeyM' || k === 'Tab') && ov === 'map')) closeTop();
       return;
     }
     if (m === 'title') {
-      if (k === 'Enter' || k === 'Space') startGame(); else if (k === 'KeyG') { startFly(0); lockPointer(); } else if (k === 'KeyJ') { startDive(0); lockPointer(); }
+      if (k === 'Enter' || k === 'Space') startGame(); else if (k === 'KeyV') startFlyover(); else if (k === 'KeyG') { startFly(0); lockPointer(); } else if (k === 'KeyJ') { startDive(0); lockPointer(); }
       else if (k === 'KeyF' || k === 'KeyE') { startWalk(); lockPointer(); } else if (k === 'KeyP') setMode('photo'); else if (k === 'KeyT') setPreset(state.preset + 1); else if (k === 'KeyN') setRain(state.rainTarget > 0.5 ? 0 : 1);
       return;
     }
@@ -368,7 +403,7 @@ function boot() {
     else if (k === 'KeyN') setRain(state.rainTarget > 0.5 ? 0 : 1);
     else if (k === 'KeyP') setMode(m === 'photo' ? state.prev : 'photo');
     else if (k === 'KeyH') { if (hud.keysOn) hud.hideKeys(); else if (playing(m)) showKeys(keyMode(), 0); }
-    else if (k === 'KeyU') { state.hudOn = !state.hudOn; $('hud').classList.toggle('off', !state.hudOn || !playing(state.mode)); }
+    else if (k === 'KeyU') { state.hudOn = !state.hudOn; $('hud').classList.toggle('off', !state.hudOn || !playing(state.mode)); $('photo').hidden = state.mode !== 'photo' || !state.hudOn; }
     else if (k === 'KeyO') { state.perf = !state.perf; $('perf').hidden = !state.perf; }
     else if (k === 'KeyZ') { state.slow = !state.slow; hud.say(state.slow ? '慢动作' : '正常速度'); }
     else if ((k === 'KeyF' || k === 'KeyE') && m !== 'photo') { if (m === 'dive' && diver.state === 'landed') backToCar(); else useKey(); }
@@ -437,15 +472,16 @@ function boot() {
   tbtn('t-a', () => { touch.a = 1; const m = state.mode; if (m === 'walk') walker.input.jump = true; else if (m === 'fly') startDive(-1); else if (m === 'dive') { if (diver.state === 'landed') walkFromLanding(); else deployEdge = true; } }, () => { touch.a = 0; });
   tbtn('t-boost', () => { touch.boost = 1; }, () => { touch.boost = 0; });
   tbtn('t-brk', () => { touch.brk = 1; }, () => { touch.brk = 0; });
-  tbtn('t-use', () => press('KeyF'));
+  tbtn('t-use', () => press(state.mode === 'photo' ? 'KeyP' : 'KeyF'));
   tbtn('t-menu', () => openPause());
   tbtn('t-map', () => openMap());
   function syncTouch() {
     const m = state.mode, landed = m === 'dive' && diver.state === 'landed';
-    const a = m === 'walk' ? '跳' : m === 'drive' ? '手刹' : m === 'fly' ? '跳伞' : landed ? '步行' : diver.state === 'freefall' ? '开伞' : '';
-    const boost = m === 'walk' ? '冲刺' : m === 'drive' ? '氮气' : m === 'fly' ? '油门+' : '';
-    const brk = m === 'drive' ? '刹车' : m === 'fly' ? '油门−' : '';
-    const use = m === 'walk' && nearCar() && walker.onGround ? '上车' : m === 'drive' && Math.abs(player.vf) < 3.5 ? '下车' : landed ? '回到车上' : '';
+    const ph = m === 'photo';
+    const a = ph ? '升' : m === 'walk' ? '跳' : m === 'drive' ? '手刹' : m === 'fly' ? '跳伞' : landed ? '步行' : diver.state === 'freefall' ? '开伞' : '';
+    const boost = ph ? '快移' : m === 'walk' ? '冲刺' : m === 'drive' ? '氮气' : m === 'fly' ? '油门+' : '';
+    const brk = ph ? '降' : m === 'drive' ? '刹车' : m === 'fly' ? '油门−' : '';
+    const use = ph ? '退出' : m === 'walk' && nearCar() && walker.onGround ? '上车' : m === 'drive' && Math.abs(player.vf) < 3.5 ? '下车' : landed ? '回到车上' : '';
     const key = [a, boost, brk, use].join('|'); if (key === state.touchKey) return; state.touchKey = key;
     for (const [id, t] of [['t-a', a], ['t-boost', boost], ['t-brk', brk], ['t-use', use]]) { $(id).hidden = !t; $(id).textContent = t; }
   }
@@ -454,6 +490,7 @@ function boot() {
   let drag = null;
   canvas.addEventListener('pointerdown', (e) => {
     canvas.focus();
+    if (state.mode === 'flyover') { if (performance.now() - (state.flyStartAt || 0) > 600) endFlyover(); return; }
     if (e.pointerType === 'mouse') { state.dev = 'kb'; if (playing(state.mode) || state.mode === 'photo') lockPointer(); if (document.pointerLockElement === canvas) return; }
     else state.dev = 'touch';
     drag = { x: e.clientX, y: e.clientY, id: e.pointerId }; canvas.setPointerCapture?.(e.pointerId);
@@ -494,12 +531,13 @@ function boot() {
     return Math.min(1, state.shotT / 1.2, (s.dur - state.shotT) / 0.9);
   }
   function photoCamera(dt) {
-    const sp = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 160 : 22) * dt;
+    const sp = (keys.has('ShiftLeft') || keys.has('ShiftRight') || touch.boost ? 160 : 22) * dt;
     const fx = -Math.sin(fly.yaw) * Math.cos(fly.pitch), fy = Math.sin(fly.pitch), fz = -Math.cos(fly.yaw) * Math.cos(fly.pitch);
     const rx = Math.cos(fly.yaw), rz = -Math.sin(fly.yaw);
-    const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
-    const r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
-    const u = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
+    const sx = state.paused ? 0 : stick.x, sy = state.paused ? 0 : stick.y;
+    const f = clamp((keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) + sy, -1, 1);
+    const r = clamp((keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) + sx, -1, 1);
+    const u = clamp((keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0) + touch.a - touch.brk, -1, 1);
     fly.pos.x += (fx * f + rx * r) * sp; fly.pos.y += (fy * f + u) * sp; fly.pos.z += (fz * f + rz * r) * sp;
     fly.pos.y = Math.max(fly.pos.y, Math.max(groundHeight(fly.pos.x, fly.pos.z), 0) + 0.6);
     camera.up.set(0, 1, 0);
@@ -536,9 +574,12 @@ function boot() {
   const hudO = { x: 0, z: 0, heading: 0, big: 0, unit: 'MPH', chip: 'N', sub: '', air: false, range: 420, target: null, label: '' };
   function frame(now) {
     requestAnimationFrame(frame);
+    // recording a flight: advance exactly one film frame per request, however long the drawing takes
+    if (CAPTURE) { if (!(window.__capReq > 0)) return; window.__capReq--; }
     renderer.info.reset();
     let dt = Math.min((now - last) / 1000, 0.05); last = now;
     if (SHOT) dt = 1 / 30;
+    if (CAPTURE) dt = 1 / CAPTURE;
     state.time += dt; const mode = state.mode;
     if (!SHOT && !NORENDER && pad.poll()) state.dev = 'pad';
     const sdt = state.paused ? 0 : dt * (state.slow ? 0.22 : 1);
@@ -592,6 +633,7 @@ function boot() {
     // right stick looks around, like the mouse
     if (P.rx || P.ry) look(P.rx * 820 * dt, P.ry * 620 * dt);
     if (touchDevice && frames % 6 === 0) syncTouch();
+    if (state.photoHintT > 0) { state.photoHintT -= dt; if (state.photoHintT <= 0) $('photo').style.opacity = '0'; }
     if (state.coachT > 0) { state.coachT -= dt; if (state.coachT <= 0 || !playing(mode)) { state.coachT = 0; $('coach-stick').classList.remove('on'); $('coach-look').classList.remove('on'); } }
     if (frames % 20 === 0) {
       // the card and the title hint speak for whatever device was used last
@@ -659,6 +701,7 @@ function boot() {
     player.spot.intensity = 260 * smoothstep(0.25, 0.7, U.uNight.value);
     if (mode === 'fly') sound.update({ vf: 14 + plane.rpm * 40, throttle: plane.throttle, slip: plane.spray * 6 }, state.rain, true, plane.speed * 0.8);
     else if (mode === 'dive') sound.update({ vf: 0, throttle: 0, slip: 0 }, state.rain, false, diver.state === 'landed' ? 2 : diver.speed * (diver.state === 'freefall' ? 1.5 : 0.9));
+    else if (mode === 'flyover') sound.update({ vf: 0, throttle: 0, slip: 0 }, 0, false, (state.flySpeed || 0) * 0.6);
     else if (mode === 'walk') sound.update({ vf: 0, throttle: 0, slip: 0 }, state.rain, false, 2 + (walker.onGround ? 0 : Math.abs(walker.vel.y) + walker.speed));
     else sound.update(player, state.rain, mode === 'drive');
 
@@ -667,6 +710,7 @@ function boot() {
     if (params.has('cam')) { const c = params.get('cam').split(',').map(Number); camera.position.set(c[0], c[1], c[2]); camera.up.set(0, 1, 0); camera.lookAt(c[3], c[4], c[5]); camera.fov = c[6] || 50; camera.updateProjectionMatrix(); }
     else if (params.has('carcam')) { const c = params.get('carcam').split(',').map(Number); const tp = mode === 'fly' ? plane.pos : mode === 'dive' ? diver.pos : mode === 'walk' ? walker.pos : _b.copy(player.pos).setY(player.y); camera.up.set(0, 1, 0); camera.position.set(tp.x + c[0], tp.y + c[1], tp.z + c[2]); camera.lookAt(tp.x, tp.y + (c[4] || 0.7), tp.z); camera.fov = c[3] || 40; camera.updateProjectionMatrix(); }
     else if (mode === 'title') fade = titleCamera(dt);
+    else if (mode === 'flyover') fade = flyoverCamera(dt);
     else if (mode === 'photo') photoCamera(dt);
     else if (mode === 'fly') flyCam.update(dt, plane);
     else if (mode === 'dive') diveCam.update(dt, diver);
@@ -712,6 +756,9 @@ function boot() {
     u.uExposure.value = atm.exposure; u.uTime.value = t; u.uRain.value = state.rain * (playing(mode) ? 0.55 : 0.25);
     u.uSpeed.value = mode === 'drive' ? clamp(player.speed / 60, 0, 1) : mode === 'fly' ? clamp(plane.speed / 110, 0, 1) * 0.6 : mode === 'dive' && diver.state === 'freefall' ? clamp(diver.speed / 60, 0, 1.2) : 0;
     u.uFade.value = SHOT ? 1 : state.fade * (1 - state.flash * 0.85);
+    // the drone flight is shot like an FPV film: a wide-open shutter that smears the city past the lens
+    u.uMB.value = mode === 'flyover' ? (CAPTURE ? 0.55 : 0.85) : 0;
+    if (mode === 'flyover') u.uSpeed.value = clamp((state.flySpeed || 0) / 120, 0, 0.8);
     _sun.copy(U.uSunDir.value).multiplyScalar(5000).add(camera.position).project(camera);
     camera.getWorldDirection(_a);
     const facing = _a.dot(U.uSunDir.value);
@@ -801,10 +848,26 @@ function boot() {
   syncChips();
   if (SHOT) {
     const s = params.get('shot') || 'drive', n = +(params.get('spot') || 0);
-    if (s === 'fly') startFly(n); else if (s === 'dive') startDive(n); else if (s === 'photo') setMode('photo'); else if (s === 'walk') startWalk(); else startDrive();
+    if (s === 'flyover') startFlyover(+(params.get('flyT') || 0)); else if (s === 'fly') startFly(n); else if (s === 'dive') startDive(n); else if (s === 'photo') setMode('photo'); else if (s === 'walk') startWalk(); else startDrive();
     $('hud').classList.toggle('off', !playing(state.mode) || params.has('nohud')); $('title').classList.add('gone');
   } else setMode('title');
-  window.__g = { camera, atm, scene, player, plane, diver, errands, pearls, races, fx, story, walker, walkCam, startWalk, diveCam, flyCam, hud, police, fun, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
+  // test hook: does the drone's line clip anything? (rays along the path, plus a margin around it)
+  const flyCheck = (step = 0.1) => {
+    const list = []; scene.traverse((o) => { if ((o.isMesh || o.isInstancedMesh) && o.visible && o.geometry) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius < 4000 || o.isInstancedMesh) list.push(o); } });
+    const rc = new THREE.Raycaster(), a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3(), r = new THREE.Vector3(), o = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const hits = []; let minG = 1e9, minGt = 0;
+    for (let t = 0; t < flyover.END; t += step) {
+      flyover.pos(t, a); flyover.pos(t + step, b); d.copy(b).sub(a); const L = d.length(); d.normalize(); r.crossVectors(d, up).normalize();
+      const g = a.y - Math.max(groundHeight(a.x, a.z), 0); if (g < minG) { minG = g; minGt = t; }
+      for (const [ox, oy] of [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]]) {
+        o.copy(a).addScaledVector(r, ox).addScaledVector(up, oy); rc.set(o, d); rc.far = L;
+        const h = rc.intersectObjects(list, false);
+        if (h.length) { hits.push({ t: +t.toFixed(2), what: h[0].object.name || h[0].object.type, at: h[0].point.toArray().map((v) => Math.round(v)) }); break; }
+      }
+    }
+    return { hits: hits.slice(0, 40), n: hits.length, objects: list.length, minGround: +minG.toFixed(1), minGroundT: +minGt.toFixed(2) };
+  };
+  window.__g = { flyover, flyCheck, camera, atm, scene, player, plane, diver, errands, pearls, races, fx, story, walker, walkCam, startWalk, diveCam, flyCam, hud, police, fun, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
   requestAnimationFrame((n) => { last = n; frame(n); });
   setTimeout(() => $('loading').classList.add('gone'), SHOT ? 0 : 350);
 }

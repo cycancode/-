@@ -111,7 +111,14 @@ button:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
 #banner small{display:block;font:700 14px/1 var(--text);letter-spacing:.4em;color:var(--amber);margin-bottom:10px}
 #banner b{display:block;font:900 clamp(38px,6vw,72px)/1 var(--display);letter-spacing:.08em;text-shadow:0 2px 0 rgba(0,0,0,.35),0 0 30px rgba(0,0,0,.5)}
 #banner span{display:block;margin-top:12px;font-size:17px;font-weight:500;text-shadow:0 1px 3px rgba(0,0,0,.8)}
-#photo{left:50%;top:calc(20px + env(safe-area-inset-top,0px));transform:translateX(-50%);font-size:13px;letter-spacing:.1em;color:var(--dim)}
+#fly{position:fixed;inset:0;pointer-events:none;z-index:6;--lb:clamp(0px,calc((100vh - 100vw / 2.39) / 2),11vh)}
+#fly .bar{position:absolute;left:0;right:0;height:var(--lb);background:#000}
+#fly .bar.t{top:0}#fly .bar.b{bottom:0}
+#fly-cap{position:absolute;left:max(28px,4vw);bottom:calc(var(--lb) + 26px);opacity:0;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.55)}
+#fly-a{font-size:clamp(22px,3.4vw,40px);font-weight:600;letter-spacing:.18em}
+#fly-b{margin-top:6px;font-size:clamp(10px,1.1vw,13px);letter-spacing:.42em;opacity:.78}
+#fly-skip{position:absolute;right:max(20px,3vw);bottom:calc(var(--lb) + 18px);font-size:12px;letter-spacing:.12em;color:rgba(255,255,255,.55)}
+#photo{left:50%;top:calc(20px + env(safe-area-inset-top,0px));transform:translateX(-50%);font-size:13px;letter-spacing:.1em;color:var(--dim);transition:opacity .9s;pointer-events:none;text-align:center;max-width:92vw}
 @media (max-width:760px){#prompt{max-width:calc(100vw - 32px);bottom:calc(max(24px,env(safe-area-inset-bottom,0px)) + 168px)}#tl{width:calc(100vw - 150px)}#area b{font-size:28px}}
 
 /* ---------- panels: pause, controls, map ---------- */
@@ -231,6 +238,7 @@ body.touch .mi .k,body.touch #map-note .key{display:none}
   <div id="prompt" class="pin"></div>
   <div id="banner" class="pin"><small id="ban-top"></small><b id="ban-main"></b><span id="ban-sub"></span></div>
 </div>
+<div id="fly" hidden><div class="bar t"></div><div class="bar b"></div><div id="fly-cap"><div id="fly-a"></div><div id="fly-b"></div></div><div id="fly-skip"></div></div>
 <div id="photo" class="pin sh" hidden>拍照模式 · 拖动或移动鼠标看 · WASD 移动 · Q/E 升降 · 滚轮缩放 · P 退出</div>
 
 <div id="touch" hidden>
@@ -256,6 +264,7 @@ body.touch .mi .k,body.touch #map-note .key{display:none}
     <button class="go alt" id="b-drive" type="button">自由驾驶</button>
     <button class="go alt" id="b-fly" type="button">飞行</button>
     <button class="go alt" id="b-dive" type="button">跳伞</button>
+    <button class="go alt" id="b-flyover" type="button">飞越西雅图</button>
     <button class="go alt" id="b-photo" type="button">拍照模式</button>
     <button class="go alt" id="b-help" type="button">操作说明</button>
   </div>

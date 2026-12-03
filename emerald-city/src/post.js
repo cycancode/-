@@ -12,12 +12,14 @@ const FinalShader = {
     uSunScreen: { value: new THREE.Vector2(0.5, 0.5) }, uShafts: { value: 0 }, uShaftCol: { value: new THREE.Color(1, 0.8, 0.6) },
     uAspect: { value: 1.6 }, uRain: { value: 0 }, uSpeed: { value: 0 }, uFade: { value: 1 }, uGrain: { value: 1 },
     uTexel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) }, uSharp: { value: 0.6 },
+    tDepth: { value: null }, uMB: { value: 0 }, uInvVP: { value: new THREE.Matrix4() }, uPrevVP: { value: new THREE.Matrix4() },
   },
   vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: /* glsl */ `
     precision highp float;
     uniform sampler2D tDiffuse; uniform float uExposure, uTime, uShafts, uAspect, uRain, uSpeed, uFade, uGrain;
     uniform vec2 uSunScreen, uTexel; uniform vec3 uShaftCol; uniform float uSharp;
+    uniform sampler2D tDepth; uniform float uMB; uniform mat4 uInvVP, uPrevVP;
     vec3 tm(vec3 c){ return c / (1.0 + max(max(c.r, c.g), c.b)); }
     varying vec2 vUv;
     float h21(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -45,6 +47,20 @@ const FinalShader = {
       col.r = texture2D(tDiffuse, uv + c * r2 * ca).r;
       col.g = cc.g;
       col.b = texture2D(tDiffuse, uv - c * r2 * ca).b;
+      // camera motion blur: where was this point on screen last frame? smear along the way it travelled
+      if (uMB > 0.001) {
+        vec4 wp = uInvVP * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0); wp /= wp.w;
+        vec4 pp = uPrevVP * wp; vec2 puv = pp.xy / pp.w * 0.5 + 0.5;
+        vec2 vel = (uv - puv) * uMB;
+        float vl = length(vel * vec2(uAspect, 1.0));
+        vel *= min(1.0, 0.07 / max(vl, 1e-5));
+        if (pp.w > 0.0 && vl > 0.0015) {
+          float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          vec3 acc = vec3(0.0);
+          for (int i = 0; i < 12; i++) acc += texture2D(tDiffuse, clamp(uv - vel * ((float(i) + j) / 12.0 - 0.5), 0.001, 0.999)).rgb;
+          col = acc / 12.0; cc = col;
+        }
+      }
       // contrast-adaptive sharpening, done in a tone-mapped space so highlights do not ring
       if (uSharp > 0.001) {
         vec3 m = tm(cc);
@@ -230,7 +246,11 @@ export class Post {
     const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples });
     this.composer = new EffectComposer(renderer, rt);
     this.composer.setPixelRatio(1);
-    this.composer.addPass(new RenderPass(scene, camera));
+    const self = this;
+    // remember where the scene's depth landed: the final pass needs it for motion blur
+    class DepthRenderPass extends RenderPass { render(r, w, readBuffer, dt, m) { super.render(r, w, readBuffer, dt, m); self.sceneDepth = readBuffer.depthTexture; } }
+    this.composer.addPass(new DepthRenderPass(scene, camera));
+    this.prevVP = new THREE.Matrix4(); this.curVP = new THREE.Matrix4(); this.hasPrev = false;
     // scene depth, for reflections
     for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) { t.depthTexture = new THREE.DepthTexture(size.x, size.y); t.depthTexture.type = THREE.UnsignedIntType; }
     this.ao = new AOPass(size.x, size.y); this.composer.addPass(this.ao);
@@ -260,6 +280,15 @@ export class Post {
       const u = this.ssr.uniforms, a = this.ao.material.uniforms; u.uProj.value.copy(this.camera.projectionMatrix); u.uProjInv.value.copy(this.camera.projectionMatrixInverse); u.uTime.value = this.u.uTime.value; u.uUp.value.set(0, 1, 0).transformDirection(this.camera.matrixWorldInverse);
       a.uProj.value.copy(u.uProj.value); a.uProjInv.value.copy(u.uProjInv.value); u.uAO.value = this.ao.enabled ? this.aoStrength : 0;
     }
+    const u = this.u;
+    if (u.uMB.value > 0) {
+      this.camera.updateMatrixWorld();     // the renderer would refresh the view matrix only inside render: do it now
+      this.curVP.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+      u.uInvVP.value.copy(this.curVP).invert();
+      u.uPrevVP.value.copy(this.hasPrev ? this.prevVP : this.curVP);
+      u.tDepth.value = this.sceneDepth || null;
+    }
     this.composer.render(dt);
+    if (u.uMB.value > 0) { this.prevVP.copy(this.curVP); this.hasPrev = true; } else this.hasPrev = false;
   }
 }

@@ -41,11 +41,11 @@ export function createFlyover() {
   key(41.6, -262, 11, 960);
   key(44.0, -262, 10, 640);
   key(46.2, -270, 13, 330);
-  // G: climb away west and settle on the skyline with Rainier over it
-  key(48.6, -420, 48, 90);
-  key(51.4, -640, 95, -120);
-  key(55.0, -800, 118, -230);
-  key(60.0, -860, 126, -262);
+  // G: climb away north up the bay, turning round to look back: the skyline, and Rainier standing over it
+  key(48.6, -360, 40, -150);
+  key(51.4, -420, 85, -700);
+  key(55.0, -450, 120, -1250);
+  key(60.0, -460, 135, -1600);
   const END = 60;
 
   // cubic Hermite through the keys, tangents from the neighbours: smooth speed through uneven spacing
@@ -70,7 +70,7 @@ export function createFlyover() {
   const FOCUS = [
     { t0: 4.5, t1: 17.4, w: 0.72, p: new THREE.Vector3(NEEDLE.x, nb + 128, NEEDLE.z) },
     { t0: 39.0, t1: 46.5, w: 0.55, p: new THREE.Vector3(60, 60, 820) },
-    { t0: 49.0, t1: END + 1, w: 1.0, p: new THREE.Vector3(260, 150, 1050) },
+    { t0: 47.6, t1: END + 1, w: 1.0, p: new THREE.Vector3(300, 360, 2800) },
   ];
   const CAPTIONS = [
     { t0: 0.6, t1: 5.2, a: '飞越西雅图', b: 'EMERALD CITY' },
@@ -109,7 +109,8 @@ export function createFlyover() {
     st.roll += (bank - st.roll) * Math.min(1, (dt || 1 / 60) * 7);
     const fov = (62 + Math.min(16, speed * 0.16)) * (1 - smooth(50, 56, t)) + 44 * smooth(50, 56, t);
     // the clock: golden hour at the Needle, dusk in the canyon, night on the water
-    const hour = 17.6 + 1.8 * smooth(0, 18, t) + 1.2 * smooth(18, 36, t) + 0.9 * smooth(36, 48, t);
+    // ending in the blue hour, not full night: the city is lit and Rainier still stands out against the afterglow
+    const hour = 17.4 + 2.0 * smooth(0, 20, t) + 0.6 * smooth(20, 44, t);
     let cap = null;
     for (const c of CAPTIONS) if (t > c.t0 && t < c.t1) cap = { a: c.a, b: c.b, o: smooth(c.t0, c.t0 + 0.8, t) * (1 - smooth(c.t1 - 0.8, c.t1, t)) };
     return { pos: p0, look, roll: st.roll, fov, hour, speed, cap };

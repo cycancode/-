@@ -97,6 +97,9 @@ function boot() {
   const errands = new Errands(scene);
   const pearls = new Pearls(scene, mtn.summit);
   const races = new Races(scene);
+  // game markers (job beams, race beacons and rings, pearls) live on layer 2, so a film can leave them out
+  for (const o of [errands.pick, errands.drop, ...races.starts, races.ring, races.next, pearls.group]) o.traverse((c) => c.layers.set(2));
+  camera.layers.enable(2);
   const fx = new Particles(scene);
   const story = new Story(TARGET, mtn.summit);
   // the main objective stands in the world as an orange beam, so it can be found without the radar
@@ -166,7 +169,8 @@ function boot() {
     $('title').classList.toggle('gone', m !== 'title');
     $('hud').hidden = false; $('hud').classList.toggle('off', !playing(m) || !state.hudOn);
     $('photo').hidden = m !== 'photo' || !state.hudOn;
-    $('fly').hidden = m !== 'flyover'; $('fly').classList.remove('cap');
+    $('fly').hidden = m !== 'flyover';
+    if (m === 'flyover') camera.layers.disable(2); else camera.layers.enable(2);
     if (m === 'photo') { $('photo').textContent = touchDevice ? '拍照模式 · 拖动看 · 摇杆移动 · 升 / 降 · 退出' : '拍照模式 · 拖动或移动鼠标看 · WASD 移动 · Q/E 升降 · 滚轮缩放 · P 退出'; $('photo').style.opacity = '1'; state.photoHintT = 6; }
     // photo mode on a phone keeps the stick and buttons: they move the camera and lead back out
     $('touch').hidden = !((playing(m) || m === 'photo') && touchDevice); state.touchKey = '';

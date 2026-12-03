@@ -30,9 +30,11 @@ export function createWater() {
         vec3 vv = cameraPosition - vW; float dist = length(vv); vec3 V = vv / dist;
         float t = uTime;
         float e = 0.6;
-        float n0 = fbm(p * 0.16 + vec2(t * 0.11, t * 0.07));
-        vec2 ng = vec2(fbm(p * 0.16 + vec2(e, 0.0) + vec2(t * 0.11, t * 0.07)) - n0, fbm(p * 0.16 + vec2(0.0, e) + vec2(t * 0.11, t * 0.07)) - n0) / e;
-        float chop = mix(0.16, 0.30, uRain);
+        // small chop, stretched across the wind: isotropic noise here reads as crumpled foil from a low camera
+        vec2 cs = vec2(0.13, 0.30);
+        float n0 = fbm(p * cs + vec2(t * 0.11, t * 0.07));
+        vec2 ng = vec2(fbm((p + vec2(e, 0.0)) * cs + vec2(t * 0.11, t * 0.07)) - n0, fbm((p + vec2(0.0, e)) * cs + vec2(t * 0.11, t * 0.07)) - n0) / e;
+        float chop = mix(0.10, 0.26, uRain);
         float farFade = 1.0 / (1.0 + dist * 0.0012);
         // metres per pixel here: ripples finer than that cannot be drawn, only aliased into sparkle
         float fp = length(fwidth(p));

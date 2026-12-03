@@ -5,7 +5,7 @@ import { U } from './atmosphere.js';
 
 const ROUTES = [
   { name: '市中心冲刺', start: [298.25, 330], gates: [[300, 480], [300, 720], [400, 720], [500, 720], [500, 480], [500, 240], [400, 240], [300, 240]] },
-  { name: '下山到港口', start: [98.25, -640], gates: [[100, -480], [100, -240], [100, 0], [100, 240], [0, 240], [0, 480], [0, 720], [0, 900]] },
+  { name: '下山到港口', start: [98.25, -760], gates: [[100, -480], [100, -240], [100, 0], [100, 240], [0, 240], [0, 480], [0, 720], [0, 900]] },
   { name: '先锋广场环线', start: [401.75, 1560], gates: [[400, 1440], [400, 1200], [300, 1200], [200, 1200], [200, 960], [200, 720], [300, 720], [400, 720], [400, 960]] },
 ];
 const fmt = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
@@ -26,15 +26,15 @@ export class Races {
       // marker you drive into rather than a white haze over the street. The chequered start line is a band around its foot.
       fragmentShader: `uniform float uNight; varying vec2 vUv; varying float vFace, vFade, vFar; void main(){
         float h = vUv.y;
-        float chk = step(0.5, fract(vUv.x * 18.0)) == step(0.5, fract(h * 120.0)) ? 1.0 : 0.08;
-        float band = step(h, 0.05);
+        float chk = step(0.5, fract(vUv.x * 18.0)) == step(0.5, fract(h * 48.0)) ? 1.0 : 0.08;
+        float band = step(h, 0.12);
         float rim = pow(1.0 - vFace, 3.0), core = 0.10 * vFace;
-        float rise = exp(-h * 5.5) * 0.9 + 0.08;                                  // bright at the foot, a thin thread at the top
+        float rise = exp(-h * 2.8) * 0.9 + 0.06;                                  // bright at the foot, a thin thread at the top
         float scan = 0.85 + 0.15 * step(0.5, fract(h * 40.0));
-        vec3 glow = vec3(0.30, 0.85, 1.0) * (rim * 1.3 + core) * rise * scan * (1.0 - band) * vFade * mix(1.0, 0.55, uNight);
+        vec3 glow = vec3(0.30, 0.85, 1.0) * (rim * 1.3 + core) * rise * scan * (1.0 - band) * vFade * mix(1.0, 0.38, uNight);
         gl_FragColor = vec4(glow + vec3(1.3) * chk * band * vFar * mix(1.0, 0.5, uNight), 1.0); }`,
     });
-    const beamGeo = new THREE.CylinderGeometry(2.4, 2.4, 40, 36, 1, true).translate(0, 20, 0);
+    const beamGeo = new THREE.CylinderGeometry(2.4, 2.4, 16, 36, 1, true).translate(0, 8, 0);      // a marker, not a landmark: the minimap finds it from afar
     this.starts = ROUTES.map((r) => { const m = new THREE.Mesh(beamGeo, beamMat); m.position.set(r.start[0], H(r.start[0], r.start[1]), r.start[1]); m.frustumCulled = false; scene.add(m); return m; });
     const ringGeo = new THREE.TorusGeometry(6.2, 0.32, 10, 56);
     this.ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 2.0, 2.6) }));

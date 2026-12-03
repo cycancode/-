@@ -186,7 +186,7 @@ const SSRShader = {
       }
       if (mask > 0.04) {
         vec3 P = viewPos(vUv);
-        vec3 N = normalize(cross(dFdx(P), dFdy(P))); if (N.z < 0.0) N = -N;
+        vec3 N = normalize(cross(dFdx(P), dFdy(P))); if (dot(N, P) > 0.0) N = -N;     // face the camera (N.z alone flips a road seen edge-on)
         // far off, depth is too coarse to rebuild a clean normal; level surfaces (water, streets) are level, so say so
         // and past a few hundred metres the rebuilt normal is mostly depth noise, which scatters a calm bay into dots
         float nu = dot(N, uUp);
@@ -224,6 +224,15 @@ const SSRShader = {
             float rr = (0.0025 + 0.012 * (1.0 - mask)) * (0.6 + 0.4 * j);
             vec3 rc = (texture2D(tDiffuse, hit).rgb * 2.0 + texture2D(tDiffuse, hit + vec2(rr, 0.0)).rgb + texture2D(tDiffuse, hit - vec2(rr, 0.0)).rgb
                      + texture2D(tDiffuse, hit + vec2(0.0, rr * 1.6)).rgb + texture2D(tDiffuse, hit - vec2(0.0, rr * 0.6)).rgb) / 6.0;
+            // wet asphalt is not a mirror: its micro-relief stretches every reflection into a vertical streak, longer the
+            // further the reflected thing stands from the road (calm water and glass keep their sharp image)
+            float streak = smoothstep(0.85, 0.98, nu) * (0.6 + 0.4 * smoothstep(0.0, 0.25, abs(hit.y - vUv.y))) * (0.016 + 0.040 * (1.0 - mask * 0.6));
+            if (streak > 0.0005) {
+              vec3 sacc = rc * 2.0; float sw = 2.0;
+              for (int k = 1; k <= 4; k++) { float o = streak * (float(k) - 0.5 + j) / 4.0; float wk = 1.0 - float(k) * 0.16;
+                sacc += (texture2D(tDiffuse, clamp(hit + vec2(0.0, o), 0.001, 0.999)).rgb + texture2D(tDiffuse, clamp(hit - vec2(0.0, o * 0.55), 0.001, 0.999)).rgb) * wk; sw += 2.0 * wk; }
+              rc = sacc / sw;
+            }
             float F = 0.06 + 0.94 * pow(1.0 - max(dot(-V, N), 0.0), 5.0);
             vec2 e = smoothstep(vec2(0.0), vec2(0.08), hit) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - hit);
             float w = mask * (0.30 + 0.70 * F) * e.x * e.y * smoothstep(0.35, 0.1, R.z);

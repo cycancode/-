@@ -89,13 +89,16 @@ vec3 skyColor(vec3 dir, float q){
       vec2 cp = p * 1.4 + uTime * vec2(0.005, 0.001);
       vec2 cr = vec2(cp.x * 0.82 + cp.y * 0.57, -cp.x * 0.57 + cp.y * 0.82);
       cr.y += (vnoise(cr * 0.35 + 21.0) - 0.5) * 1.1 + (vnoise(cr * 1.3 + 4.0) - 0.5) * 0.25;      // the jet stream bends them
-      float band = smoothstep(0.50, 0.78, vnoise(cr * vec2(0.30, 0.9) + 11.0)) * smoothstep(0.3, 0.6, vnoise(cr * 0.7 + 3.0));
-      float warp = vnoise(cr * vec2(0.6, 2.2) + 7.0) * 1.4;
+      // patches of cirrus, not sky-wide sheets: small tufts so the perspective fan of parallel fibres never reads as one long streak
+      float band = smoothstep(0.52, 0.80, vnoise(cr * vec2(0.55, 1.2) + 11.0)) * smoothstep(0.35, 0.65, vnoise(cr * 1.1 + 3.0));
+      float warp = vnoise(cr * vec2(0.6, 2.2) + 7.0) * 1.4 + sin(cr.x * 2.1 + vnoise(cr * 0.8) * 4.0) * 0.18;   // hooked, wavy tails
       float aa = 1.0 - smoothstep(0.012, 0.05, length(fwidth(cr)));
-      float fib = mix(0.5, vnoise(vec2(cr.x * 1.2, cr.y * 22.0 + warp)), aa);
-      float fib2 = mix(0.5, vnoise(vec2(cr.x * 2.6, cr.y * 55.0 + warp * 1.7) + 5.0), aa * aa);
-      float brk = smoothstep(0.25, 0.75, vnoise(vec2(cr.x * 2.2, cr.y * 5.0) + 13.0));           // fibres fade in and out along their length
-      ci = band * smoothstep(0.45, 0.88, fib * 0.65 + fib2 * 0.35 + band * 0.10) * mix(0.35, 1.0, brk) * 0.30 * (1.0 - uRain);
+      float fib = mix(0.5, vnoise(vec2(cr.x * 3.2, cr.y * 20.0 + warp)), aa);
+      float fib2 = mix(0.5, vnoise(vec2(cr.x * 6.5, cr.y * 48.0 + warp * 1.7) + 5.0), aa * aa);
+      float brk = smoothstep(0.30, 0.80, vnoise(vec2(cr.x * 5.0, cr.y * 6.0) + 13.0));           // fibres fade in and out along their length
+      float veil = smoothstep(0.45, 0.85, vnoise(cr * vec2(0.9, 1.6) + 31.0)) * band;             // soft cirrostratus haze the fibres sit in
+      ci = band * smoothstep(0.50, 0.90, fib * 0.62 + fib2 * 0.38 + band * 0.08) * brk * 0.22 + veil * 0.05;
+      ci *= (1.0 - uRain) * smoothstep(0.06, 0.30, dir.y);   // low down the fan converges into streaks: let haze take over
     }
     float fade = smoothstep(0.005, 0.14, dir.y);
     col = mix(col, uLightCol * 0.22 + uZenith * 0.7 + uHorizon * 0.5, ci * fade * (1.0 - cov));

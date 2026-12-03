@@ -5503,8 +5503,23 @@ float treeLamp(vec3 w, float gy){
       float flow = vnoise(vec2(dot(p, fl) * 0.022, dot(p, vec2(-fl.y, fl.x)) * 0.0035) + 5.0);
       float flw = fwidth(flow);
       float crev = smoothstep(0.06 + flw, 0.0, abs(flow - 0.5)) * (0.06 / (0.06 + flw)) * smoothstep(0.10, 0.24, slope) * (1.0 - smoothstep(0.46, 0.62, slope)) * smoothstep(6000.0, 900.0, cd) * mix(1.0, smoothstep(0.06, 0.12, rr), onR);
-      snowC = mix(snowC, vec3(0.08, 0.26, 0.42), crev * 0.85);
+      // (the flow-aligned set follows the mesh's facet normals, so up close it zigzagged into hairline netting: only a
+      // faint trace of it is kept off Rainier's own glaciers, where the transverse fields below take over)
+      snowC = mix(snowC, vec3(0.08, 0.26, 0.42), crev * 0.85 * (1.0 - onR));
       snowC = mix(snowC, vec3(0.10, 0.28, 0.44), crevR * 0.8);
+      // the big transverse crevasse fields seen from the valleys: where a glacier steepens over a bulge it splits into
+      // ranks of wide crevasses tens of metres apart, curving round the mountain and breaking off in runs. Drawn while
+      // a line spans a pixel; past that their shadowed blue survives as a tone, so the fields still read from far off
+      float zone = smoothstep(0.42, 0.62, qn(vec2(ang * 22.0, rr * 3.5) + 13.0)) * smoothstep(0.12, 0.2, slope) * (1.0 - smoothstep(0.5, 0.65, slope));
+      zone *= onR * smoothstep(0.08, 0.16, rr) * smoothstep(0.8, 0.6, rr) * (1.0 - cleaver) * (1.0 - moraine);
+      float cq2 = rr * 115.0 + qn(vec2(ang * 140.0, rr * 14.0)) * 1.6 + (d2 - 0.5) * 0.25, cw2 = fwidth(cq2);
+      float runs2 = smoothstep(0.35, 0.55, qn(vec2(ang * 40.0, floor(cq2) * 1.7)));
+      float line2 = smoothstep(0.07 + cw2, 0.0, abs(fract(cq2) - 0.5)) * (0.07 / (0.07 + cw2)) * (1.0 - smoothstep(0.35, 0.7, cw2)) * runs2;
+      float tone2 = 0.11 * smoothstep(0.25, 0.7, cw2);
+      float crevF = zone * max(line2, tone2) * smoothstep(14000.0, 1500.0, cd);
+      snowC = mix(snowC, vec3(0.12, 0.27, 0.42), crevF * 0.85);
+      // and the lip on the downhill side of each catches the sun: a thin bright rim
+      snowC *= 1.0 + 0.12 * zone * smoothstep(0.07 + cw2, 0.0, abs(fract(cq2 + 0.12) - 0.5)) * (1.0 - smoothstep(0.2, 0.5, cw2)) * runs2;
       snowC = mix(snowC, vec3(0.22, 0.20, 0.19), moraine * 0.55);                         // medial moraine: a grey stripe down the ice
       snowC *= 1.0 - 0.10 * icefall * onR;                                                // broken, shadowed ice in the icefalls
       snowC *= mix(vec3(1.0), vec3(0.76, 0.84, 1.0), leeSh);

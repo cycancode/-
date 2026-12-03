@@ -6,6 +6,7 @@ import ASSETS from './assets.gen.js';
 import { parseGLB, mergeByMaterial } from './glb.js';
 import { patch } from './atmosphere.js';
 import { splitInstanced } from './util.js';
+import { shopAtlas } from './shopatlas.js';
 
 export const blockTypes = () => ['block_a', 'block_b', 'block_c'].filter((n) => ASSETS[n]);
 export const hasBlockAssets = () => blockTypes().length > 0;
@@ -26,16 +27,53 @@ export function createBlocks(placements) {
       if (base.normalMap) base.normalScale.set(1.5, 1.5);
       const mat = patch(base, glass ? {
         frag: /* glsl */ `
-          diffuseColor.rgb = vec3(0.09, 0.12, 0.15);
+          diffuseColor.rgb = vec3(0.06, 0.08, 0.10);
+          // interior mapping: every pane opens onto a room. The view ray is followed through the glass to the
+          // nearest of back wall, floor or ceiling; the shop floor shows one of the painted shop interiors,
+          // the flats above get a plain room with a blind half down here and there.
+          vec3 gn = normalize(vWNrm), V = normalize(vWPos - cameraPosition);
+          float cosI = max(dot(V, -gn), 0.05);
+          vec2 tg = normalize(vec2(-gn.z, gn.x));
+          float hy = vWPos.y - vBaseY;
+          bool shopF = hy < 4.6;
+          float lvl = shopF ? 0.0 : 4.6 + floor((hy - 4.6) / 3.6) * 3.6, lvlH = shopF ? 4.4 : 3.3;
+          float depth = shopF ? 3.4 : 4.2;
+          float tB = depth / cosI;
+          float tF = V.y < 0.0 ? (vBaseY + lvl + 0.02 - vWPos.y) / V.y : 1e5;
+          float tC = V.y > 0.0 ? (vBaseY + lvl + lvlH - vWPos.y) / V.y : 1e5;
+          float t = min(tB, min(tF, tC));
+          vec3 hit = vWPos + V * t;
+          float along0 = dot(vWPos.xz, tg), along = dot(hit.xz, tg), ly = hit.y - vBaseY - lvl;
+          float bayW = shopF ? 6.0 : 3.2, bay = floor(along0 / bayW);
+          float cell = hash21(vec2(bay, floor(vBaseY * 0.37 + lvl)) + 3.0);
+          vec3 room;
+          if (shopF) {
+            float id = floor(cell * 7.999);
+            vec2 iuv = vec2((mod(id, 4.0) + clamp(fract(along / bayW), 0.02, 0.98)) * 0.25, 0.5 - floor(id / 4.0) * 0.5 + clamp(ly / 4.2, 0.01, 0.99) * 0.39);
+            room = texture2D(tShops, iuv).rgb * 1.1 * (0.55 + 0.45 * smoothstep(0.2, 2.6, ly));
+            room = t == tF ? vec3(0.20, 0.15, 0.11) * (0.8 + 0.4 * hash21(floor(hit.xz * vec2(4.0, 1.0)))) : room;     // plank floor
+            room = t == tC ? vec3(0.55, 0.52, 0.48) * (0.6 + 0.9 * smoothstep(0.5, 0.0, length(fract(hit.xz / 2.0) - 0.5))) : room;   // ceiling, downlights
+          } else {
+            vec3 wallC = cell < 0.3 ? vec3(0.62, 0.56, 0.46) : cell < 0.55 ? vec3(0.50, 0.52, 0.52) : cell < 0.8 ? vec3(0.58, 0.47, 0.38) : vec3(0.42, 0.47, 0.52);
+            room = wallC * (0.55 + 0.45 * smoothstep(0.0, 2.5, ly));
+            float pic = step(abs(fract(along / bayW) - 0.5 + (cell - 0.5) * 0.3), 0.12) * step(abs(ly - 1.6), 0.3) * step(0.4, cell);
+            room = mix(room, vec3(0.25, 0.20, 0.16) * (0.5 + cell), pic * float(t == tB));                                 // a picture or shelf
+            room = t == tF ? vec3(0.16, 0.11, 0.08) : room;
+            room = t == tC ? wallC * 0.95 : room;
+            room *= 0.35 + 0.65 * exp(-0.12 * (t * cosI));
+          }
+          // blinds and curtains on the glass itself, no parallax
+          float bl = hash21(vec2(bay, lvl) + 11.0), gy = hy - lvl;
+          float blind = shopF ? 0.0 : step(lvlH * (1.0 - bl * 0.8), gy) * step(0.45, bl);
+          float slat = 0.85 + 0.15 * step(0.5, fract(gy * 18.0));
+          room = mix(room, vec3(0.78, 0.74, 0.66) * slat, blind);
+          float fres = pow(1.0 - cosI, 5.0);
           // shops glow all evening, some flats above them too
-          float lit = step(0.45, hash21(floor(vWPos.xz * 0.4) + floor(vWPos.y * 0.3)));
-          totalEmissiveRadiance += vec3(1.0, 0.76, 0.46) * lit * uNight * 1.4;
-          // by day the shop floor shows a lit interior: a soft vertical falloff with shelf-height bands
-          float shopH = smoothstep(4.6, 3.4, vWPos.y - vBaseY);
-          float band = 0.75 + 0.25 * step(0.5, fract(vWPos.y * 1.6)) ;
-          totalEmissiveRadiance += vec3(0.95, 0.80, 0.58) * 0.10 * shopH * band * (0.6 + 0.8 * hash21(floor(vWPos.xz * 0.3))) * (1.0 - uNight);
-          gEnvOcc = 0.6;`, key: 'blockglass',
-        vertPars: `flat varying float vBaseY;`, vert: `vBaseY = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;`, fragPars: `flat varying float vBaseY;`,
+          float lit = shopF ? 1.0 : step(0.45, hash21(vec2(bay, lvl) + floor(vBaseY)));
+          float dayK = shopF ? 0.17 : 0.14 + 0.06 * blind;
+          totalEmissiveRadiance += room * (dayK * (1.0 - uNight) + uNight * lit * (shopF ? 0.42 : 0.38)) * (1.0 - 0.85 * fres);
+          gEnvOcc = 0.6;`, key: 'blockglass', uniforms: { tShops: { value: shopAtlas() } },
+        vertPars: `flat varying float vBaseY;`, vert: `vBaseY = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;`, fragPars: `uniform sampler2D tShops; flat varying float vBaseY;`,
       } : { frag: `gAmbOcc = 0.88; gEnvOcc = 0.5; diffuseColor.rgb *= 0.9 + 0.2 * triDetail(vWPos, normalize(vWNrm), 1.1).a;`, key: 'blockbody' });
       const m = new THREE.InstancedMesh(geometry, mat, list.length), mm = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
       list.forEach((p, i) => {

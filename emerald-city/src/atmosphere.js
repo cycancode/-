@@ -36,6 +36,31 @@ uniform vec4 uFogP;
 `;
 
 export const ATM_GLSL = UNIFORM_DECL + NOISE_GLSL + /* glsl */ `
+// one granite paver, for the promenade and the seawall: p = world xz, cid = the paver's cell, lp = position inside it
+// (metres from its centre, ±0.45), fw = metres per pixel, pj = joint coverage. Each stone has its own shade and
+// warmth, a speckled grain (averaged away once finer than a pixel), arrised edges catching the light, the odd gum
+// spot or stain, a slight tilt of its own (so each one takes the sky a little differently) and a tread-polished face.
+vec3 paverStone(vec2 p, vec2 cid, vec2 lp, float fw, float pj, inout vec3 nrmV, inout float rough){
+  float h1 = hash21(cid), h2 = hash21(cid + 7.3), h3 = hash21(cid + 19.1), h4 = hash21(cid + 31.7);
+  vec3 c = vec3(0.30, 0.285, 0.265) * (0.80 + 0.36 * h1) * mix(vec3(1.05, 1.0, 0.93), vec3(0.95, 0.99, 1.05), h2);
+  float gK = 1.0 - smoothstep(0.004, 0.02, fw);
+  float fl = vnoise(p * 41.0 + cid * 5.3);
+  c *= mix(1.0, 0.80 + 0.40 * smoothstep(0.2, 0.8, fl), gK);
+  c += vec3(0.05, 0.048, 0.045) * step(0.84, vnoise(p * 67.0 + 3.0)) * gK;                 // pale feldspar flecks
+  float ed = 0.45 - max(abs(lp.x), abs(lp.y));
+  c *= 1.0 + 0.16 * (1.0 - smoothstep(0.012, 0.035 + fw, ed)) * (1.0 - pj) * smoothstep(0.03, 0.008, fw);   // worn arris
+  // weathering across a slab: darker where water stands by the joints, a few blotches
+  c *= 1.0 - 0.16 * smoothstep(0.5, 0.85, vnoise(p * 1.3 + cid * 2.1)) * h3;
+  vec2 gq = p * 1.9 + 11.0; vec2 gc = floor(gq);
+  float gum = step(0.88, hash21(gc + 2.0)) * (1.0 - smoothstep(0.05, 0.08 + fw * 2.0, length(fract(gq) - 0.5 - (hash22(gc) - 0.5) * 0.6)));
+  c = mix(c, vec3(0.16, 0.155, 0.15), gum * 0.8);
+  c *= 1.0 - 0.55 * pj;
+  // each slab tilts a hair, and the middle of the walk is polished by feet: lower roughness there
+  vec2 tilt = (vec2(h3, h4) - 0.5) * 0.05 * (1.0 - pj);
+  nrmV = normalize(nrmV + (viewMatrix * vec4(tilt.x, 0.0, tilt.y, 0.0)).xyz);
+  rough = mix(0.82, 0.56, smoothstep(0.35, 0.75, vnoise(p * vec2(0.05, 0.02) + 9.0)) * (1.0 - pj)) + 0.1 * gum;
+  return c;
+}
 vec3 fogColorDir(vec3 dir){
   float s = pow(max(dot(dir, uSunDir), 0.0), uFogP.w);
   return mix(uFogCol, uFogSun, s);

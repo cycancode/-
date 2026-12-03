@@ -4172,6 +4172,31 @@ uniform vec4 uCar, uSeeT;
 uniform vec3 uSunDir, uMoonDir, uLightDir, uLightCol, uZenith, uHorizon, uGlow, uAmb, uFogCol, uFogSun;
 uniform vec4 uFogP;
 `,or=CX+$7+`
+// one granite paver, for the promenade and the seawall: p = world xz, cid = the paver's cell, lp = position inside it
+// (metres from its centre, \xB10.45), fw = metres per pixel, pj = joint coverage. Each stone has its own shade and
+// warmth, a speckled grain (averaged away once finer than a pixel), arrised edges catching the light, the odd gum
+// spot or stain, a slight tilt of its own (so each one takes the sky a little differently) and a tread-polished face.
+vec3 paverStone(vec2 p, vec2 cid, vec2 lp, float fw, float pj, inout vec3 nrmV, inout float rough){
+  float h1 = hash21(cid), h2 = hash21(cid + 7.3), h3 = hash21(cid + 19.1), h4 = hash21(cid + 31.7);
+  vec3 c = vec3(0.30, 0.285, 0.265) * (0.80 + 0.36 * h1) * mix(vec3(1.05, 1.0, 0.93), vec3(0.95, 0.99, 1.05), h2);
+  float gK = 1.0 - smoothstep(0.004, 0.02, fw);
+  float fl = vnoise(p * 41.0 + cid * 5.3);
+  c *= mix(1.0, 0.80 + 0.40 * smoothstep(0.2, 0.8, fl), gK);
+  c += vec3(0.05, 0.048, 0.045) * step(0.84, vnoise(p * 67.0 + 3.0)) * gK;                 // pale feldspar flecks
+  float ed = 0.45 - max(abs(lp.x), abs(lp.y));
+  c *= 1.0 + 0.16 * (1.0 - smoothstep(0.012, 0.035 + fw, ed)) * (1.0 - pj) * smoothstep(0.03, 0.008, fw);   // worn arris
+  // weathering across a slab: darker where water stands by the joints, a few blotches
+  c *= 1.0 - 0.16 * smoothstep(0.5, 0.85, vnoise(p * 1.3 + cid * 2.1)) * h3;
+  vec2 gq = p * 1.9 + 11.0; vec2 gc = floor(gq);
+  float gum = step(0.88, hash21(gc + 2.0)) * (1.0 - smoothstep(0.05, 0.08 + fw * 2.0, length(fract(gq) - 0.5 - (hash22(gc) - 0.5) * 0.6)));
+  c = mix(c, vec3(0.16, 0.155, 0.15), gum * 0.8);
+  c *= 1.0 - 0.55 * pj;
+  // each slab tilts a hair, and the middle of the walk is polished by feet: lower roughness there
+  vec2 tilt = (vec2(h3, h4) - 0.5) * 0.05 * (1.0 - pj);
+  nrmV = normalize(nrmV + (viewMatrix * vec4(tilt.x, 0.0, tilt.y, 0.0)).xyz);
+  rough = mix(0.82, 0.56, smoothstep(0.35, 0.75, vnoise(p * vec2(0.05, 0.02) + 9.0)) * (1.0 - pj)) + 0.1 * gum;
+  return c;
+}
 vec3 fogColorDir(vec3 dir){
   float s = pow(max(dot(dir, uSunDir), 0.0), uFogP.w);
   return mix(uFogCol, uFogSun, s);
@@ -5011,13 +5036,15 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     if (prom > 0.0) {
       vec2 pq = vec2(p.x + 0.45 * step(0.5, fract(p.y / 1.8)), p.y);
       float pj = max(lineAA(abs(fract(pq.x / 0.9 + 0.5) - 0.5) * 0.9, 0.011, fwidth(p.x) + 1e-5), lineAA(abs(fract(pq.y / 0.9 + 0.5) - 0.5) * 0.9, 0.011, fwidth(p.y) + 1e-5));
-      float tone = hash21(floor(pq / 0.9));
+      vec2 pcid = floor(pq / 0.9);
       // darker granite bands, but only some of them, and soft: from the air a regular comb of stripes reads as a texture
       float band = smoothstep(0.42, 0.46, abs(fract(p.y / 7.2) - 0.5)) * step(0.55, hash11(floor(p.y / 7.2) + 3.0));
-      vec3 pv = mix(vec3(0.30, 0.285, 0.265), vec3(0.225, 0.215, 0.205), band) * (0.86 + 0.24 * tone) * (0.66 + 0.68 * concT);
+      pj *= smoothstep(140.0, 25.0, camD);
+      vec3 pvN = vec3(0.0, 0.0, 1.0); float pvR = 0.8;
+      vec3 pv = paverStone(p, pcid, (fract(pq / 0.9) - 0.5) * 0.9, length(fwidth(p)), pj, pvN, pvR) * mix(1.0, 0.75, band) * (0.8 + 0.4 * concT);
+      nOff += vec3(hash21(pcid + 19.1) - 0.5, 0.0, hash21(pcid + 31.7) - 0.5) * 0.05 * (1.0 - pj) * prom * smoothstep(60.0, 10.0, camD);
       // weathering at street scale: damp patches and sun-bleached stretches, so the long promenade is not one flat grey
       pv *= 0.88 + 0.24 * vnoise(p * vec2(0.09, 0.03) + 4.0);
-      pv *= 1.0 - 0.5 * pj * smoothstep(140.0, 25.0, camD);
       pv *= mix(0.7, 1.0, smoothstep(-35.5, -33.5, p.x));                 // damp edge at the seawall
       float fwP = fwidth(p.x) + 1e-5;
       // the two-way bike path on the city side: dark asphalt, white edge lines, a dashed centre line
@@ -5042,7 +5069,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
         pv = mix(pv, vec3(0.40, 0.39, 0.37) * (0.8 + 0.3 * concT), curb);
         pv = mix(pv, bedC * (0.8 + 0.4 * concT), soil);
       }
-      col = mix(col, pv, prom); rough = mix(rough, 0.78, prom); wetAmt = max(wetAmt, 0.8 * prom);
+      col = mix(col, pv, prom); rough = mix(rough, pvR, prom); wetAmt = max(wetAmt, 0.8 * prom);
     }
     // close up: turf where it is green, gravel and packed earth where it is not
     float veg = smoothstep(0.0, 0.025, col.g - col.r) * smoothstep(0.5, 2.5, hgt) * (1.0 - prom);
@@ -6171,15 +6198,16 @@ bool gPaved(vec2 p){
           vec2 pq = vec2(vWPos.x + 0.45 * step(0.5, fract(vWPos.z / 1.8)), vWPos.z);
           vec2 jd = abs(fract(pq / 0.9 + 0.5) - 0.5) * 0.9;
           float pj = max(1.0 - smoothstep(0.011, 0.011 + fwq.x * 1.5, jd.x), 1.0 - smoothstep(0.011, 0.011 + fwq.y * 1.5, jd.y));
-          vec3 pv = vec3(0.30, 0.285, 0.265) * (0.86 + 0.24 * hash21(floor(pq / 0.9))) * (0.88 + 0.24 * vnoise(vWPos.xz * vec2(0.09, 0.03) + 4.0));
-          pv *= 1.0 - 0.5 * pj;
+          vec2 cid = floor(pq / 0.9);
+          vec3 pv = paverStone(vWPos.xz, cid, (fract(pq / 0.9) - 0.5) * 0.9, max(fwq.x, fwq.y), pj, normal, roughnessFactor);
+          pv *= 0.88 + 0.24 * vnoise(vWPos.xz * vec2(0.09, 0.03) + 4.0);
           // coping: long dressed granite blocks along the wall's lip, paler, with their own joints
           float cop = 1.0 - smoothstep(${(Ke-2.25).toFixed(2)} - fwq.x, ${(Ke-2.25).toFixed(2)} + fwq.x, vWPos.x);
           float cj = 1.0 - smoothstep(0.008, 0.008 + fwq.y * 1.5, abs(fract(vWPos.z / 1.6 + 0.5) - 0.5) * 1.6);
           vec3 cc = vec3(0.36, 0.35, 0.33) * (0.9 + 0.2 * hash21(vec2(floor(vWPos.z / 1.6), 5.0))) * (1.0 - 0.45 * cj);
           cc *= 0.8 + 0.2 * smoothstep(${(Ke-3).toFixed(1)}, ${(Ke-2.6).toFixed(1)}, vWPos.x);   // spray-darkened outer edge
           diffuseColor.rgb = mix(pv, cc, cop);
-          roughnessFactor = 0.85; metalnessFactor = 0.0;
+          roughnessFactor = mix(roughnessFactor, 0.85, cop); metalnessFactor = 0.0;
         } else if (Nw.x > 0.7) {
           // the low step up from the promenade: a granite kerb face, coursed
           float cj = 1.0 - smoothstep(0.008, 0.008 + fwq.y * 1.5, abs(fract(vWPos.z / 1.6 + 0.5) - 0.5) * 1.6);

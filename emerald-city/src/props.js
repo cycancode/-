@@ -311,15 +311,16 @@ function createWaterfront(glows) {
           vec2 pq = vec2(vWPos.x + 0.45 * step(0.5, fract(vWPos.z / 1.8)), vWPos.z);
           vec2 jd = abs(fract(pq / 0.9 + 0.5) - 0.5) * 0.9;
           float pj = max(1.0 - smoothstep(0.011, 0.011 + fwq.x * 1.5, jd.x), 1.0 - smoothstep(0.011, 0.011 + fwq.y * 1.5, jd.y));
-          vec3 pv = vec3(0.30, 0.285, 0.265) * (0.86 + 0.24 * hash21(floor(pq / 0.9))) * (0.88 + 0.24 * vnoise(vWPos.xz * vec2(0.09, 0.03) + 4.0));
-          pv *= 1.0 - 0.5 * pj;
+          vec2 cid = floor(pq / 0.9);
+          vec3 pv = paverStone(vWPos.xz, cid, (fract(pq / 0.9) - 0.5) * 0.9, max(fwq.x, fwq.y), pj, normal, roughnessFactor);
+          pv *= 0.88 + 0.24 * vnoise(vWPos.xz * vec2(0.09, 0.03) + 4.0);
           // coping: long dressed granite blocks along the wall's lip, paler, with their own joints
           float cop = 1.0 - smoothstep(${(SEA_X - 2.25).toFixed(2)} - fwq.x, ${(SEA_X - 2.25).toFixed(2)} + fwq.x, vWPos.x);
           float cj = 1.0 - smoothstep(0.008, 0.008 + fwq.y * 1.5, abs(fract(vWPos.z / 1.6 + 0.5) - 0.5) * 1.6);
           vec3 cc = vec3(0.36, 0.35, 0.33) * (0.9 + 0.2 * hash21(vec2(floor(vWPos.z / 1.6), 5.0))) * (1.0 - 0.45 * cj);
           cc *= 0.8 + 0.2 * smoothstep(${(SEA_X - 3.0).toFixed(1)}, ${(SEA_X - 2.6).toFixed(1)}, vWPos.x);   // spray-darkened outer edge
           diffuseColor.rgb = mix(pv, cc, cop);
-          roughnessFactor = 0.85; metalnessFactor = 0.0;
+          roughnessFactor = mix(roughnessFactor, 0.85, cop); metalnessFactor = 0.0;
         } else if (Nw.x > 0.7) {
           // the low step up from the promenade: a granite kerb face, coursed
           float cj = 1.0 - smoothstep(0.008, 0.008 + fwq.y * 1.5, abs(fract(vWPos.z / 1.6 + 0.5) - 0.5) * 1.6);

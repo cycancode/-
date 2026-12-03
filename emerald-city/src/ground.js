@@ -572,13 +572,15 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     if (prom > 0.0) {
       vec2 pq = vec2(p.x + 0.45 * step(0.5, fract(p.y / 1.8)), p.y);
       float pj = max(lineAA(abs(fract(pq.x / 0.9 + 0.5) - 0.5) * 0.9, 0.011, fwidth(p.x) + 1e-5), lineAA(abs(fract(pq.y / 0.9 + 0.5) - 0.5) * 0.9, 0.011, fwidth(p.y) + 1e-5));
-      float tone = hash21(floor(pq / 0.9));
+      vec2 pcid = floor(pq / 0.9);
       // darker granite bands, but only some of them, and soft: from the air a regular comb of stripes reads as a texture
       float band = smoothstep(0.42, 0.46, abs(fract(p.y / 7.2) - 0.5)) * step(0.55, hash11(floor(p.y / 7.2) + 3.0));
-      vec3 pv = mix(vec3(0.30, 0.285, 0.265), vec3(0.225, 0.215, 0.205), band) * (0.86 + 0.24 * tone) * (0.66 + 0.68 * concT);
+      pj *= smoothstep(140.0, 25.0, camD);
+      vec3 pvN = vec3(0.0, 0.0, 1.0); float pvR = 0.8;
+      vec3 pv = paverStone(p, pcid, (fract(pq / 0.9) - 0.5) * 0.9, length(fwidth(p)), pj, pvN, pvR) * mix(1.0, 0.75, band) * (0.8 + 0.4 * concT);
+      nOff += vec3(hash21(pcid + 19.1) - 0.5, 0.0, hash21(pcid + 31.7) - 0.5) * 0.05 * (1.0 - pj) * prom * smoothstep(60.0, 10.0, camD);
       // weathering at street scale: damp patches and sun-bleached stretches, so the long promenade is not one flat grey
       pv *= 0.88 + 0.24 * vnoise(p * vec2(0.09, 0.03) + 4.0);
-      pv *= 1.0 - 0.5 * pj * smoothstep(140.0, 25.0, camD);
       pv *= mix(0.7, 1.0, smoothstep(-35.5, -33.5, p.x));                 // damp edge at the seawall
       float fwP = fwidth(p.x) + 1e-5;
       // the two-way bike path on the city side: dark asphalt, white edge lines, a dashed centre line
@@ -603,7 +605,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
         pv = mix(pv, vec3(0.40, 0.39, 0.37) * (0.8 + 0.3 * concT), curb);
         pv = mix(pv, bedC * (0.8 + 0.4 * concT), soil);
       }
-      col = mix(col, pv, prom); rough = mix(rough, 0.78, prom); wetAmt = max(wetAmt, 0.8 * prom);
+      col = mix(col, pv, prom); rough = mix(rough, pvR, prom); wetAmt = max(wetAmt, 0.8 * prom);
     }
     // close up: turf where it is green, gravel and packed earth where it is not
     float veg = smoothstep(0.0, 0.025, col.g - col.r) * smoothstep(0.5, 2.5, hgt) * (1.0 - prom);

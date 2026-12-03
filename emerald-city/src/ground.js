@@ -50,6 +50,18 @@ export function createGround() {
   patch(mat, {
     fragPars: WORLD_GLSL + /* glsl */ `
 float aaStripe(float d, float w){ float fw = fwidth(d) * 0.75 + 1e-4; return 1.0 - smoothstep(w - fw, w + fw, abs(d)); }
+// turf: lush and thin clumps, sun-bleached patches, clover drifts. base = (dark, light) grass colours, k = how much of the variation to use
+vec3 turf(vec2 p, vec3 lo, vec3 hi, float n1, float n3, float gd, float camD){
+  vec3 g = mix(lo, hi, n1) * (0.75 + 0.5 * n3);
+  g *= mix(vec3(1.08, 1.0, 0.80), vec3(0.88, 1.0, 1.12), fbm(p * 0.018 + 7.0));          // broad hue drift: yellower / bluer swards
+  float clump = vnoise(p * 0.55 + 5.0) * 0.6 + vnoise(p * 0.19 + 2.0) * 0.4;
+  g *= 0.6 + 0.8 * smoothstep(0.2, 0.8, clump);                                           // lush and thin clumps
+  float dry = smoothstep(0.47, 0.68, fbm(p * 0.045 + 13.0)) * (0.6 + 0.4 * vnoise(p * 0.8));
+  g = mix(g, vec3(0.13, 0.12, 0.05) * (0.8 + 0.4 * n3), dry * 0.7);                     // sun-bleached patches
+  float clov = smoothstep(0.62, 0.78, vnoise(p * 1.9 + 1.0)) * smoothstep(70.0, 20.0, camD);
+  g *= mix(vec3(1.0), vec3(0.70, 0.90, 0.78), clov * 0.7);                               // clover drifts
+  return mix(g * 0.30, g * vec3(1.75, 1.6, 1.25), gd);
+}
 // coverage of a thin line: d = distance to its centre, w = half width, px = world units per pixel.
 // Sub-pixel lines fade instead of breaking into dashes.
 float lineAA(float d, float w, float px){ return clamp((w - d) / px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * w / px + 0.25); }
@@ -233,8 +245,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     // lawn with mowing stripes
     float mow = 0.5 + 0.5 * sin(dot(p, vec2(0.7, 0.71)) * 1.1);
     float gd = grassT, cd = concT;
-    vec3 grass = mix(vec3(0.045, 0.105, 0.022), vec3(0.075, 0.15, 0.035), mow * 0.5 + n1 * 0.6) * (0.75 + 0.5 * n3);
-    grass = mix(grass * 0.30, grass * vec3(1.75, 1.6, 1.25), gd);
+    vec3 grass = turf(p, vec3(0.045, 0.105, 0.022), vec3(0.075, 0.15, 0.035), mow * 0.5 + n1 * 0.6, n3, gd, camD);
     float ang = atan(np.y, np.x);
     float tile = step(0.5, fract(r / 3.0)) * 0.5 + step(0.5, fract(ang * 9.549)) * 0.5;
     vec3 pav = mix(vec3(0.30, 0.285, 0.26), vec3(0.22, 0.21, 0.20), plaza * tile) * (0.9 + 0.2 * n2) * (0.66 + 0.68 * cd);
@@ -252,8 +263,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     float joint = gridJoint(p, 2.4, 0.03);
     float gd = grassT, cd = concT;
     vec3 pav = vec3(0.20, 0.195, 0.19) * (0.85 + 0.3 * n1) * (1.0 - 0.3 * joint * smoothstep(150.0, 30.0, camD)) * (0.66 + 0.68 * cd);
-    vec3 grass = mix(vec3(0.04, 0.095, 0.02), vec3(0.07, 0.13, 0.03), n1) * (0.75 + 0.5 * n3);
-    grass = mix(grass * 0.30, grass * vec3(1.75, 1.6, 1.25), gd);
+    vec3 grass = turf(p, vec3(0.04, 0.095, 0.02), vec3(0.07, 0.13, 0.03), n1, n3, gd, camD);
     slope = mix(vec2(dgx.g, dgz.g) * 0.9, vec2(dgx.b, dgz.b) * 2.2, resid);
     col = mix(pav, grass, resid * smoothstep(0.25, 0.4, fbm(p * 0.05 + 2.0)));
     col *= 0.8;

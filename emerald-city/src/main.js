@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Atmosphere, U } from './atmosphere.js';
+import { Atmosphere, U, HERO_LAYER } from './atmosphere.js';
 import { createGround } from './ground.js';
 import { createMountains } from './mountains.js';
 import { createWater } from './water.js';
@@ -103,7 +103,7 @@ function boot() {
   const races = new Races(scene);
   // game markers (job beams, race beacons and rings, pearls) live on layer 2, so a film can leave them out (the saucer too: in the film its tractor beam reads as a stray line in the sky)
   for (const o of [errands.pick, errands.drop, ...races.starts, races.ring, races.next, pearls.group, fun.ufo.group]) o.traverse((c) => c.layers.set(2));
-  camera.layers.enable(2);
+  camera.layers.enable(2); camera.layers.enable(HERO_LAYER);
   const fx = new Particles(scene);
   const story = new Story(TARGET, mtn.summit);
   // the main objective stands in the world as an orange beam, so it can be found without the radar
@@ -139,6 +139,9 @@ function boot() {
   function setQuality(name) {
     state.quality = name; const q = QUALITY[name];
     atm.setShadowQuality(q.shadow, q.range, q.near, q.nearRange); props.setTreeShadows(q.treeShadows); resize(); syncChips();
+    // with the hero map on, the dragon (on foot or at the wheel) lives on its own layer: out of the coarse cascades
+    const hl = q.near > 0 ? HERO_LAYER : 0;
+    for (const r of [walker.root, player.driver && player.driver.root]) if (r) r.traverse((o) => o.layers.set(hl));
   }
   addEventListener('resize', resize);
 

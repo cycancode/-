@@ -147,17 +147,39 @@ const AOShader = {
       gl_FragColor = vec4(vec3(ao), 1.0);
     }`,
 };
+// the 4x4 rotation pattern is removed at half resolution by a sliding 4x4 box (four bilinear taps on texel corners):
+// every texel gets its own window, so the result upsamples smoothly. Snapping a box to the 2-pixel grid at full
+// resolution instead left a fine checker wherever the occlusion changes quickly (under a chin, between legs)
+const AOBlurShader = {
+  uniforms: { tAO: { value: null }, uTexel: { value: new THREE.Vector2() } },
+  vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tAO; uniform vec2 uTexel; varying vec2 vUv;
+    void main(){
+      gl_FragColor = vec4(vec3(0.25 * (texture2D(tAO, vUv + uTexel * vec2(-1.5, -1.5)).r + texture2D(tAO, vUv + uTexel * vec2(0.5, -1.5)).r
+                                     + texture2D(tAO, vUv + uTexel * vec2(-1.5, 0.5)).r + texture2D(tAO, vUv + uTexel * vec2(0.5, 0.5)).r)), 1.0);
+    }`,
+};
 class AOPass extends Pass {
   constructor(w, h) {
     super(); this.needsSwap = false;
-    this.rt = new THREE.WebGLRenderTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), { depthBuffer: false });
+    const o = { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+    this.rt = new THREE.WebGLRenderTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), o);
+    this.rtBlur = new THREE.WebGLRenderTarget(Math.max(1, w >> 1), Math.max(1, h >> 1), o);
     this.material = new THREE.ShaderMaterial({ uniforms: THREE.UniformsUtils.clone(AOShader.uniforms), vertexShader: AOShader.vertexShader, fragmentShader: AOShader.fragmentShader, depthTest: false, depthWrite: false });
-    this.quad = new FullScreenQuad(this.material);
+    this.blur = new THREE.ShaderMaterial({ uniforms: THREE.UniformsUtils.clone(AOBlurShader.uniforms), vertexShader: AOBlurShader.vertexShader, fragmentShader: AOBlurShader.fragmentShader, depthTest: false, depthWrite: false });
+    this.blur.uniforms.tAO.value = this.rt.texture;
+    this.quad = new FullScreenQuad(this.material); this.blurQuad = new FullScreenQuad(this.blur);
   }
-  setSize(w, h) { this.rt.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1)); this.material.uniforms.uTexel.value.set(2 / w, 2 / h); }
+  get texture() { return this.rtBlur.texture; }
+  setSize(w, h) {
+    for (const rt of [this.rt, this.rtBlur]) rt.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
+    this.material.uniforms.uTexel.value.set(2 / w, 2 / h); this.blur.uniforms.uTexel.value.set(1 / Math.max(1, w >> 1), 1 / Math.max(1, h >> 1));
+  }
   render(renderer, writeBuffer, readBuffer) {
     this.material.uniforms.tDepth.value = readBuffer.depthTexture;
     renderer.setRenderTarget(this.rt); this.quad.render(renderer);
+    renderer.setRenderTarget(this.rtBlur); this.blurQuad.render(renderer);
   }
 }
 
@@ -177,10 +199,9 @@ const SSRShader = {
       float mask = clamp(1.0 - src.a, 0.0, 1.0) * uAmount;
       vec3 col = src.rgb;
       if (uAO > 0.0) {
-        // 4x4 box over the half-resolution occlusion (four bilinear taps), lighter on anything that glows
-        // taps sit on texel corners, so each averages 2x2 texels and the four cover exactly one 4x4 pattern tile
-        vec2 ac = floor(vUv / uAOTexel + 0.5) * uAOTexel;
-        float ao = 0.25 * (texture2D(tAO, ac + uAOTexel * vec2(-1.0, -1.0)).r + texture2D(tAO, ac + uAOTexel * vec2(1.0, -1.0)).r + texture2D(tAO, ac + uAOTexel * vec2(-1.0, 1.0)).r + texture2D(tAO, ac + uAOTexel * vec2(1.0, 1.0)).r);
+        // the half-resolution occlusion, already freed of its pattern (each texel's window is centred half a texel
+        // up and right of it, hence the offset), lighter on anything that glows
+        float ao = texture2D(tAO, vUv + uAOTexel * 0.5).r;
         float lum = max(max(col.r, col.g), col.b);
         col *= mix(1.0, ao, uAO * (1.0 - smoothstep(1.2, 4.0, lum)));
       }
@@ -269,7 +290,7 @@ export class Post {
     for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) { t.depthTexture = new THREE.DepthTexture(size.x, size.y); t.depthTexture.type = THREE.UnsignedIntType; }
     this.ao = new AOPass(size.x, size.y); this.composer.addPass(this.ao);
     this.ssr = new SSRPass(SSRShader); this.camera = camera;
-    this.ssr.uniforms.tAO.value = this.ao.rt.texture;
+    this.ssr.uniforms.tAO.value = this.ao.texture;
     this.composer.addPass(this.ssr);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.2, 0.55, 1.25);
     this.composer.addPass(this.bloom);

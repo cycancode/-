@@ -144,9 +144,17 @@ float cascadeShadow() {
   vec3 pf = vDirectionalShadowCoord[ 0 ].xyz / vDirectionalShadowCoord[ 0 ].w;
   vec2 ef = abs( pf.xy - 0.5 ) * 2.0;
   far = mix( far, 1.0, smoothstep( 0.78, 0.98, max( ef.x, ef.y ) ) );
-  if ( w <= 0.0 ) return far;
-  float near = getShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowIntensity, directionalLightShadows[ 1 ].shadowBias, directionalLightShadows[ 1 ].shadowRadius, vDirectionalShadowCoord[ 1 ] );
-  return mix( far, near, w );
+  float s = far;
+  if ( w > 0.0 ) {
+    float near = getShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowIntensity, directionalLightShadows[ 1 ].shadowBias, directionalLightShadows[ 1 ].shadowRadius, vDirectionalShadowCoord[ 1 ] );
+    s = mix( far, near, w );
+  }
+  #if NUM_DIR_LIGHT_SHADOWS > 2
+  // the hero's own map: a few metres square around the player, holding only the hero (the cascades leave it out),
+  // so the dragon's shadow on itself and on the street is crisp instead of a 3-cm checker; outside it reads as lit
+  s = min( s, getShadow( directionalShadowMap[ 2 ], directionalLightShadows[ 2 ].shadowMapSize, directionalLightShadows[ 2 ].shadowIntensity, directionalLightShadows[ 2 ].shadowBias, directionalLightShadows[ 2 ].shadowRadius, vDirectionalShadowCoord[ 2 ] ) );
+  #endif
+  return s;
 }
 #endif
 `;
@@ -186,6 +194,10 @@ vec3 bumpN(vec3 n, vec3 p, float h, float k){
   return normalize(abs(det) * n - k * sign(det) * (hx * r1 + hy * r2));
 }
 `;
+
+/** Objects on this layer cast shadows only into the hero map (the main camera must enable it to see them). */
+export const HERO_LAYER = 5;
+const HERO_R = 2.4;
 
 export function patch(mat, opt = {}) {
   const lit = !mat.isMeshBasicMaterial && !mat.isPointsMaterial && !mat.isLineBasicMaterial;
@@ -271,6 +283,14 @@ export class Atmosphere {
     sn.camera.near = 10; sn.camera.far = 2600;
     this.nearRange = 56;
     scene.add(this.sunNear); scene.add(this.sunNear.target);
+    // hero cascade: a tiny, fine map that renders only the HERO_LAYER (the dragon), refreshed every frame
+    this.sunHero = new THREE.DirectionalLight(0x000000, 0);
+    this.sunHero.castShadow = true;
+    const sh = this.sunHero.shadow;
+    sh.mapSize.set(1024, 1024); sh.bias = -0.0003; sh.normalBias = 0.012;
+    sh.camera.near = 2; sh.camera.far = 90; sh.camera.left = -HERO_R; sh.camera.right = HERO_R; sh.camera.top = HERO_R; sh.camera.bottom = -HERO_R;
+    sh.camera.layers.set(HERO_LAYER); sh.camera.updateProjectionMatrix();
+    scene.add(this.sunHero); scene.add(this.sunHero.target);
     this.setTime(this.hour);
   }
 
@@ -279,6 +299,7 @@ export class Atmosphere {
     if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
     const n = this.sunNear;
     n.castShadow = nearSize > 0; this.nearRange = nearRange;
+    this.sunHero.castShadow = nearSize > 0;                 // shader index 2 is only ever the hero map
     if (nearSize > 0) n.shadow.mapSize.set(nearSize, nearSize);
     if (n.shadow.map) { n.shadow.map.dispose(); n.shadow.map = null; }
   }
@@ -373,6 +394,13 @@ export class Atmosphere {
       (this._ld || (this._ld = new THREE.Vector3())).copy(d);
     }
     if (two) place(this.sunNear, this.nearRange);
+    if (this.sunHero.castShadow) {
+      const L = this.sunHero, texel = (2 * HERO_R) / L.shadow.mapSize.x;
+      _p.copy(focus); _p.y += 0.7; _p.applyMatrix4(_inv);
+      _p.x = Math.round(_p.x / texel) * texel; _p.y = Math.round(_p.y / texel) * texel;
+      _p.applyMatrix4(_m);
+      L.target.position.copy(_p); L.position.copy(_p).addScaledVector(d, 40); L.target.updateMatrixWorld();
+    }
   }
 }
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _p = new THREE.Vector3(), _z = new THREE.Vector3(), _t = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);

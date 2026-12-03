@@ -83,13 +83,21 @@ export function createWater() {
         glit = smoothstep(0.10, 0.32, glit);
         glit = mix(0.20, glit * 2.6, hg);                     // past where a wavelet is a pixel wide, keep its average
         col += uLightCol * (pow(sd, gn) * 28.0 * (gn + 2.0) / 902.0 + pow(sd, 70.0) * 0.55 * glit + pow(sd, 18.0) * 0.05) * (1.0 - uRain);
-        // night: smeared reflections of the waterfront
-        if (uNight > 0.01) {
-          float shore = smoothstep(-520.0, -34.0, p.x) * step(p.x, -30.0) * smoothstep(-1300.0, -900.0, p.y) * smoothstep(2100.0, 1650.0, p.y);
-          float col1 = vnoise(vec2(p.y * 0.09 + N.x * 30.0, p.x * 0.012)), col2 = vnoise(vec2(p.y * 0.031 + N.x * 22.0, p.x * 0.02 + 7.0));
-          float streak = smoothstep(0.58, 0.9, col1) + 0.5 * smoothstep(0.5, 0.9, col2);
-          vec3 lc = mix(vec3(1.0, 0.62, 0.3), vec3(0.6, 0.8, 1.0), vnoise(vec2(p.y * 0.02, 3.0)));
-          col += lc * streak * shore * shore * 0.30 * uNight * (0.15 + fres) * 2.0;
+        // night: the waterfront's lights, mirrored. Follow the reflected ray to the shoreline and ask whether it meets
+        // the lit city there (a window in the skyline, or the promenade's lamps at the water's edge): the waves then
+        // stretch every light into a column running down the water toward the eye, as real reflections do
+        if (uNight > 0.01 && R.x > 0.02 && vW.x < -30.0) {
+          float tS = (-30.0 - vW.x) / R.x;
+          vec3 hs = vW + R * tS;
+          float zz = hs.z, yy = hs.y;
+          float inCity = smoothstep(-1300.0, -900.0, zz) * smoothstep(2100.0, 1650.0, zz);
+          float skyline = 10.0 + 190.0 * exp(-pow((zz - 1010.0) / 420.0, 2.0)) + 60.0 * exp(-pow((zz - 350.0) / 300.0, 2.0));
+          float under = smoothstep(skyline, skyline * 0.75, yy) * step(4.0, yy);
+          float win = smoothstep(0.58, 0.86, vnoise(vec2(zz * 0.11, yy * 0.16)));
+          float lamps = exp(-max(yy - 4.0, 0.0) / 3.0) * step(0.0, yy) * smoothstep(0.35, 0.8, vnoise(vec2(zz * 0.06, 7.0)));
+          float lights = inCity * (win * under * 0.5 + lamps * 1.2) * exp(-tS / 1200.0);
+          vec3 lc = mix(vec3(1.0, 0.66, 0.34), vec3(0.75, 0.85, 1.0), step(0.6, vnoise(vec2(zz * 0.03, yy * 0.05 + 3.0))));
+          col += lc * lights * uNight * (0.12 + fres) * 0.45;
         }
         col = applyFog(col, vW);
         // ask the reflection pass for the skyline, the ferry and the wheel, strongest at grazing angles

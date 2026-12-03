@@ -65,6 +65,10 @@ vec3 skyColor(vec3 dir, float q){
   col += uGlow * (pow(m, 5.0) * 0.30 * exp(-y * 3.5) + pow(m, 48.0) * 0.45 + pow(m, 600.0) * 1.2);
   // belt of Venus opposite the low sun
   col += uGlow * vec3(0.30, 0.16, 0.26) * max(-mu, 0.0) * exp(-abs(y - 0.10) * 10.0) * 0.5;
+  // a city lights its own sky: after dark the air over Seattle glows a dull sodium amber toward the horizon (more so
+  // under cloud and rain), drowning all but the brightest stars; it fades out away from town and up high
+  float cityK = uNight * smoothstep(14000.0, 3000.0, length(cameraPosition.xz - vec2(400.0, 500.0))) * (1.0 - smoothstep(2500.0, 6000.0, cameraPosition.y));
+  col += vec3(0.075, 0.048, 0.028) * cityK * (exp(-y * 5.0) * 0.8 + 0.12) * (1.0 + uRain * 1.5);
 
   float cov = 0.0;
   if (dir.y > 0.005) {
@@ -81,6 +85,7 @@ vec3 skyColor(vec3 dir, float q){
     vec3 lit = uLightCol * (0.16 + 0.22 * shade) + uLightCol * pow(ml, 8.0) * 0.55 * (1.0 - thick * 0.6) + uZenith * 0.55 + uHorizon * 0.40;
     vec3 dark = uZenith * 0.42 + uHorizon * 0.22 + uGlow * 0.04;
     vec3 cc = mix(lit, dark, thick * (0.75 - 0.4 * shade));
+    cc += vec3(0.10, 0.065, 0.04) * cityK * (0.4 + 0.6 * thick) * (1.0 + uRain);       // cloud bases lit from below by the city
     // thin high cirrus
     float ci = 0.0;
     if (q > 0.5) {
@@ -113,7 +118,7 @@ vec3 skyColor(vec3 dir, float q){
       float tw = 0.75 + 0.25 * sin(uTime * 3.0 + h * 80.0);
       float pt = smoothstep(0.42, 0.05, length(fract(sd) - 0.5));
       float dark = smoothstep(0.10, 0.03, uZenith.b);
-      col += vec3(0.9, 0.95, 1.0) * step(0.985, h) * tw * (0.25 + (h - 0.985) * 90.0) * pt * dark * smoothstep(0.02, 0.25, dir.y) * (1.0 - cov) * (1.0 - uRain);
+      col += vec3(0.9, 0.95, 1.0) * step(mix(0.985, 0.996, cityK), h) * tw * (0.25 + (h - 0.985) * 90.0) * pt * dark * smoothstep(0.02, 0.25, dir.y) * (1.0 - cov) * (1.0 - uRain);
       float mm = dot(dir, uMoonDir);
       col += vec3(0.85, 0.9, 1.0) * (smoothstep(0.99955, 0.99975, mm) * 5.0 + pow(max(mm, 0.0), 300.0) * 0.12) * (1.0 - cov * 0.9) * smoothstep(0.35, 1.0, uNight);
     }

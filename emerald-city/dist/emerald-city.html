@@ -5477,6 +5477,11 @@ float treeLamp(vec3 w, float gy){
       snow *= 1.0 - ridgeRock * 0.92 * mix(0.5, 1.0, nearK);
       // up close, snow only holds on the gentler micro-facets
       snow *= mix(1.0, smoothstep(0.66, 0.34, slopeD + (d2 - 0.5) * 0.22), nearK * 0.85);
+      // a real snow edge is sharp: drifted snow ends in a crisp, ragged line against the rock rather than thinning out.
+      // Close in, the soft cover is snapped to an edge broken up by the metre-scale noise (kept a pixel or two wide)
+      float sEdgeW = clamp(length(fwidth(p)) * 0.02, 0.012, 0.25);
+      float sJag = (d3 - 0.5) * 0.35 + (qn(p * 0.21 + 5.0) - 0.5) * 0.25;
+      snow = mix(snow, smoothstep(0.5 - sEdgeW, 0.5 + sEdgeW, snow + sJag * (1.0 - snow) * snow * 4.0), nearK * 0.9);
       float tree = smoothstep(0.24, 0.11, h + (dn - 0.5) * 0.12 + (d1 - 0.5) * 0.06 + slope * 0.08);
       // rock: andesite strata, rusty bands, talus
       vec3 rock = mix(vec3(0.10, 0.095, 0.105), vec3(0.17, 0.15, 0.14), fine);

@@ -61,15 +61,17 @@ export function createParkedCars() {
   });
   // bucket by 300 m cells so whole car parks are culled together; remember where each car lives
   const buckets = new Map();
-  list.forEach((c, i) => { const k = Math.floor(c.x / 300) * 4096 + Math.floor(c.z / 300); let b = buckets.get(k); if (!b) buckets.set(k, (b = [])); b.push(i); });
+  list.forEach((c, i) => { const k = Math.floor(c.x / 600) * 4096 + Math.floor(c.z / 600); let b = buckets.get(k); if (!b) buckets.set(k, (b = [])); b.push(i); });
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
   const boxM = (c) => m.compose(p.set(c.x, c.y, c.z), q.setFromAxisAngle(up, c.flip ? Math.PI : 0), s.set(1.8, 1.45, 4.5));
+  const chunks = [];
   for (const idx of buckets.values()) {
     const im = new THREE.InstancedMesh(geo, mat, idx.length);
     idx.forEach((ci, j) => { const c = list[ci]; im.setMatrixAt(j, boxM(c)); im.setColorAt(j, col.set(c.col)); c.mesh = im; c.slot = j; });
     im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true;
-    im.castShadow = true; im.receiveShadow = true;
+    im.castShadow = false; im.receiveShadow = true;                 // far cars: their shadows would be sub-pixel
     im.computeBoundingSphere(); im.boundingSphere.radius += 3;
+    chunks.push(im);
     group.add(im);
   }
   // near: a pool of real cars that follows the camera
@@ -77,7 +79,7 @@ export function createParkedCars() {
   let pool = null, shown = [];
   if (hasCarAsset('car_sedan_lod')) {
     pool = instancedCarGLB('car_sedan_lod', NEAR, { uBrake: { value: 0 }, uHead: { value: 0 } });
-    for (const part of pool.parts) { for (let i = 0; i < NEAR; i++) part.setMatrixAt(i, zero); part.frustumCulled = false; group.add(part); }
+    for (const part of pool.parts) { for (let i = 0; i < NEAR; i++) part.setMatrixAt(i, zero); part.frustumCulled = false; part.count = 0; part.visible = false; group.add(part); }
   }
   // a coarse grid for the nearest-car search
   const G = new Map(), gk = (x, z) => Math.floor(x / 100) * 4096 + Math.floor(z / 100);
@@ -86,16 +88,19 @@ export function createParkedCars() {
   return {
     group, count: list.length,
     update(dt, cam) {
-      if (!pool) return;
       acc += dt; if (acc < 0.4) return; acc = 0;
+      // past ~1.4 km a parked car is under a pixel: drop whole chunks rather than draw them in every pass
+      for (const im of chunks) im.visible = im.boundingSphere.center.distanceToSquared(cam) < (1400 + im.boundingSphere.radius) ** 2;
+      if (!pool) return;
       const cxg = Math.floor(cam.x / 100), czg = Math.floor(cam.z / 100), near = [];
       for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const L = G.get((cxg + a) * 4096 + czg + b); if (L) for (const i of L) { const c = list[i], d = (c.x - cam.x) ** 2 + (c.z - cam.z) ** 2; if (d < 160 * 160) near.push([d, i]); } }
       near.sort((u, v) => u[0] - v[0]);
       const next = near.slice(0, NEAR).map((n) => n[1]);
       for (const i of shown) if (!next.includes(i)) { const c = list[i]; c.mesh.setMatrixAt(c.slot, boxM(c)); c.mesh.instanceMatrix.needsUpdate = true; }
-      for (let j = 0; j < NEAR; j++) {
+      // only the slots in use are drawn (unused instances would still cost their vertices in every pass)
+      for (const part of pool.parts) { part.count = next.length; part.visible = next.length > 0; }
+      for (let j = 0; j < next.length; j++) {
         const i = next[j];
-        if (i === undefined) { for (const part of pool.parts) part.setMatrixAt(j, zero); continue; }
         const c = list[i];
         c.mesh.setMatrixAt(c.slot, zero); c.mesh.instanceMatrix.needsUpdate = true;
         m.compose(p.set(c.x, c.y, c.z), q.setFromAxisAngle(up, c.flip ? Math.PI : 0), s.set(1, 1, 1));

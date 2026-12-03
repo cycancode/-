@@ -6212,11 +6212,13 @@ float box2(vec2 p, vec2 lo, vec2 hi){ return aaStep(lo.x, p.x) * (1.0 - aaStep(h
         N = normalize(mix(N, uUp, max(smoothstep(0.85, 0.97, nu), smoothstep(180.0, 700.0, -P.z) * smoothstep(0.3, 0.6, nu))));
         vec3 V = normalize(P);
         // rougher (less reflective) surfaces scatter the ray a little
-        float j = h21(gl_FragCoord.xy + fract(uTime) * 61.0);
-        vec3 R = normalize(reflect(V, N) + (vec3(h21(gl_FragCoord.yx + 7.0), j, h21(gl_FragCoord.xy * 1.7 + 3.0)) - 0.5) * 0.006 * (1.0 - mask));
+        // stable interleaved-gradient jitter: with no temporal accumulation a per-frame hash only sparkles
+        float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        vec3 R = reflect(V, N);                                 // no per-pixel scatter: with no temporal filter it only stipples the rims
         if (R.z < 0.35) {                                      // rays coming back at the camera have nothing on screen to hit
           float stepLen = max(0.25, -P.z * 0.035), thick = max(1.0, -P.z * 0.012);
-          vec3 p = P + R * stepLen * (0.75 + 0.25 * j), prev = P; vec2 hit = vec2(-1.0); float travelled = 0.0;
+          // no per-pixel start jitter: the bisection below already hides the steps, and jitter stipples every rim
+          vec3 p = P + R * stepLen * 0.875, prev = P; vec2 hit = vec2(-1.0); float travelled = 0.0, conf = 1.0;
           for (int i = 0; i < 30; i++) {
             vec4 c = uProj * vec4(p, 1.0);
             if (c.w <= 0.0) break;
@@ -6227,6 +6229,8 @@ float box2(vec2 p, vec2 lo, vec2 hi){ return aaStep(lo.x, p.x) * (1.0 - aaStep(h
               // a hit on the sky dome is no hit: the surface's own shader already reflects the sky, and marching out
               // that far only lands in coarse steps that draw the clouds as comb-like streaks
               if (sz - p.z < thick + stepLen * 1.5 && sz > -9000.0) {
+                // a hit at the far edge of the thickness is a guess: fade it, so a reflection's rim dissolves instead of stippling
+                conf = 1.0 - smoothstep(thick * 0.5, thick + stepLen * 1.5, sz - p.z);
                 // refine between the last point in front and this one behind, so the image does not band or sparkle
                 vec3 a = prev, b = p;
                 for (int k = 0; k < 5; k++) { vec3 m = (a + b) * 0.5; vec4 cm = uProj * vec4(m, 1.0); vec2 sm = cm.xy / cm.w * 0.5 + 0.5; if (m.z < viewPos(sm).z) b = m; else a = m; }
@@ -6241,7 +6245,7 @@ float box2(vec2 p, vec2 lo, vec2 hi){ return aaStep(lo.x, p.x) * (1.0 - aaStep(h
             prev = p; travelled += stepLen; p += R * stepLen; stepLen *= 1.13;
           }
           if (hit.x >= 0.0) {
-            float rr = (0.0025 + 0.012 * (1.0 - mask)) * (0.6 + 0.4 * j);
+            float rr = (0.0025 + 0.012 * (1.0 - mask)) * 0.8;
             vec3 rc = (texture2D(tDiffuse, hit).rgb * 2.0 + texture2D(tDiffuse, hit + vec2(rr, 0.0)).rgb + texture2D(tDiffuse, hit - vec2(rr, 0.0)).rgb
                      + texture2D(tDiffuse, hit + vec2(0.0, rr * 1.6)).rgb + texture2D(tDiffuse, hit - vec2(0.0, rr * 0.6)).rgb) / 6.0;
             // wet asphalt is not a mirror: its micro-relief stretches every reflection into a vertical streak, longer the
@@ -6249,13 +6253,13 @@ float box2(vec2 p, vec2 lo, vec2 hi){ return aaStep(lo.x, p.x) * (1.0 - aaStep(h
             float streak = smoothstep(0.85, 0.98, nu) * (0.6 + 0.4 * smoothstep(0.0, 0.25, abs(hit.y - vUv.y))) * (0.016 + 0.040 * (1.0 - mask * 0.6));
             if (streak > 0.0005) {
               vec3 sacc = rc * 2.0; float sw = 2.0;
-              for (int k = 1; k <= 4; k++) { float o = streak * (float(k) - 0.5 + j) / 4.0; float wk = 1.0 - float(k) * 0.16;
+              for (int k = 1; k <= 4; k++) { float o = streak * float(k) / 4.0; float wk = 1.0 - float(k) * 0.16;
                 sacc += (texture2D(tDiffuse, clamp(hit + vec2(0.0, o), 0.001, 0.999)).rgb + texture2D(tDiffuse, clamp(hit - vec2(0.0, o * 0.55), 0.001, 0.999)).rgb) * wk; sw += 2.0 * wk; }
               rc = sacc / sw;
             }
             float F = 0.06 + 0.94 * pow(1.0 - max(dot(-V, N), 0.0), 5.0);
             vec2 e = smoothstep(vec2(0.0), vec2(0.08), hit) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - hit);
-            float w = mask * (0.30 + 0.70 * F) * e.x * e.y * smoothstep(0.35, 0.1, R.z);
+            float w = mask * (0.30 + 0.70 * F) * e.x * e.y * smoothstep(0.35, 0.1, R.z) * conf;
             col += min(rc, vec3(3.5)) * w;
           }
         }

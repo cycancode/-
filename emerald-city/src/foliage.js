@@ -2,7 +2,7 @@
 // cards carrying procedurally painted leaf clusters and fir fronds.
 import * as THREE from 'three';
 import { MB, rng, lerp, smoothstep, splitInstanced } from './util.js';
-import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, PARK, NEEDLE, SHOPS } from './world.js';
+import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, PARK, NEEDLE, SHOPS, WORLD_GLSL } from './world.js';
 import { patch } from './atmosphere.js';
 
 function canvasTex(w, h, draw) {
@@ -131,6 +131,28 @@ const WIND = /* glsl */ `
   transformed.x += (sin(uTime * 1.25 + ph) * 0.11 + sin(uTime * 3.3 + ph * 1.7 + transformed.y * 0.8) * 0.035) * sway;
   transformed.z += cos(uTime * 1.05 + ph * 1.3) * 0.09 * sway;`;
 
+
+// street lamps light the crowns and trunks near them at night (same lattice the lamps are placed on)
+const TREE_LAMP = WORLD_GLSL + /* glsl */ `
+varying float vTreeBase;
+float treeLamp(vec3 w, float gy){
+  vec2 q = w.xz; if (!inGridW(q)) return 0.0;
+  float kx = floor(q.x / 100.0 + 0.5), sx = q.x - kx * 100.0 < 0.0 ? -1.0 : 1.0;
+  vec2 la = vec2(kx * 100.0 + sx * LAMP.x, 20.0 + 40.0 * floor((q.y - 20.0) / 40.0 + 0.5));
+  float kz = floor((q.y - ST_Z0) / 120.0 + 0.5), zc = ST_Z0 + kz * 120.0, sz = q.y - zc < 0.0 ? -1.0 : 1.0;
+  vec2 lb = vec2(25.0 + 50.0 * floor((q.x - 25.0) / 50.0 + 0.5), zc + sz * LAMP.x);
+  float hy = w.y - gy - LAMP.y + 1.0;
+  return exp(-length(vec3(q - la, hy)) / 5.0) + exp(-length(vec3(q - lb, hy)) / 5.0);
+}
+`;
+const TREE_BASE_V = `
+  #ifdef USE_INSTANCING
+    vTreeBase = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;
+  #else
+    vTreeBase = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;
+  #endif`;
+const TREE_LAMP_FRAG = `totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.78, 0.5) * uNight * (1.6 * treeLamp(vWPos, vTreeBase) + 0.05 + (inGridW(vWPos.xz) ? 0.22 * exp(-(vWPos.y - vTreeBase) / 4.0) : 0.0));   // + lit pavement bouncing up into the crown`;
+
 export function treeMaterials() {
   const mk = (map, tone) => {
     const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.36, side: THREE.DoubleSide, vertexColors: true, roughness: 0.82, metalness: 0 });
@@ -143,7 +165,9 @@ export function treeMaterials() {
         float back = pow(max(dot(vd, uLightDir), 0.0), 2.5);
         totalEmissiveRadiance += diffuseColor.rgb * uLightCol * back * ${tone.toFixed(2)};
         diffuseColor.rgb *= 0.86 + 0.28 * vnoise(vWPos.xz * 0.6 + vWPos.y * 0.4);
-        gAmbOcc = 0.8; gEnvOcc = 0.25;`,
+        gAmbOcc = 0.8; gEnvOcc = 0.25;
+        ${TREE_LAMP_FRAG}`,
+      vertPars: 'varying float vTreeBase;', vert: TREE_BASE_V, fragPars: TREE_LAMP,
       key: 'leafcards' + tone,
     });
   };
@@ -159,7 +183,9 @@ export function treeMaterials() {
       diffuseColor.rgb *= (0.55 + 0.75 * ridge) * (0.62 + 0.76 * gr) * (0.8 + 0.4 * bk) * 1.8;
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.13, 0.06), 0.35 * smoothstep(0.55, 0.8, vnoise(vec2(ang * 2.0, vWPos.y * 0.5 + 9.0))) * smoothstep(3.0, 0.0, length(vWPos - cameraPosition) * 0.0 + 1.0));
       normal = bumpN(normal, -vViewPosition, (ridge * 0.014 + gr * 0.004) * smoothstep(60.0, 12.0, length(vWPos - cameraPosition)), 1.0);
-      gAmbOcc = 0.62 + 0.3 * ridge;`,
+      gAmbOcc = 0.62 + 0.3 * ridge;
+      ${TREE_LAMP_FRAG}`,
+    vertPars: 'varying float vTreeBase;', vert: TREE_BASE_V, fragPars: TREE_LAMP,
     key: 'bark',
   });
   return { leaf: mk(leafTexture(), 0.55), fir: mk(firTexture(), 0.30), bark };

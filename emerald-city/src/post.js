@@ -13,14 +13,14 @@ const FinalShader = {
     uSunScreen: { value: new THREE.Vector2(0.5, 0.5) }, uShafts: { value: 0 }, uShaftCol: { value: new THREE.Color(1, 0.8, 0.6) },
     uAspect: { value: 1.6 }, uRain: { value: 0 }, uSpeed: { value: 0 }, uFade: { value: 1 }, uGrain: { value: 1 },
     uTexel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) }, uSharp: { value: 0.6 },
-    tDepth: { value: null }, uMB: { value: 0 }, uInvVP: { value: new THREE.Matrix4() }, uPrevVP: { value: new THREE.Matrix4() },
+    tDepth: { value: null }, tRainRef: { value: null }, uRainRef: { value: 0 }, uMB: { value: 0 }, uInvVP: { value: new THREE.Matrix4() }, uPrevVP: { value: new THREE.Matrix4() },
   },
   vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: /* glsl */ `
     precision highp float;
     uniform sampler2D tDiffuse; uniform float uExposure, uTime, uShafts, uAspect, uRain, uSpeed, uFade, uGrain;
     uniform vec2 uSunScreen, uTexel; uniform vec3 uShaftCol; uniform float uSharp;
-    uniform sampler2D tDepth; uniform float uMB; uniform mat4 uInvVP, uPrevVP;
+    uniform sampler2D tDepth, tRainRef; uniform float uMB, uRainRef; uniform mat4 uInvVP, uPrevVP;
     vec3 tm(vec3 c){ return c / (1.0 + max(max(c.r, c.g), c.b)); }
     varying vec2 vUv;
     float h21(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -33,6 +33,9 @@ const FinalShader = {
     void main(){
       vec2 uv = vUv;
       vec2 c = uv - 0.5; float r2 = dot(c, c);
+      // out-of-focus drops just in front of the lens: the scene seen through each one
+      float rainCov = 0.0;
+      if (uRainRef > 0.5) { vec3 rr = texture2D(tRainRef, uv).xyz; uv = clamp(uv + rr.xy * uTexel, 0.001, 0.999); rainCov = min(rr.z, 1.0); }
       // rain beads on the lens
       if (uRain > 0.01) {
         vec2 g = uv * vec2(uAspect, 1.0) * 9.0; vec2 id = floor(g); vec2 f = fract(g) - 0.5;
@@ -88,6 +91,7 @@ const FinalShader = {
         }
         col += min(acc / ws * uShaftCol * uShafts, vec3(0.9)) * smoothstep(1.0, 0.1, dl);
       }
+      col *= 1.0 + rainCov * 0.10;
       col *= uExposure;
       col = aces(col * 1.05);
       // grade: gentle S-curve, teal shadows / warm highlights, a touch more colour
@@ -316,6 +320,24 @@ export class Post {
     this.prevVP = new THREE.Matrix4(); this.curVP = new THREE.Matrix4(); this.hasPrev = false;
     // scene depth, for reflections
     for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) { t.depthTexture = new THREE.DepthTexture(size.x, size.y); t.depthTexture.type = THREE.UnsignedIntType; }
+    // near rain drops, drawn as screen-space refraction offsets against the scene's depth
+    this.rainRT = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.rainScene = new THREE.Scene(); this.rainMesh = null;
+    class RainRefPass extends Pass {
+      constructor() { super(); this.needsSwap = false; this.enabled = false; }
+      render(r) {
+        const m = self.rainMesh, u = self.u;
+        u.uRainRef.value = 0;
+        if (!m || !self.sceneDepth) return;
+        m.material.uniforms.tDepth.value = self.sceneDepth;
+        const ac = r.autoClear, cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
+        r.setRenderTarget(self.rainRT); r.setClearColor(0x000000, 0); r.clear(true, false, false);
+        r.autoClear = false; r.render(self.rainScene, camera); r.autoClear = ac;
+        r.setClearColor(cc, ca);
+        u.tRainRef.value = self.rainRT.texture; u.uRainRef.value = 1;
+      }
+    }
+    this.rainPass = new RainRefPass(); this.composer.addPass(this.rainPass);
     this.ao = new AOPass(size.x, size.y); this.composer.addPass(this.ao);
     this.ssr = new SSRPass(SSRShader); this.camera = camera;
     this.ssr.uniforms.tAO.value = this.ao.texture;
@@ -327,8 +349,10 @@ export class Post {
     this.u = this.final.uniforms; this.aoStrength = 0.85;
     this.setSize(size.x, size.y);
   }
+  setRainRefract(mesh) { this.rainMesh = mesh; this.rainScene.add(mesh); mesh.material.uniforms.uRes.value.set(this.rainRT.width, this.rainRT.height); }
   setSize(w, h) {
     this.composer.setSize(w, h);
+    this.rainRT.setSize(w, h); if (this.rainMesh) this.rainMesh.material.uniforms.uRes.value.set(w, h);
     this.u.uAspect.value = w / h; this.u.uTexel.value.set(1 / w, 1 / h);
     this.ssr.uniforms.uAOTexel.value.set(1 / (w >> 1), 1 / (h >> 1));
   }
@@ -351,6 +375,7 @@ export class Post {
       u.uPrevVP.value.copy(this.hasPrev ? this.prevVP : this.curVP);
       u.tDepth.value = this.sceneDepth || null;
     }
+    if (!this.rainPass.enabled) u.uRainRef.value = 0;
     this.composer.render(dt);
     if (u.uMB.value > 0) { this.prevVP.copy(this.curVP); this.hasPrev = true; } else this.hasPrev = false;
   }

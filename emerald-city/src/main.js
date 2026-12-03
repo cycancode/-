@@ -113,6 +113,7 @@ function boot() {
   const probe = new ReflectionProbe(renderer, scene); probe.attach(player.root);
   const rig = new CameraRig(camera), flyCam = new FlightCam(camera), diveCam = new DiveCam(camera);
   const post = new Post(renderer, scene, camera);
+  post.setRainRefract(rain.userData.refract);
   renderer.info.autoReset = false;
   const hud = new Hud();
   const sound = new Sound();
@@ -770,6 +771,7 @@ function boot() {
     fx.update(sdt, glowU.uPx.value);
     rain.visible = state.rain > 0.02;
     splashes.mesh.visible = rain.visible; splashes.update(camera.position, t);
+    post.rainPass.enabled = rain.visible;
 
     // ---------- post ----------
     const u = post.u;

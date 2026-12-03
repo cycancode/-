@@ -514,7 +514,64 @@ export function createRain() {
       }`,
   });
   const l = new THREE.Mesh(g, mat); l.frustumCulled = false; l.renderOrder = 6;
+  l.userData.refract = createRainRefract();
   return l;
+}
+
+// The drops right in front of the lens: out of focus, wide and nearly clear, they are seen only by what they bend.
+// Drawn into their own buffer as a screen-space offset (pixels) plus coverage; the final pass reads the scene through it.
+function createRainRefract() {
+  const N = 900, R = rng(23);
+  const pos = new Float32Array(N * 4 * 3), corner = new Float32Array(N * 4 * 2), seed = new Float32Array(N * 4), idx = new Uint32Array(N * 6);
+  for (let i = 0; i < N; i++) {
+    const x = R(), y = R(), z = R(), s = R();
+    for (let k = 0; k < 4; k++) { pos.set([x, y, z], (i * 4 + k) * 3); corner.set([k & 1 ? 1 : -1, k >> 1], (i * 4 + k) * 2); seed[i * 4 + k] = s; }
+    idx.set([i * 4, i * 4 + 1, i * 4 + 3, i * 4, i * 4 + 3, i * 4 + 2], i * 6);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('aCorner', new THREE.BufferAttribute(corner, 2));
+  g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  const uniforms = { uTime: U.uTime, uRain: U.uRain, tDepth: { value: null }, uRes: { value: new THREE.Vector2(1280, 720) } };
+  const mat = new THREE.ShaderMaterial({
+    uniforms, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      attribute vec2 aCorner; attribute float aSeed; uniform float uTime, uRain; uniform vec2 uRes;
+      varying vec2 vC, vSide; varying float vAmp, vA;
+      void main(){
+        vec3 box = vec3(7.0, 9.0, 7.0);
+        vec3 c = position * box;
+        c.y -= uTime * (24.0 + aSeed * 10.0); c.x += uTime * 3.0;
+        c = mod(c - cameraPosition, box) - box * 0.5 + cameraPosition;
+        vec3 tail = vec3(0.10, 1.0, 0.0) * (0.40 + aSeed * 0.25);        // about a 1/60 s exposure
+        vec4 ha = viewMatrix * vec4(c, 1.0), hb = viewMatrix * vec4(c + tail, 1.0);
+        vec4 mv = mix(ha, hb, aCorner.y);
+        float z = max(-mv.z, 0.05);
+        vec2 dir = hb.xy / max(-hb.z, 0.05) - ha.xy / max(-ha.z, 0.05);
+        vec2 side = normalize(vec2(-dir.y, dir.x) + 1e-6);
+        float px = z * 2.0 / (projectionMatrix[1][1] * uRes.y);           // metres per pixel at this depth
+        float coc = 15.0 * uRes.y / 720.0 / z;                                 // defocus: the lens is focused far away
+        float w = max(0.0025, 0.5 * coc * px);
+        mv.xy += side * aCorner.x * w;
+        vSide = side; vC = aCorner;
+        vAmp = min(w / px * 0.9, 9.0 * uRes.y / 720.0);
+        vA = smoothstep(0.30, 0.75, -ha.z) * smoothstep(4.5, 2.5, -ha.z) * step(aSeed * 1.25, uRain) * step(0.0, -hb.z);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tDepth; uniform vec2 uRes; varying vec2 vC, vSide; varying float vAmp, vA;
+      void main(){
+        if (vA < 0.001 || gl_FragCoord.z > texture2D(tDepth, gl_FragCoord.xy / uRes).x) discard;
+        float x = vC.x, body = 1.0 - x * x;
+        float along = smoothstep(0.0, 0.3, vC.y) * smoothstep(1.0, 0.55, vC.y) * vA;
+        // a cylinder of water: each side shows what lies across from it, and the whole drop gathers light from above
+        vec2 off = (-vSide * x * body * 1.7 + vec2(0.0, 0.9) * body) * vAmp * along;
+        gl_FragColor = vec4(off, body * along, 1.0);
+      }`,
+  });
+  const m = new THREE.Mesh(g, mat); m.frustumCulled = false;
+  return m;
 }
 
 // ---------- rain splashes ----------

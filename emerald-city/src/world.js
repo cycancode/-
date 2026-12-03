@@ -47,6 +47,9 @@ export function northShore(z) {
 }
 
 let KERRY_Y, kerryBusy = false;
+// how far east the hill's west face is spread (m), and how much of a street's grade each avenue crossing levels out:
+// together they keep the cross streets to about 40% at worst, with no lip where they meet an avenue
+const HILL_W = 380, LVL = 0.25;
 /** Level of the Kerry Park terrace: the hillside's height at its middle, before it is levelled. */
 export function kerryY() {
   if (KERRY_Y === undefined) { kerryBusy = true; KERRY_Y = H(150, -686); kerryBusy = false; }
@@ -71,10 +74,12 @@ export function H(x, z) {
     // where a cross street meets the avenue the slope stays a gentle ramp the cars can drive
     const c = Math.round(x / AVE_PITCH) * AVE_PITCH, d = x - c;
     const sd = Math.abs(((z - ST_Z0 + 60) % ST_PITCH + ST_PITCH) % ST_PITCH - 60), k = smoothstep(13, 22, sd);
-    xq = c + d * smoothstep(8.6 + 3.2 * k, 18 - 3.4 * k, Math.abs(d));
+    // (at a crossing the avenue keeps half the hill's cross-fall and the street eases the rest in over the block)
+    const ad = Math.abs(d);
+    xq = c + d * lerp(1 - LVL + LVL * smoothstep(0, 45, ad), smoothstep(11.8, 14.6, ad), k);
   }
   const dx = xq - 230, dz = z + 930;
-  h += 92 * Math.exp(-(dx * dx / (2 * 380 * 380) + dz * dz / (2 * 300 * 300))) * smoothstep(-70, 300, xq);
+  h += 92 * Math.exp(-(dx * dx / (2 * 380 * 380) + dz * dz / (2 * 300 * 300))) * smoothstep(-70, HILL_W, xq);
   // Kerry Park: a level terrace cut into the hillside (the fill and the cut either end are held by rockeries)
   const kw = (1 - smoothstep(0, 8, Math.max(124 - x, x - 176, 0))) * (1 - smoothstep(0, 8, Math.max(-696 - z, z + 676, 0)));
   if (kw > 0 && !kerryBusy) h = lerp(h, kerryY(), kw);

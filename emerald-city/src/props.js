@@ -199,7 +199,7 @@ function createWaterfront(glows) {
   const R = rng(5);
   // seawall promenade edge + railing
   mb.set('color', 0.27, 0.265, 0.25);
-  mb.box(SEA_X - 0.5, 1.2, 380, 5, 4.4, 2760);
+  mb.box(SEA_X, 1.2, 380, 6, 4.4, 2760);                              // runs on to meet the promenade: only a low step shows
   // the tide line: a band of weed and wet stain where the bay laps the wall
   mb.set('color', 0.055, 0.07, 0.05);
   mb.box(SEA_X - 3.02, 0.35, 380, 0.06, 1.3, 2760);
@@ -299,6 +299,29 @@ function createWaterfront(glows) {
     frag: /* glsl */ `
       diffuseColor.rgb *= 0.78 + 0.35 * vnoise(vWPos.xz * 0.5 + vWPos.y * 0.7);
       vec3 Nw = normalize(vWNrm);
+      // the seawall's top is the outer strip of the promenade: the same stone pavers, then a granite coping at the edge
+      if (vWPos.x > ${(SEA_X - 3.1).toFixed(1)} && vWPos.x < ${(SEA_X + 3.1).toFixed(1)} && vWPos.y > 2.0 && vWPos.y < 3.45 && vWPos.z > -1000.0 && vWPos.z < 1760.0) {
+        vec2 fwq = fwidth(vWPos.xz) + 1e-5;
+        if (Nw.y > 0.7) {
+          vec2 pq = vec2(vWPos.x + 0.45 * step(0.5, fract(vWPos.z / 1.8)), vWPos.z);
+          vec2 jd = abs(fract(pq / 0.9 + 0.5) - 0.5) * 0.9;
+          float pj = max(1.0 - smoothstep(0.011, 0.011 + fwq.x * 1.5, jd.x), 1.0 - smoothstep(0.011, 0.011 + fwq.y * 1.5, jd.y));
+          vec3 pv = vec3(0.30, 0.285, 0.265) * (0.86 + 0.24 * hash21(floor(pq / 0.9))) * (0.88 + 0.24 * vnoise(vWPos.xz * vec2(0.09, 0.03) + 4.0));
+          pv *= 1.0 - 0.5 * pj;
+          // coping: long dressed granite blocks along the wall's lip, paler, with their own joints
+          float cop = 1.0 - smoothstep(${(SEA_X - 2.25).toFixed(2)} - fwq.x, ${(SEA_X - 2.25).toFixed(2)} + fwq.x, vWPos.x);
+          float cj = 1.0 - smoothstep(0.008, 0.008 + fwq.y * 1.5, abs(fract(vWPos.z / 1.6 + 0.5) - 0.5) * 1.6);
+          vec3 cc = vec3(0.36, 0.35, 0.33) * (0.9 + 0.2 * hash21(vec2(floor(vWPos.z / 1.6), 5.0))) * (1.0 - 0.45 * cj);
+          cc *= 0.8 + 0.2 * smoothstep(${(SEA_X - 3.0).toFixed(1)}, ${(SEA_X - 2.6).toFixed(1)}, vWPos.x);   // spray-darkened outer edge
+          diffuseColor.rgb = mix(pv, cc, cop);
+          roughnessFactor = 0.85; metalnessFactor = 0.0;
+        } else if (Nw.x > 0.7) {
+          // the low step up from the promenade: a granite kerb face, coursed
+          float cj = 1.0 - smoothstep(0.008, 0.008 + fwq.y * 1.5, abs(fract(vWPos.z / 1.6 + 0.5) - 0.5) * 1.6);
+          diffuseColor.rgb = vec3(0.26, 0.255, 0.24) * (0.85 + 0.25 * hash21(vec2(floor(vWPos.z / 1.6), 9.0))) * (1.0 - 0.45 * cj);
+          metalnessFactor = 0.0;
+        }
+      }
       if (abs(Nw.y) < 0.3 && vWPos.x < ${(SEA_X - 6).toFixed(1)} && vWPos.y > 3.0 && vWPos.y < 15.0 && diffuseColor.g > 0.14) {
         float u = abs(Nw.x) > 0.5 ? vWPos.z : vWPos.x;
         diffuseColor.rgb *= 0.88 + 0.12 * step(0.5, fract(u * 2.2));                 // board-and-batten siding

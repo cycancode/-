@@ -2,13 +2,15 @@
 // side; cedar board fences enclosing the back gardens; patios, sheds, raised beds and shrubs behind them.
 // Everything is flat quads with the detail drawn in the shader (pickets and board gaps are cut out analytically).
 import * as THREE from 'three';
-import { H, addCollider } from './world.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { H, addCollider, insideCollider, inGrid, inPark, AVE_PITCH, ST_PITCH, ST_Z0 } from './world.js';
 import { groundMeshH } from './ground.js';
 import { patch } from './atmosphere.js';
 import { rng, lerp, splitInstanced } from './util.js';
 
 // footprints of everything flat or boxy laid on the lawns (paths, patios, sheds, beds): the grass blades keep off them
 export const YARD_RECTS = [];
+export const YARDS_STATS = {};
 
 export function createYards(placements) {
   const R = rng(1962), P = [], N = [], U = [], K = [], I = [];
@@ -87,6 +89,28 @@ export function createYards(placements) {
     if (R() < 0.5) sh(p.x - f * lerp(8, 16, R()), R() < 0.5 ? L.z0 + 1.2 : L.z1 - 1.2, lerp(0.7, 1.2, R()));
   }
 
+  // the sloping banks and open lawns between the sidewalks and the lots are planted too: drifts of shrubs (rhododendron,
+  // salal, a few in flower) clumped along the slope, thinning out into lawn, never on a lot or anything built
+  const lotCells = new Map(), LC = 50;
+  for (const p of placements) { const L = p.lot; if (!L) continue; for (let cx = Math.floor(L.x0 / LC); cx <= Math.floor(L.x1 / LC); cx++) for (let cz = Math.floor(L.z0 / LC); cz <= Math.floor(L.z1 / LC); cz++) { const k = cx * 4096 + cz; if (!lotCells.has(k)) lotCells.set(k, []); lotCells.get(k).push(L); } }
+  const inLot = (x, z) => (lotCells.get(Math.floor(x / LC) * 4096 + Math.floor(z / LC)) || []).some((L) => x > L.x0 - 0.8 && x < L.x1 + 0.8 && z > L.z0 - 0.8 && z < L.z1 + 0.8);
+  const RB = rng(4417);
+  let banks = 0;
+  for (let x = -10; x < 810; x += 2.2) for (let z = ST_Z0 - 10; z < 1690; z += 2.2) {
+    const jx = x + (RB() - 0.5) * 1.8, jz = z + (RB() - 0.5) * 1.8, r = RB(), rs = RB();
+    const dA = Math.abs(jx - Math.round(jx / AVE_PITCH) * AVE_PITCH), dS = Math.abs(jz - ST_Z0 - Math.round((jz - ST_Z0) / ST_PITCH) * ST_PITCH);
+    const dRoad = Math.min(dA, dS);
+    if (dRoad < 15.2 || dRoad > 48 || !inGrid(jx, jz) || inPark(jx, jz)) continue;
+    if (jx > 106 && jx < 194 && jz > -716 && jz < -604 && (jx > 140 || jz < -655)) continue;   // Kerry Park's lawn stays open below the view (bar the strip by the avenue)
+    const gx = H(jx + 1, jz) - H(jx - 1, jz), gz = H(jx, jz + 1) - H(jx, jz - 1), g = Math.hypot(gx, gz) / 2;
+    if (g < 0.18) continue;
+    const clump = Math.sin(jx * 0.13 + Math.sin(jz * 0.07) * 2.3) * Math.sin(jz * 0.11 + jx * 0.04 + 1.7) + 0.35 * Math.sin(jx * 0.41 - jz * 0.37);
+    if (clump < 0.12 || r > 0.75 * Math.min(1, (g - 0.1) * 3)) continue;
+    if (inLot(jx, jz) || insideCollider(jx, jz, 1.2)) continue;
+    shrubs.push({ x: jx, z: jz, s: lerp(0.7, 1.45, rs) * (0.8 + 0.4 * Math.min(1, clump)), c: 0.3 + 0.7 * RB() });
+    banks++;
+  }
+  YARDS_STATS.banks = banks; YARDS_STATS.shrubs = shrubs.length;
   const group = new THREE.Group(); if (!P.length) return group;
   group.userData.cullDist = 300;
   const geo = new THREE.BufferGeometry();
@@ -162,7 +186,8 @@ export function createYards(placements) {
       const d = 1 + 0.16 * Math.sin(n.x * 7.1 + n.y * 3.3) * Math.cos(n.z * 6.3 + n.y * 2.1) + 0.10 * Math.sin(n.x * 13.0 + n.z * 11.0 + n.y * 9.0);
       v.copy(n).multiplyScalar(d); v.y = v.y * 0.78 + 0.55; if (v.y < 0) v.y = 0; sp.setXYZ(i, v.x, v.y, v.z);
     }
-    sg.computeVertexNormals();
+    // (the icosahedron comes unindexed: weld it first, or every facet is lit flat and the shrub reads as low-poly)
+    const sgW = mergeVertices(sg.deleteAttribute('normal').deleteAttribute('uv') && sg); sgW.computeVertexNormals();
     const sm = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), {
       vertPars: `varying vec3 vLp; flat varying vec3 vTint;`, vertBegin: `vLp = position; vTint = instanceColor;`,
       fragPars: `varying vec3 vLp; flat varying vec3 vTint;`,
@@ -179,7 +204,7 @@ export function createYards(placements) {
         diffuseColor.rgb = c; gAmbOcc = mix(0.45, 1.0, smoothstep(0.0, 1.0, vLp.y)); gEnvOcc = 0.3;`,
       key: 'shrub',
     });
-    const im = new THREE.InstancedMesh(sg, sm, shrubs.length), m = new THREE.Matrix4(), col = new THREE.Color();
+    const im = new THREE.InstancedMesh(sgW, sm, shrubs.length), m = new THREE.Matrix4(), col = new THREE.Color();
     const FLOWERS = [[0.55, 0.12, 0.42], [0.30, 0.32, 0.75], [0.80, 0.70, 0.75], [0.75, 0.25, 0.20], [0.85, 0.75, 0.25]];
     shrubs.forEach((s, i) => {
       m.makeRotationY(s.c * 40).scale(new THREE.Vector3(s.s * (0.9 + 0.3 * ((s.c * 7) % 1)), s.s, s.s)).setPosition(s.x, H(s.x, s.z) - 0.08, s.z); im.setMatrixAt(i, m);

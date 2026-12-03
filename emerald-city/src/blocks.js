@@ -51,6 +51,7 @@ export function createBlocks(placements) {
             float id = floor(cell * 7.999);
             vec2 iuv = vec2((mod(id, 4.0) + clamp(fract(along / bayW), 0.02, 0.98)) * 0.25, 0.5 - floor(id / 4.0) * 0.5 + clamp(ly / 4.2, 0.01, 0.99) * 0.39);
             room = texture2D(tShops, iuv).rgb * 1.1 * (0.55 + 0.45 * smoothstep(0.2, 2.6, ly));
+            room *= 0.62 + 0.5 * smoothstep(0.5, 0.05, abs(fract(along / bayW) - 0.5));              // pools of light under the lamps, dimmer between
             room = t == tF ? vec3(0.20, 0.15, 0.11) * (0.8 + 0.4 * hash21(floor(hit.xz * vec2(4.0, 1.0)))) : room;     // plank floor
             room = t == tC ? vec3(0.55, 0.52, 0.48) * (0.6 + 0.9 * smoothstep(0.5, 0.0, length(fract(hit.xz / 2.0) - 0.5))) : room;   // ceiling, downlights
           } else {

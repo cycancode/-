@@ -306,7 +306,7 @@ export class Walker {
     let h = groundHeight(x, z), kind = 'ground', ride = null;
     const sh = surfaceH(x, z); if (sh > h) h = sh;
     const list = collidersNear(x, z);
-    for (let i = 0; i < list.length; i++) { const c = list[i]; if (c.top < 1e8 && x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1 && c.top <= feet + STEP && c.top > h) { h = c.top; kind = 'roof'; } }
+    for (let i = 0; i < list.length; i++) { const c = list[i]; if (c.top < 1e8 && !c.trunk && x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1 && c.top <= feet + STEP && c.top > h) { h = c.top; kind = 'roof'; } }
     const d = dynamicAt(x, z); if (d && d.top <= feet + STEP && d.top > h) { h = d.top; kind = 'dyn'; ride = d; }
     if (h < -0.62) { h = -0.62; kind = 'water'; }
     return { h, kind, ride };
@@ -444,7 +444,7 @@ export class WalkCam {
 const _t = new THREE.Vector3();
 function blocked(x, y, z) {
   const list = collidersNear(x, z);
-  for (let i = 0; i < list.length; i++) { const c = list[i]; if (x > c.x0 - 0.25 && x < c.x1 + 0.25 && z > c.z0 - 0.25 && z < c.z1 + 0.25 && y < c.top + 0.2) return true; }
+  for (let i = 0; i < list.length; i++) { const c = list[i]; if (!c.trunk && x > c.x0 - 0.25 && x < c.x1 + 0.25 && z > c.z0 - 0.25 && z < c.z1 + 0.25 && y < c.top + 0.2) return true; }   // trunks are screened open instead (foliage.js)
   return false;
 }
 void insideCollider;

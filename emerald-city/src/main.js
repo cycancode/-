@@ -730,6 +730,10 @@ function boot() {
     else if (mode === 'dive') diveCam.update(dt, diver);
     else if (mode === 'walk') walkCam.update(dt, walker);
     else rig.update(dt, player);
+    // trunks and poles standing between the follow camera and the dragon / car are screened open, not dodged
+    if (mode === 'walk' && !params.has('cam')) U.uSeeT.value.set(walkCam.target.x, walkCam.target.y, walkCam.target.z, 1);
+    else if (mode === 'drive' && !params.has('cam') && rig.mode !== 1) U.uSeeT.value.set(player.pos.x, player.y + 0.8, player.pos.z, 1);
+    else U.uSeeT.value.w = 0;
     state.fade = damp(state.fade, fade, 6, dt);
     state.flash = Math.max(0, state.flash - dt * 1.6);
     const near = mode === 'drive' ? (rig.mode === 1 ? 0.3 : 0.9) : mode === 'fly' ? (flyCam.mode === 1 ? 0.25 : 1.2) : mode === 'dive' ? 0.3 : mode === 'walk' ? 0.25 : 1.5;

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { MB, rng, lerp, smoothstep, splitInstanced } from './util.js';
 import { suburbFree } from './suburbs.js';
-import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, PARK, NEEDLE, SHOPS, WORLD_GLSL } from './world.js';
+import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, addTrunk, PARK, NEEDLE, SHOPS, WORLD_GLSL } from './world.js';
 import { patch } from './atmosphere.js';
 
 function canvasTex(w, h, draw) {
@@ -167,6 +167,16 @@ const TREE_BASE_V = `
   #endif`;
 const TREE_LAMP_FRAG = `totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.78, 0.5) * uNight * (1.6 * treeLamp(vWPos, vTreeBase) + 0.05 + (inGridW(vWPos.xz) ? 0.22 * exp(-(vWPos.y - vTreeBase) / 4.0) : 0.0));   // + lit pavement bouncing up into the crown`;
 
+// a trunk or crown between the follow camera and what it follows is screened open (a stable dither, thinning to
+// nothing on the line of sight), instead of the camera jumping in front of every tree
+const SEE_THROUGH = `
+  if (uSeeT.w > 0.5) {
+    vec3 sa = cameraPosition, sb = uSeeT.xyz - sa; float st = clamp(dot(vWPos - sa, sb) / max(dot(sb, sb), 1e-4), 0.0, 1.0);
+    float sd = length(vWPos - sa - sb * st);
+    float occ = (1.0 - smoothstep(0.5, 1.1, sd)) * (1.0 - smoothstep(0.85, 0.97, st));
+    float dith = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    if (dith < occ * 0.9) discard;
+  }`;
 export function treeMaterials() {
   const mk = (map, tone) => {
     const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.36, side: THREE.DoubleSide, vertexColors: true, roughness: 0.82, metalness: 0 });
@@ -189,8 +199,13 @@ export function treeMaterials() {
         {
           float cdist = length(vWPos - cameraPosition);
           float fadeK = smoothstep(1.2, 3.2, cdist) * (vMapUv.x < 0.5 && ${tone < 0.4 ? 'true' : 'false'} ? smoothstep(7.0, 16.0, cdist) : 1.0);
-          diffuseColor.a *= fadeK;
+          // erode rather than dissolve: each leaf shrinks from its edges and stays opaque, so a card never turns
+          // into a sheet of tinted glass
+          float er = sampledDiffuseColor.a - (1.0 - fadeK) * 1.05;
+          float ew = max(fwidth(sampledDiffuseColor.a), 0.02);
+          diffuseColor.a = min(diffuseColor.a, smoothstep(0.36 - ew, 0.36 + ew, er));
           if (diffuseColor.a < 0.02) discard;
+          ${SEE_THROUGH}
         }
         ${TREE_LAMP_FRAG}`,
       vertPars: 'varying float vTreeBase;', vert: TREE_BASE_V, fragPars: TREE_LAMP,
@@ -210,6 +225,7 @@ export function treeMaterials() {
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.13, 0.06), 0.35 * smoothstep(0.55, 0.8, vnoise(vec2(ang * 2.0, vWPos.y * 0.5 + 9.0))) * smoothstep(3.0, 0.0, length(vWPos - cameraPosition) * 0.0 + 1.0));
       normal = bumpN(normal, -vViewPosition, (ridge * 0.014 + gr * 0.004) * smoothstep(60.0, 12.0, length(vWPos - cameraPosition)), 1.0);
       gAmbOcc = 0.62 + 0.3 * ridge;
+      ${SEE_THROUGH}
       ${TREE_LAMP_FRAG}`,
     vertPars: 'varying float vTreeBase;', vert: TREE_BASE_V, fragPars: TREE_LAMP,
     key: 'bark',
@@ -231,9 +247,10 @@ export function firInstances(list) {
 export function createTrees(yards) {
   const R = rng(9);
   const { G, M } = assets();
-  const dec = { m: [], c: [] }, con = { m: [], c: [] };
+  const dec = { m: [], c: [] }, con = { m: [], c: [] }, trunks = [];
   const put = (set, x, z, s, tint) => {
     const sy = s * (0.85 + R() * 0.35), sx = s * (0.85 + R() * 0.3);
+    trunks.push([x, z, sx * (set === con ? 0.34 : 0.27)]);
     set.m.push(new THREE.Matrix4().makeRotationY(R() * 6.283).scale(new THREE.Vector3(sx, sy, sx)).setPosition(x, H(x, z) - 0.1, z));
     const v = 0.82 + R() * 0.36; set.c.push(new THREE.Color(v * tint[0], v * tint[1], v * tint[2]));
   };
@@ -285,6 +302,8 @@ export function createTrees(yards) {
   };
   const group = new THREE.Group();
   for (const big of [inst(G.bark, M.bark, dec, false), inst(G.leaf, M.leaf, dec, true), inst(G.fbark, M.bark, con, false), inst(G.fir, M.fir, con, true)]) group.add(...splitInstanced(big, 260));
+  // trunks are solid (added last, so the placement tests above only ever saw the buildings)
+  for (const [x, z, r] of trunks) addTrunk(x, z, r, H(x, z) + 6);
   return group;
 }
 

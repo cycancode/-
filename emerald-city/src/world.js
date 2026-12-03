@@ -129,7 +129,10 @@ export function addCollider(x0, z0, x1, z1, top = 1e9) {
       let a = cells.get(k); if (!a) cells.set(k, (a = []));
       a.push(c);
     }
+  return c;
 }
+/** A tree trunk: solid to walkers, cars and the follow cameras, but never a roof to stand on or land on. */
+export function addTrunk(x, z, r, top) { const c = addCollider(x - r, z - r, x + r, z + r, top); c.trunk = true; return c; }
 export function collidersNear(x, z) { return cells.get(Math.floor(x / CELL) * 4096 + Math.floor(z / CELL)) || EMPTY; }
 const EMPTY = [];
 export function insideCollider(x, z, pad = 0) {
@@ -141,7 +144,7 @@ export function insideCollider(x, z, pad = 0) {
 /** Tallest collider containing the point (or null). */
 export function colliderAt(x, z) {
   const a = collidersNear(x, z); let best = null;
-  for (let i = 0; i < a.length; i++) { const c = a[i]; if (x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1 && (!best || c.top > best.top)) best = c; }
+  for (let i = 0; i < a.length; i++) { const c = a[i]; if (!c.trunk && x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1 && (!best || c.top > best.top)) best = c; }
   return best;
 }
 

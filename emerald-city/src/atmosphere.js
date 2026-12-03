@@ -5,6 +5,7 @@ import { makeDetailTexture } from './detail.js';
 
 export const U = {
   uTime: { value: 0 },
+  uSeeT: { value: new THREE.Vector4(0, -1e5, 0, 0) },     // what the follow camera looks at (xyz) and whether to keep it in view (w)
   uSunDir: { value: new THREE.Vector3(0, 1, 0) },     // true sun direction (may be below horizon)
   uMoonDir: { value: new THREE.Vector3(0.5, 0.62, -0.6).normalize() },
   uLightDir: { value: new THREE.Vector3(0, 1, 0) },   // main shadow-casting light (sun or moon)
@@ -29,7 +30,7 @@ export const U = {
 
 const UNIFORM_DECL = /* glsl */ `
 uniform float uTime, uNight, uWet, uRain, uCloud, uSunDisc;
-uniform vec4 uCar;
+uniform vec4 uCar, uSeeT;
 uniform vec3 uSunDir, uMoonDir, uLightDir, uLightCol, uZenith, uHorizon, uGlow, uAmb, uFogCol, uFogSun;
 uniform vec4 uFogP;
 `;

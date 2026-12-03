@@ -255,14 +255,18 @@ const SSRShader = {
             float streak = smoothstep(0.85, 0.98, nu) * (0.6 + 0.4 * smoothstep(0.0, 0.25, abs(hit.y - vUv.y))) * (0.016 + 0.040 * (1.0 - mask * 0.6));
             if (streak > 0.0005) {
               vec3 sacc = rc * 2.0; float sw = 2.0;
-              for (int k = 1; k <= 4; k++) { float o = streak * float(k) / 4.0; float wk = 1.0 - float(k) * 0.16;
+              // eight taps each way with a soft fall-off: a lamp head becomes a tapering column of light, not a block
+              for (int k = 1; k <= 8; k++) { float o = streak * float(k) / 8.0 * 1.7; float wk = exp(-float(k * k) / 22.0);
                 sacc += (texture2D(tDiffuse, clamp(hit + vec2(0.0, o), 0.001, 0.999)).rgb + texture2D(tDiffuse, clamp(hit - vec2(0.0, o * 0.55), 0.001, 0.999)).rgb) * wk; sw += 2.0 * wk; }
               rc = sacc / sw;
             }
             float F = 0.06 + 0.94 * pow(1.0 - max(dot(-V, N), 0.0), 5.0);
             vec2 e = smoothstep(vec2(0.0), vec2(0.08), hit) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - hit);
             float w = mask * (0.30 + 0.70 * F) * e.x * e.y * smoothstep(0.35, 0.1, R.z) * conf;
-            col += min(rc, vec3(3.5)) * w;
+            // on rough wet asphalt a lamp head is drawn by the ground's own analytic streaks; here it would only be a
+            // hard-edged block where the rays happen to hit the lamp, so very bright hits are held down there
+            float cap = mix(0.8, 3.5, smoothstep(0.5, 0.9, mask));
+            col += min(rc, vec3(cap)) * w;
           }
         }
       }

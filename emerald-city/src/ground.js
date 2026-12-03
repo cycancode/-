@@ -539,8 +539,12 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     // long soft streak, broken into sparkle by the aggregate rather than into metre-wide blobs
     vec3 rn = normalize(vWNrm + vec3(rnA, 0.0, rnB) * mix(0.004, 0.002, pud) - vec3(slope.x, 0.0, slope.y) * 0.07 * (1.0 - pud));
     vec3 R = reflect(vdir, rn);
-    if (R.y > 0.02) {
-      float t = LAMP.y / R.y;
+    // on a hill the lamps stand on the slope, not on this fragment's level: lift the lamp plane with the terrain
+    // gradient (from the ground mesh normal), so a lamp on a climbing street still lands its streak under itself
+    vec3 gn = normalize(vWNrm); vec2 tg = -gn.xz / max(gn.y, 0.3);
+    float ry = R.y - dot(tg, R.xz);
+    if (R.y > 0.02 && ry > 0.02) {
+      float t = LAMP.y / ry;
       vec3 q = vWPos + R * t;
       // a wet road stretches each lamp into a streak running toward the eye: long along the view, narrow across it
       vec2 ld = lampVecOn(q.xz, p, ax < 13.0 && szd > 13.0, szd < 13.0 && ax > 13.0);
@@ -554,8 +558,8 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       {
         vec3 co = vWPos - vec3(uCar.x, uCar.y + 0.72, uCar.z);
         vec2 cf = vec2(cos(uCar.w), -sin(uCar.w)), cs = vec2(-cf.y, cf.x);
-        vec3 lo3 = vec3(dot(co.xz, cs) / 1.05, co.y / 0.78, dot(co.xz, cf) / 2.45);
-        vec3 ld3 = vec3(dot(R.xz, cs) / 1.05, R.y / 0.78, dot(R.xz, cf) / 2.45);
+        vec3 lo3 = vec3(dot(co.xz, cs) / 2.45, co.y / 0.78, dot(co.xz, cf) / 1.05);   // cs runs along the car, cf across it
+        vec3 ld3 = vec3(dot(R.xz, cs) / 2.45, R.y / 0.78, dot(R.xz, cf) / 1.05);
         float ca = dot(ld3, ld3), cb = dot(lo3, ld3), cc = dot(lo3, lo3) - 1.0;
         float disc = cb * cb - ca * cc;
         float s1 = (-cb - sqrt(max(disc, 0.0))) / ca;

@@ -443,20 +443,41 @@ export function createRain() {
   const mat = new THREE.ShaderMaterial({
     uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: /* glsl */ `
-      attribute vec2 aSeed; uniform float uTime, uRain; varying float vA;
+      attribute vec2 aSeed; uniform float uTime, uRain, uNight; uniform vec4 uCar; varying float vA; varying vec3 vLit;
       void main(){
         vec3 box = vec3(46.0, 34.0, 46.0);
         vec3 p = position * box;
         float sp = 24.0 + aSeed.x * 10.0;
         p.y -= uTime * sp; p.x += uTime * 3.0;
         p = mod(p - cameraPosition, box) - box * 0.5 + cameraPosition;
+        vec3 c = p;
         p += vec3(0.10, 1.0, 0.0) * aSeed.y * (0.7 + aSeed.x * 0.6);
+        // rain is seen where light falls through it: a cone of warm drops under every street lamp, and the
+        // car's dipped beam lighting a fan of white streaks ahead of the bonnet
+        vec3 lit = vec3(0.0);
+        if (uNight > 0.02) {
+          vec2 q = c.xz;
+          if (q.x > -11.5 && q.x < 811.5 && q.y > -971.5 && q.y < 1691.5) {
+            float kx = floor(q.x / 100.0 + 0.5), sx = q.x - kx * 100.0 < 0.0 ? -1.0 : 1.0;
+            vec2 la = vec2(kx * 100.0 + sx * ${(LAMP_OFF - 2.6).toFixed(2)}, 20.0 + 40.0 * floor((q.y - 20.0) / 40.0 + 0.5));
+            float kz = floor((q.y + 960.0) / 120.0 + 0.5), zc = -960.0 + kz * 120.0, sz = q.y - zc < 0.0 ? -1.0 : 1.0;
+            vec2 lb = vec2(25.0 + 50.0 * floor((q.x - 25.0) / 50.0 + 0.5), zc + sz * ${(LAMP_OFF - 2.6).toFixed(2)});
+            float dl2 = min(dot(q - la, q - la), dot(q - lb, q - lb));
+            lit += vec3(1.0, 0.70, 0.38) * exp(-dl2 / 7.0) * 2.6;
+          }
+          vec3 hd = c - vec3(uCar.x, uCar.y + 0.75, uCar.z); vec2 fw = vec2(sin(uCar.w), cos(uCar.w));
+          float al = dot(hd.xz, fw), lat = abs(hd.x * fw.y - hd.z * fw.x);
+          float beam = smoothstep(1.0, 2.5, al) * (1.0 - smoothstep(0.30 * al, 0.30 * al + 1.2, lat)) * (1.0 - smoothstep(0.0, 0.6, hd.y)) / (1.0 + al * al * 0.006);
+          lit += vec3(1.0, 0.96, 0.88) * beam * 5.0;
+          lit *= uNight;
+        }
         vec4 mv = viewMatrix * vec4(p, 1.0);
         vA = uRain * (1.0 - aSeed.y * 0.6) * smoothstep(1.0, 4.0, -mv.z) * smoothstep(26.0, 12.0, -mv.z) * step(0.0 + (1.0 - uRain) * 0.7, aSeed.x + 0.0001);
+        vLit = lit;
         gl_Position = projectionMatrix * mv;
       }`,
-    fragmentShader: /* glsl */ `varying float vA; uniform vec3 uAmb, uLightCol; uniform float uNight;
-      void main(){ gl_FragColor = vec4((uAmb * 1.4 + uLightCol * 0.12 + vec3(0.5, 0.42, 0.3) * uNight) * vA * 0.5, 1.0); }`,
+    fragmentShader: /* glsl */ `varying float vA; varying vec3 vLit; uniform vec3 uAmb, uLightCol; uniform float uNight;
+      void main(){ gl_FragColor = vec4((uAmb * 1.4 + uLightCol * 0.12 + vec3(0.5, 0.42, 0.3) * uNight * 0.35 + vLit) * vA * 0.5, 1.0); }`,
   });
   const l = new THREE.LineSegments(g, mat); l.frustumCulled = false; l.renderOrder = 6;
   return l;

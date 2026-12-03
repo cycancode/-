@@ -17,7 +17,11 @@ function createNeedleGLB(base) {
   const flood = /* glsl */ `
       float hh = vWPos.y - uBaseY;
       float fl = 1.5 * exp(-hh / 55.0) + 0.9 * smoothstep(118.0, 150.0, hh) * (1.0 - smoothstep(154.5, 157.0, hh)) + 0.5 * smoothstep(160.0, 172.0, hh);
-      totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.90, 0.74) * (fl + 0.35) * uNight * 0.78 * (0.6 + 0.4 * max(-normalize(vWNrm).y, 0.0) + 0.4 * abs(normalize(vWNrm).x));`;
+      // plaza projectors aim up the three legs: light pools on the legs and falls off into the shadow between them;
+      // only a faint wash of city glow reaches the shaft halfway up, so the saucer floats lit above a darker stem
+      float az = atan(vWPos.z - ${NEEDLE.z.toFixed(1)}, vWPos.x - ${NEEDLE.x.toFixed(1)});
+      float aim = mix(0.35 + 0.65 * pow(abs(cos(az * 1.5)), 6.0), 1.0, smoothstep(110.0, 140.0, hh));
+      totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.90, 0.74) * (fl * aim * 1.25 + 0.06) * uNight * 0.78 * (0.6 + 0.4 * max(-normalize(vWNrm).y, 0.0) + 0.4 * abs(normalize(vWNrm).x));`;
   // COLOR_0 carries baked ambient occlusion (rgb) and an opacity hint for the clear deck glass (a)
   const painted = (color, rough, key) => patch(new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0, side: THREE.DoubleSide, vertexColors: true }), { uniforms: U2, fragPars: 'uniform float uBaseY;', frag: flood, key });
   const M = {

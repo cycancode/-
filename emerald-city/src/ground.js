@@ -58,23 +58,26 @@ float gridJoint(vec2 q, float s, float w){
   vec2 d = abs(fract(q / s + 0.5) - 0.5) * s; vec2 px = fwidth(q) + 1e-5;
   return max(lineAA(d.x, w, px.x), lineAA(d.y, w, px.y));
 }
-// nearest lamp in the regular lamp lattice to point q (xz); returns squared distance, 1e9 if none
-float lampDist2(vec2 q){
-  float best = 1e9;
+// offset from the nearest lamp in the regular lamp lattice to point q (xz); vec2(1e4) if none.
+// o picks the road: only lamps lining the avenue / street that o stands on count (houses hide the others)
+vec2 lampVecOn(vec2 q, vec2 o, bool aveOnly, bool stOnly){
+  vec2 best = vec2(1e4);
   if (!inGridW(q)) return best;
   // along avenues
-  float kx = floor(q.x / 100.0 + 0.5);
+  float kx = floor(o.x / 100.0 + 0.5);
   float sx = q.x - kx * 100.0 < 0.0 ? -1.0 : 1.0;
   vec2 la = vec2(kx * 100.0 + sx * LAMP.x, 20.0 + 40.0 * floor((q.y - 20.0) / 40.0 + 0.5));
-  if (!inParkW(la)) { vec2 d = q - la; best = dot(d, d); }
+  if (!stOnly && !inParkW(la) && la.y > -961.0 && la.y < 1681.0) best = q - la;
   // along streets
-  float kz = floor((q.y - ST_Z0) / 120.0 + 0.5);
+  float kz = floor((o.y - ST_Z0) / 120.0 + 0.5);
   float zc = ST_Z0 + kz * 120.0;
   float sz = q.y - zc < 0.0 ? -1.0 : 1.0;
   vec2 lb = vec2(25.0 + 50.0 * floor((q.x - 25.0) / 50.0 + 0.5), zc + sz * LAMP.x);
-  if (!inParkW(lb)) { vec2 d = q - lb; best = min(best, dot(d, d)); }
+  if (!aveOnly && !inParkW(lb) && lb.x > 24.0 && lb.x < 776.0 && dot(q - lb, q - lb) < dot(best, best)) best = q - lb;
   return best;
 }
+vec2 lampVec(vec2 q){ return lampVecOn(q, q, false, false); }
+float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
 `,
     frag: /* glsl */ `
 {
@@ -381,16 +384,21 @@ float lampDist2(vec2 q){
     vec3 vdir = normalize(vWPos - cameraPosition);
     float rnA = vnoise(p * 0.7 + 1.0) - 0.5, rnB = vnoise(p * 0.7 + 17.0) - 0.5;
     // long soft streak, broken into sparkle by the aggregate rather than into metre-wide blobs
-    vec3 rn = normalize(vWNrm + vec3(rnA, 0.0, rnB) * mix(0.011, 0.005, pud) - vec3(slope.x, 0.0, slope.y) * 0.07 * (1.0 - pud));
+    vec3 rn = normalize(vWNrm + vec3(rnA, 0.0, rnB) * mix(0.004, 0.002, pud) - vec3(slope.x, 0.0, slope.y) * 0.07 * (1.0 - pud));
     vec3 R = reflect(vdir, rn);
     if (R.y > 0.02) {
       float t = LAMP.y / R.y;
       vec3 q = vWPos + R * t;
-      float rd2 = lampDist2(q.xz);
-      float sig = 0.45 + t * mix(0.075, 0.02, pud);
-      float spec = exp(-rd2 / (sig * sig * 2.0)) / (1.0 + t * t * 0.0004);
+      // a wet road stretches each lamp into a streak running toward the eye: long along the view, narrow across it
+      vec2 ld = lampVecOn(q.xz, p, ax < 13.0 && szd > 13.0, szd < 13.0 && ax > 13.0);
+      if (min(ax, szd) > 13.0) ld = vec2(1e4);
+      vec2 vh = normalize(vdir.xz + 1e-5);
+      float lAl = dot(ld, vh), lAc = ld.x * vh.y - ld.y * vh.x;
+      float sigA = 0.8 + t * mix(0.34, 0.20, pud), sigC = 0.20 + t * mix(0.010, 0.006, pud);
+      float spec = exp(-0.5 * (lAl * lAl / (sigA * sigA) + lAc * lAc / (sigC * sigC))) / (1.0 + t * t * 0.0004);
+      spec *= 0.55 + 0.9 * aggT * (1.0 - pud);         // the stones of the asphalt glint, a puddle is a clean mirror
       float fres = 0.04 + 0.96 * pow(1.0 - max(dot(-vdir, rn), 0.0), 5.0);
-      emis += lampCol * spec * fres * (wet * 0.55 + pud * 1.5) * 8.0 * uNight * (0.75 + 0.5 * n2);
+      emis += lampCol * spec * fres * (wet * 0.55 + pud * 1.5) * 11.0 * (0.12 + 0.88 * smoothstep(0.4, 0.85, uWet)) * uNight * (0.75 + 0.5 * n2);
     }
   }
   totalEmissiveRadiance += emis;

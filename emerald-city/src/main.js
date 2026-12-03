@@ -543,6 +543,7 @@ function boot() {
     const sdt = state.paused ? 0 : dt * (state.slow ? 0.22 : 1);
     state.sim += sdt; const t = state.sim;
     U.uTime.value = t;
+    U.uCar.value.set(player.pos.x, player.y, player.pos.z, player.heading);
 
     // time of day + weather glide toward their targets
     if (Math.abs(state.hourTarget - state.hour) > 0.002) {

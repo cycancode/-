@@ -396,7 +396,18 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       float lAl = dot(ld, vh), lAc = ld.x * vh.y - ld.y * vh.x;
       float sigA = 0.8 + t * mix(0.34, 0.20, pud), sigC = 0.20 + t * mix(0.010, 0.006, pud);
       float spec = exp(-0.5 * (lAl * lAl / (sigA * sigA) + lAc * lAc / (sigC * sigC))) / (1.0 + t * t * 0.0004);
-      spec *= 0.55 + 0.9 * aggT * (1.0 - pud);         // the stones of the asphalt glint, a puddle is a clean mirror
+      spec *= 0.55 + 0.9 * aggT * (1.0 - pud);
+      // the parked or driven car stands in front of the lamps behind it: its body blocks their streaks
+      {
+        vec3 co = vWPos - vec3(uCar.x, uCar.y + 0.72, uCar.z);
+        vec2 cf = vec2(cos(uCar.w), -sin(uCar.w)), cs = vec2(-cf.y, cf.x);
+        vec3 lo3 = vec3(dot(co.xz, cs) / 1.05, co.y / 0.78, dot(co.xz, cf) / 2.45);
+        vec3 ld3 = vec3(dot(R.xz, cs) / 1.05, R.y / 0.78, dot(R.xz, cf) / 2.45);
+        float ca = dot(ld3, ld3), cb = dot(lo3, ld3), cc = dot(lo3, lo3) - 1.0;
+        float disc = cb * cb - ca * cc;
+        float s1 = (-cb - sqrt(max(disc, 0.0))) / ca;
+        spec *= 1.0 - step(0.0, disc) * step(0.0, s1) * step(s1, t) * smoothstep(0.0, 0.08, disc / (ca * ca));
+      }         // the stones of the asphalt glint, a puddle is a clean mirror
       float fres = 0.04 + 0.96 * pow(1.0 - max(dot(-vdir, rn), 0.0), 5.0);
       emis += lampCol * spec * fres * (wet * 0.55 + pud * 1.5) * 11.0 * (0.12 + 0.88 * smoothstep(0.4, 0.85, uWet)) * uNight * (0.75 + 0.5 * n2);
     }

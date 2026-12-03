@@ -19,6 +19,7 @@ export const U = {
   uNight: { value: 0 },
   uWet: { value: 0.35 },
   uRain: { value: 0 },
+  uCar: { value: new THREE.Vector4(1e5, 0, 1e5, 0) },   // the player's car (x, ground y, z, heading): it hides what lies behind it in puddles
   uCloud: { value: 0.40 },
   uSunDisc: { value: 1 },
   tDetail: { value: makeDetailTexture() },
@@ -28,6 +29,7 @@ export const U = {
 
 const UNIFORM_DECL = /* glsl */ `
 uniform float uTime, uNight, uWet, uRain, uCloud, uSunDisc;
+uniform vec4 uCar;
 uniform vec3 uSunDir, uMoonDir, uLightDir, uLightCol, uZenith, uHorizon, uGlow, uAmb, uFogCol, uFogSun;
 uniform vec4 uFogP;
 `;

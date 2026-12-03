@@ -404,6 +404,9 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     // ---- the rest of the city, seen from the air: streets, lots, roofs, yards, street trees ----
     float dC = length(p - vec2(400.0, 500.0));
     float urban = smoothstep(5600.0, 2300.0, dC + 1500.0 * (fbm3(p * 0.0006 + 5.0) - 0.5)) * smoothstep(260.0, 110.0, hgt) * smoothstep(1.5, 4.5, hgt);
+    // the Eastside: Bellevue and Kirkland spread up the hills beyond the lake
+    float east = smoothstep(3800.0, 1500.0, length((p - vec2(7000.0, 700.0)) * vec2(1.0, 0.5)) + 1400.0 * (fbm3(p * 0.0007 + 31.0) - 0.5)) * smoothstep(300.0, 160.0, hgt) * smoothstep(1.5, 4.5, hgt);
+    urban = max(urban, east * 0.7);
     vec3 forest = mix(vec3(0.016, 0.042, 0.022), vec3(0.035, 0.075, 0.028), fbm(p * 0.012)) * (0.7 + 0.6 * vnoise(p * 0.11));
     // country seen from altitude: valleys of pasture, clear-cuts, darker stands, lakes
     float macroN = fbm3(p * 0.00035 + 2.0), patchN = fbm3(p * 0.0013 + 11.0);
@@ -413,7 +416,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     // lakes: only in level valley floors, hundreds of metres across rather than kilometres, with a muddy shore
     float lakeF = fbm3(p * 0.0019 + 70.0) + (vnoise(p * 0.02) - 0.5) * 0.012;
     float flatK = smoothstep(0.990, 0.998, normalize(vWNrm).y);
-    float lake = smoothstep(0.235, 0.226, lakeF) * flatK * smoothstep(170.0, 90.0, hgt) * step(3000.0, length(p - vec2(400.0, 500.0)));
+    float lake = smoothstep(0.235, 0.226, lakeF) * flatK * smoothstep(170.0, 90.0, hgt) * step(3000.0, length(p - vec2(400.0, 500.0))) * (1.0 - smoothstep(0.05, 0.3, east));
     float lakeShore = smoothstep(0.250, 0.236, lakeF) * flatK * smoothstep(170.0, 90.0, hgt) * (1.0 - lake);
     forest = mix(forest, vec3(0.085, 0.075, 0.055), lakeShore * 0.8);
     forest = mix(forest, vec3(0.012, 0.03, 0.038), lake);

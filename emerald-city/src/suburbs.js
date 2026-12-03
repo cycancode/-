@@ -255,8 +255,70 @@ export function createSuburbs() {
   const plainMat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), { frag: `diffuseColor.rgb *= 0.85 + 0.3 * vnoise(vWPos.xy * vec2(3.0, 9.0) + vWPos.z); gAmbOcc = 0.85;`, key: 'suburbplain' });
   group.add(...inst(wallGeo, wallMat, bodies), ...inst(roofGeometry(), roofMat, gables), ...inst(hipGeometry(), roofMat, hips),
     ...inst(boxGeo, plainMat, chims), ...inst(boxGeo, roofMat, porchRoofs), ...inst(boxGeo, plainMat, posts));
+  group.add(createBellevue());
   group.userData.parts = { bodies: bodies.length, gables: gables.length, hips: hips.length, chims: chims.length, porches: porchRoofs.length };
   return group;
+}
+
+/** Bellevue across the lake: a cluster of glass and concrete towers on the Eastside, so the view east from the
+ *  hills and the air has a second skyline instead of an empty shore. Seen only from kilometres away, so each tower is
+ *  a box (some stepped back near the top) with a curtain-wall shader: floor slabs and mullions that average out
+ *  with distance, the sky mirrored in the glass, offices lit at night. */
+function createBellevue() {
+  const R = (() => { let s = 91; return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646; })();
+  const cx = 6150, cz = 1150, items = [], placed = [];
+  const GL = [[0.20, 0.33, 0.42], [0.16, 0.26, 0.30], [0.10, 0.12, 0.15], [0.28, 0.32, 0.36], [0.22, 0.30, 0.28], [0.62, 0.60, 0.56], [0.55, 0.53, 0.50]];
+  for (let tries = 0; tries < 400 && placed.length < 34; tries++) {
+    const a = R() * 6.283, r = Math.pow(R(), 0.7) * 420, x = cx + Math.cos(a) * r * 1.2, z = cz + Math.sin(a) * r * 0.85;
+    const w = 24 + R() * 22, d = 22 + R() * 20;
+    if (placed.some((p) => Math.abs(p.x - x) < (p.w + w) / 2 + 12 && Math.abs(p.z - z) < (p.d + d) / 2 + 12)) continue;
+    const G = groundMeshH, hs = [G(x - w / 2, z - d / 2), G(x + w / 2, z - d / 2), G(x - w / 2, z + d / 2), G(x + w / 2, z + d / 2)];
+    if (Math.min(...hs) < 4) continue;
+    const core = Math.exp(-((r / 260) ** 2)), h = 30 + (60 + 120 * R()) * core + 40 * R();
+    const col = GL[Math.floor(R() * GL.length)], y = Math.min(...hs) - 2;
+    placed.push({ x, z, w, d });
+    items.push({ x, y, z, sx: w, sy: h + 2, sz: d, col });
+    if (h > 70 && R() < 0.55) items.push({ x: x + (R() - 0.5) * w * 0.2, y: y + h + 2, z: z + (R() - 0.5) * d * 0.2, sx: w * 0.68, sy: 8 + R() * 18, sz: d * 0.68, col });
+  }
+  const mat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 }), {
+    vertPars: `varying vec3 vTw;`, vert: `vTw = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;`,
+    fragPars: `varying vec3 vTw;`,
+    frag: /* glsl */ `
+      vec3 gn = normalize(vWNrm);
+      float side = 1.0 - step(0.5, abs(gn.y));
+      vec2 tg = normalize(vec2(-gn.z, gn.x) + 1e-5);
+      float along = dot(vWPos.xz, tg), hy = vWPos.y - vTw.y;
+      float stoneT = smoothstep(0.4, 0.5, dot(diffuseColor.rgb, vec3(0.33)));          // pale towers are concrete with punched windows
+      float bayW = mix(1.6, 3.0, stoneT), fh = fract(hy / 3.9), fx = fract(along / bayW);
+      float cellPx = fwidth(hy) / 3.9 + fwidth(along) / bayW, k = 1.0 - smoothstep(0.25, 0.7, cellPx);
+      float frameN = max(step(mix(0.80, 0.62, stoneT), fh), step(mix(0.92, 0.7, stoneT), fx));
+      float frame = mix(mix(0.16, 0.42, stoneT), frameN, k);
+      vec3 vd = normalize(vWPos - cameraPosition);
+      vec3 Rf = reflect(vd, gn);
+      float fres = 0.06 + 0.94 * pow(1.0 - max(dot(-vd, gn), 0.0), 4.0);
+      vec3 refl = Rf.y > 0.0 ? skyColor(normalize(Rf + vec3(0.0, 0.03, 0.0)), 0.0) : mix(uHorizon, vec3(0.04, 0.05, 0.04), min(-Rf.y * 4.0, 1.0)) * 0.6;
+      vec3 frameC = mix(vec3(0.30, 0.31, 0.33), diffuseColor.rgb * 1.2, stoneT);
+      vec3 glassC = mix(diffuseColor.rgb, vec3(0.08, 0.10, 0.12), stoneT) * 0.35;
+      float twId = hash21(floor(vTw.xz * 0.1));
+      float wid = hash21(vec2(floor(along / bayW / 3.0), floor(hy / 3.9)) + twId * 91.0);
+      float lit = step(0.5, wid) * uNight;
+      diffuseColor.rgb = mix(diffuseColor.rgb * 0.5, mix(glassC, frameC, frame), side);
+      totalEmissiveRadiance += refl * (1.0 - frame) * side * mix(0.18, 0.75, fres) * (1.0 - 0.75 * uNight);
+      // far off, single windows are sub-pixel: light whole offices (a few floors by a few bays) or leave them dark,
+      // so the tower reads as dark glass with patches of lit floors, never a uniformly glowing slab
+      float office = hash21(vec2(floor(along / (bayW * 7.0)), floor(hy / 7.8)) + twId * 53.0);
+      float farLit = smoothstep(0.45, 0.8, office) * 0.55 + 0.04;
+      totalEmissiveRadiance += vec3(1.0, 0.86, 0.62) * mix(lit, farLit * uNight, 1.0 - k) * (1.0 - frame) * side * 0.9;
+      roughnessFactor = mix(0.9, mix(0.25, 0.8, frame), side);
+      gAmbOcc = 0.9; gEnvOcc = 0.4;`,
+    key: 'bellevue',
+  });
+  const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mat, items.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sv = new THREE.Vector3(), c = new THREE.Color();
+  items.forEach((it, i) => { im.setMatrixAt(i, m.compose(v.set(it.x, it.y, it.z), q, sv.set(it.sx, it.sy, it.sz))); im.setColorAt(i, c.setRGB(...it.col)); });
+  im.castShadow = false; im.receiveShadow = false; im.frustumCulled = false;
+  im.userData.count = items.length;
+  return im;
 }
 
 export { warp as subWarp, hash21 as subHash21, fbm3 as subFbm3, sstep as subStep, inGrid as subInGrid };

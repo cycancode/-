@@ -429,39 +429,45 @@ function createKerryPark() {
 }
 
 // ---------- rain ----------
+// Each drop is a thin camera-facing strip (not a 1-pixel line): a few millimetres wide, soft across, brightest at
+// its head and fading up its tail, never thinner than a pixel (a far drop widens and dims instead of flickering).
+// Drops show where light falls through them: under the street lamps and in the car's beam.
 export function createRain() {
   const N = 5000;
-  const pos = new Float32Array(N * 6), seed = new Float32Array(N * 4);
+  const pos = new Float32Array(N * 4 * 3), corner = new Float32Array(N * 4 * 2), seed = new Float32Array(N * 4), idx = new Uint32Array(N * 6);
   const R = rng(3);
   for (let i = 0; i < N; i++) {
     const x = R(), y = R(), z = R(), s = R();
-    pos.set([x, y, z, x, y, z], i * 6); seed.set([s, 0, s, 1], i * 4);
+    for (let k = 0; k < 4; k++) { pos.set([x, y, z], (i * 4 + k) * 3); corner.set([k & 1 ? 1 : -1, k >> 1], (i * 4 + k) * 2); seed[i * 4 + k] = s; }
+    idx.set([i * 4, i * 4 + 1, i * 4 + 3, i * 4, i * 4 + 3, i * 4 + 2], i * 6);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 2));
+  g.setAttribute('aCorner', new THREE.BufferAttribute(corner, 2));
+  g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  const LO = (LAMP_OFF - 2.6).toFixed(2);
   const mat = new THREE.ShaderMaterial({
-    uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
-      attribute vec2 aSeed; uniform float uTime, uRain, uNight; uniform vec4 uCar; varying float vA; varying vec3 vLit;
+      attribute vec2 aCorner; attribute float aSeed; uniform float uTime, uRain, uNight; uniform vec4 uCar;
+      varying float vA; varying vec3 vLit; varying vec2 vC;
       void main(){
         vec3 box = vec3(46.0, 34.0, 46.0);
-        vec3 p = position * box;
-        float sp = 24.0 + aSeed.x * 10.0;
-        p.y -= uTime * sp; p.x += uTime * 3.0;
-        p = mod(p - cameraPosition, box) - box * 0.5 + cameraPosition;
-        vec3 c = p;
-        p += vec3(0.10, 1.0, 0.0) * aSeed.y * (0.7 + aSeed.x * 0.6);
-        // rain is seen where light falls through it: a cone of warm drops under every street lamp, and the
-        // car's dipped beam lighting a fan of white streaks ahead of the bonnet
+        vec3 c = position * box;
+        float sp = 24.0 + aSeed * 10.0;
+        c.y -= uTime * sp; c.x += uTime * 3.0;
+        c = mod(c - cameraPosition, box) - box * 0.5 + cameraPosition;
+        float len = 0.7 + aSeed * 0.6;
+        vec3 tail = vec3(0.10, 1.0, 0.0) * len;
         vec3 lit = vec3(0.0);
         if (uNight > 0.02) {
           vec2 q = c.xz;
           if (q.x > -11.5 && q.x < 811.5 && q.y > -971.5 && q.y < 1691.5) {
             float kx = floor(q.x / 100.0 + 0.5), sx = q.x - kx * 100.0 < 0.0 ? -1.0 : 1.0;
-            vec2 la = vec2(kx * 100.0 + sx * ${(LAMP_OFF - 2.6).toFixed(2)}, 20.0 + 40.0 * floor((q.y - 20.0) / 40.0 + 0.5));
+            vec2 la = vec2(kx * 100.0 + sx * ${LO}, 20.0 + 40.0 * floor((q.y - 20.0) / 40.0 + 0.5));
             float kz = floor((q.y + 960.0) / 120.0 + 0.5), zc = -960.0 + kz * 120.0, sz = q.y - zc < 0.0 ? -1.0 : 1.0;
-            vec2 lb = vec2(25.0 + 50.0 * floor((q.x - 25.0) / 50.0 + 0.5), zc + sz * ${(LAMP_OFF - 2.6).toFixed(2)});
+            vec2 lb = vec2(25.0 + 50.0 * floor((q.x - 25.0) / 50.0 + 0.5), zc + sz * ${LO});
             float dl2 = min(dot(q - la, q - la), dot(q - lb, q - lb));
             lit += vec3(1.0, 0.70, 0.38) * exp(-dl2 / 7.0) * 2.6;
           }
@@ -471,15 +477,26 @@ export function createRain() {
           lit += vec3(1.0, 0.96, 0.88) * beam * 5.0;
           lit *= uNight;
         }
-        vec4 mv = viewMatrix * vec4(p, 1.0);
-        vA = uRain * (1.0 - aSeed.y * 0.6) * smoothstep(1.0, 4.0, -mv.z) * smoothstep(26.0, 12.0, -mv.z) * step(0.0 + (1.0 - uRain) * 0.7, aSeed.x + 0.0001);
-        vLit = lit;
+        // the strip: from the head (c) up the tail, widened across the screen direction of the streak
+        vec4 ha = viewMatrix * vec4(c, 1.0), hb = viewMatrix * vec4(c + tail, 1.0);
+        vec4 mv = mix(ha, hb, aCorner.y);
+        vec2 dir = hb.xy / max(-hb.z, 0.1) - ha.xy / max(-ha.z, 0.1);
+        vec2 side = normalize(vec2(-dir.y, dir.x) + 1e-6);
+        float px = -mv.z * 2.0 / (projectionMatrix[1][1] * 720.0);        // metres per pixel at this depth
+        float wPhys = 0.004 + 0.003 * aSeed, w = max(wPhys, px * 0.9);
+        mv.xy += side * aCorner.x * w;
+        vA = uRain * smoothstep(1.0, 4.0, -mv.z) * smoothstep(26.0, 12.0, -mv.z) * step((1.0 - uRain) * 0.7, aSeed + 0.0001) * sqrt(wPhys / w);
+        vLit = lit; vC = aCorner;
         gl_Position = projectionMatrix * mv;
       }`,
-    fragmentShader: /* glsl */ `varying float vA; varying vec3 vLit; uniform vec3 uAmb, uLightCol; uniform float uNight;
-      void main(){ gl_FragColor = vec4((uAmb * 1.4 + uLightCol * 0.12 + vec3(0.5, 0.42, 0.3) * uNight * 0.35 + vLit) * vA * 0.5, 1.0); }`,
+    fragmentShader: /* glsl */ `varying float vA; varying vec3 vLit; varying vec2 vC; uniform vec3 uAmb, uLightCol; uniform float uNight;
+      void main(){
+        float across = exp(-vC.x * vC.x * 3.0), along = (1.0 - vC.y) * (1.0 - vC.y) * 0.85 + 0.15;
+        float a = vA * across * along * smoothstep(0.0, 0.08, vC.y + 0.02);
+        gl_FragColor = vec4((uAmb * 1.4 + uLightCol * 0.12 + vec3(0.5, 0.42, 0.3) * uNight * 0.35 + vLit) * a * 0.85, 1.0);
+      }`,
   });
-  const l = new THREE.LineSegments(g, mat); l.frustumCulled = false; l.renderOrder = 6;
+  const l = new THREE.Mesh(g, mat); l.frustumCulled = false; l.renderOrder = 6;
   return l;
 }
 

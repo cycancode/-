@@ -5,6 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { U as GU } from './atmosphere.js';
 
 const FinalShader = {
   uniforms: {
@@ -186,14 +187,27 @@ class AOPass extends Pass {
 // Screen-space reflections for the surfaces that ask for them. A material asks by writing (1 - reflectivity) into
 // the alpha of the HDR target: wet asphalt, puddles and the bay do; everything else leaves alpha at 1.
 const SSRShader = {
-  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, tAO: { value: null }, uAOTexel: { value: new THREE.Vector2() }, uAO: { value: 0.8 }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uTime: { value: 0 }, uAmount: { value: 1 }, uUp: { value: new THREE.Vector3(0, 1, 0) } },
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, tAO: { value: null }, uAOTexel: { value: new THREE.Vector2() }, uAO: { value: 0.8 }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uTime: { value: 0 }, uAmount: { value: 1 }, uUp: { value: new THREE.Vector3(0, 1, 0) }, uViewInv: { value: new THREE.Matrix4() }, uRain: { value: 0 } },
   vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: /* glsl */ `
     precision highp float;
-    uniform sampler2D tDiffuse, tDepth, tAO; uniform mat4 uProj, uProjInv; uniform float uTime, uAmount, uAO; uniform vec2 uAOTexel; uniform vec3 uUp;
+    uniform sampler2D tDiffuse, tDepth, tAO; uniform mat4 uProj, uProjInv, uViewInv; uniform float uTime, uAmount, uAO, uRain; uniform vec2 uAOTexel; uniform vec3 uUp;
     varying vec2 vUv;
     vec3 viewPos(vec2 uv){ vec4 v = uProjInv * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
     float h21(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+    // raindrops landing in a puddle: each 0.6 m cell gets a drop at its own moment, and a ring spreads and dies
+    // (returns the ring's slope, in world xz)
+    vec2 ripples(vec2 x, float t){
+      vec2 g = vec2(0.0), c0 = floor(x / 0.6);
+      for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+        vec2 c = c0 + vec2(float(i), float(j)); float h = h21(c);
+        vec2 ctr = (c + 0.2 + 0.6 * vec2(h, h21(c + 7.31))) * 0.6;
+        float ph = fract(t * 1.1 + h * 5.0), r = ph * 0.45;
+        vec2 d = x - ctr; float L = length(d), q = L - r;
+        g += d / max(L, 1e-3) * sin(q * 48.0) * exp(-q * q * 220.0) * (1.0 - ph) * (1.0 - ph);
+      }
+      return g;
+    }
     void main(){
       vec4 src = texture2D(tDiffuse, vUv);
       float mask = clamp(1.0 - src.a, 0.0, 1.0) * uAmount;
@@ -217,6 +231,15 @@ const SSRShader = {
         // stable interleaved-gradient jitter: with no temporal accumulation a per-frame hash only sparkles
         float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         vec3 R = reflect(V, N);                                 // no per-pixel scatter: with no temporal filter it only stipples the rims
+        // in the rain, rings and the rain-beaten surface tilt the reflecting normal before the ray is marched, so a
+        // reflection's own outline (where rays start or stop hitting a lamp, a sign, a car) wavers instead of being ruled
+        vec2 rg = vec2(0.0);
+        if (uRain > 0.02 && mask > 0.15) {
+          vec3 Wp = (uViewInv * vec4(P, 1.0)).xyz;
+          rg = (ripples(Wp.xz, uTime) + vec2(sin(Wp.x * 23.0 + Wp.z * 7.0 + uTime * 6.0), sin(Wp.z * 19.0 - Wp.x * 5.0 + uTime * 5.0)) * 0.3) * uRain * smoothstep(0.15, 0.5, mask);
+          vec3 wx = vec3(uViewInv[0][0], uViewInv[1][0], uViewInv[2][0]), wz = vec3(uViewInv[0][2], uViewInv[1][2], uViewInv[2][2]);
+          R = reflect(V, normalize(N + (wx * rg.x + wz * rg.y) * 0.035));
+        }
         if (R.z < 0.35) {                                      // rays coming back at the camera have nothing on screen to hit
           float stepLen = max(0.25, -P.z * 0.035), thick = max(1.0, -P.z * 0.012);
           // no per-pixel start jitter: the bisection below already hides the steps, and jitter stipples every rim
@@ -247,6 +270,7 @@ const SSRShader = {
             prev = p; travelled += stepLen; p += R * stepLen; stepLen *= 1.13;
           }
           if (hit.x >= 0.0) {
+            hit += rg * (0.02 / max(-P.z, 1.0));   // and the image inside it ripples too
             float rr = (0.0025 + 0.012 * (1.0 - mask)) * 0.8;
             vec3 rc = (texture2D(tDiffuse, hit).rgb * 2.0 + texture2D(tDiffuse, hit + vec2(rr, 0.0)).rgb + texture2D(tDiffuse, hit - vec2(rr, 0.0)).rgb
                      + texture2D(tDiffuse, hit + vec2(0.0, rr * 1.6)).rgb + texture2D(tDiffuse, hit - vec2(0.0, rr * 0.6)).rgb) / 6.0;
@@ -316,7 +340,7 @@ export class Post {
   }
   render(dt) {
     if (this.ssr.enabled) {
-      const u = this.ssr.uniforms, a = this.ao.material.uniforms; u.uProj.value.copy(this.camera.projectionMatrix); u.uProjInv.value.copy(this.camera.projectionMatrixInverse); u.uTime.value = this.u.uTime.value; u.uUp.value.set(0, 1, 0).transformDirection(this.camera.matrixWorldInverse);
+      const u = this.ssr.uniforms, a = this.ao.material.uniforms; u.uProj.value.copy(this.camera.projectionMatrix); u.uProjInv.value.copy(this.camera.projectionMatrixInverse); u.uTime.value = this.u.uTime.value; u.uUp.value.set(0, 1, 0).transformDirection(this.camera.matrixWorldInverse); u.uViewInv.value.copy(this.camera.matrixWorld); u.uRain.value = GU.uRain.value;
       a.uProj.value.copy(u.uProj.value); a.uProjInv.value.copy(u.uProjInv.value); u.uAO.value = this.ao.enabled ? this.aoStrength : 0;
     }
     const u = this.u;

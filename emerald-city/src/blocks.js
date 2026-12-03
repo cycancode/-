@@ -75,7 +75,14 @@ export function createBlocks(placements) {
           totalEmissiveRadiance += room * (dayK * (1.0 - uNight) + uNight * lit * (shopF ? 0.42 : 0.38)) * (1.0 - 0.85 * fres);
           gEnvOcc = 0.6;`, key: 'blockglass', uniforms: { tShops: { value: shopAtlas() } },
         vertPars: `flat varying float vBaseY;`, vert: `vBaseY = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;`, fragPars: `uniform sampler2D tShops; flat varying float vBaseY;`,
-      } : { frag: `gAmbOcc = 0.88; gEnvOcc = 0.5; diffuseColor.rgb *= 0.9 + 0.2 * triDetail(vWPos, normalize(vWNrm), 1.1).a;`, key: 'blockbody' });
+      } : {
+        frag: /* glsl */ `gAmbOcc = 0.88; gEnvOcc = 0.5; diffuseColor.rgb *= 0.9 + 0.2 * triDetail(vWPos, normalize(vWNrm), 1.1).a;
+          // at night: street lamps and shop windows wash the lower storeys, fading up the facade
+          float hyB = vWPos.y - vBaseY;
+          float upFace = smoothstep(0.6, 0.2, normalize(vWNrm).y);
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.74, 0.48) * uNight * (0.16 * exp(-hyB / 6.0) + 0.10 * exp(-hyB / 1.8) + 0.02) * upFace;`,
+        vertPars: `flat varying float vBaseY;`, vert: `vBaseY = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;`, fragPars: `flat varying float vBaseY;`,
+        key: 'blockbody' });
       const m = new THREE.InstancedMesh(geometry, mat, list.length), mm = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
       list.forEach((p, i) => {
         mm.compose(v.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.rot), s.set(p.sx, 1, p.sz)); m.setMatrixAt(i, mm);

@@ -230,6 +230,9 @@ export function patch(mat, opt = {}) {
         + 'iblIrradiance += uLightCol * vec3(1.0, 0.96, 0.90) * (0.075 * smoothstep(0.0, 0.3, uLightDir.y)) * (1.0 - uNight);\n'
         // the sky-only environment over-blues the shade; real shade also holds light from walls and pavement, which is grey
         + '{ float il = dot(iblIrradiance, vec3(0.30, 0.55, 0.15)); iblIrradiance = mix(iblIrradiance, vec3(il), 0.30 * (1.0 - uNight)); }\n' + (opt.post || ''))
+      // a punctual sun or moon at the mirror angle of near-mirror glass gives a GGX peak in the thousands, and bloom
+      // grows that one pixel into a glowing square: cap the direct highlight (a real glint is still bright enough to bloom)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular = min(reflectedLight.directSpecular, vec3(12.0));')
       .replace('#include <fog_fragment>', (opt.final || '') + '\ngl_FragColor.rgb = applyFog(gl_FragColor.rgb, vWPos);\n#ifdef OPAQUE\ngl_FragColor.a = 1.0 - gSSR;\n#endif');
   };
   const key = strHash((opt.mat || '') + (opt.vertPars || '') + (opt.vertBegin || '') + (opt.vert || '') + (opt.fragPars || '') + (opt.frag || '') + (opt.post || '') + (opt.final || '') + (opt.key || ''));

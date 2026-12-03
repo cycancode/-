@@ -33,7 +33,10 @@ export function createBlocks(placements) {
           // the flats above get a plain room with a blind half down here and there.
           vec3 gn = normalize(vWNrm), V = normalize(vWPos - cameraPosition);
           float cosI = max(dot(V, -gn), 0.05);
-          vec2 tg = normalize(vec2(-gn.z, gn.x));
+          // a horizontal face (the box's cap) has no tangent: normalizing (0,0) gives NaN, which bloom turns into a
+          // glowing square. Give it a fixed one, and let it show no room at all
+          vec2 tg0 = vec2(-gn.z, gn.x); float vert = step(1e-3, dot(tg0, tg0));
+          vec2 tg = vert > 0.5 ? normalize(tg0) : vec2(1.0, 0.0);
           float hy = vWPos.y - vBaseY;
           bool shopF = hy < 4.6;
           float lvl = shopF ? 0.0 : 4.6 + floor((hy - 4.6) / 3.6) * 3.6, lvlH = shopF ? 4.4 : 3.3;
@@ -46,7 +49,7 @@ export function createBlocks(placements) {
           // side walls between bays: the room is a box, not a picture
           float Va = dot(V.xz, tg);
           float tS = abs(Va) > 1e-4 ? ((Va > 0.0 ? (bay + 1.0) * bayW : bay * bayW) - along0) / Va : 1e5;
-          float t = min(min(tB, tS), min(tF, tC));
+          float t = clamp(min(min(tB, tS), min(tF, tC)), 0.0, 60.0);
           vec3 hit = vWPos + V * t;
           float along = dot(hit.xz, tg), ly = hit.y - vBaseY - lvl, dIn = t * cosI;
           float cell = hash21(vec2(bay, floor(vBaseY * 0.37 + lvl)) + 3.0);
@@ -87,6 +90,7 @@ export function createBlocks(placements) {
           // shops glow all evening, some flats above them too
           float lit = shopF ? 1.0 : step(0.45, hash21(vec2(bay, lvl) + floor(vBaseY)));
           float dayK = shopF ? 0.17 : 0.14 + 0.06 * blind;
+          room = clamp(room, 0.0, 2.0) * vert;
           totalEmissiveRadiance += room * (dayK * (1.0 - uNight) + uNight * lit * (shopF ? 0.32 : 0.34)) * (1.0 - 0.85 * fres);
           gEnvOcc = 0.6;`, key: 'blockglass', uniforms: { tShops: { value: shopAtlas() } },
         vertPars: `flat varying float vBaseY;`, vert: `vBaseY = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;`, fragPars: `uniform sampler2D tShops; flat varying float vBaseY;`,

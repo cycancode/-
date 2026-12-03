@@ -53,7 +53,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
       // on the mountain the ice is combed downhill: swap most of the blotchy relief for ridges along the fall line
       vec3 iso = nn - n;
       float comb = (qn(vec2(rr * 16.0, ang * 240.0)) - 0.5) * 0.30 + (qn(vec2(rr * 60.0, ang * 900.0)) - 0.5) * 0.12 * nearK;
-      nn = normalize(mix(nn, n + iso * 0.35 + vec3(tang.x, 0.0, tang.y) * comb, onR * smoothstep(0.04, 0.1, rr)));
+      nn = normalize(mix(nn, n + iso * 0.2 + vec3(tang.x, 0.0, tang.y) * comb, onR * smoothstep(0.04, 0.1, rr)));
       nn = normalize(nn + vec3(tang.x, 0.0, tang.y) * side * cleaver * 0.45 * macro);
       float slopeD = 1.0 - nn.y;
       float moraine = smoothstep(0.035, 0.0, abs(ribD - 0.02 - 0.03 * qn(vec2(rr * 40.0, ang * 13.0)))) * smoothstep(0.08, 0.2, rr) * smoothstep(0.7, 0.45, rr) * onR;
@@ -85,7 +85,9 @@ const mountainMat = () => new THREE.ShaderMaterial({
       forest *= 1.4;
       vec3 alb = mix(rock, forest, tree);
       // glaciers: blue ice, wind-carved sastrugi, crevasse fields where the slope breaks
-      vec3 snowC = mix(vec3(0.86, 0.90, 0.96), vec3(0.62, 0.74, 0.90), smoothstep(0.55, 0.8, vnoise(p * 0.004 + 9.0)) * 0.5);
+      // bare blue ice shows in streaks along the glacier, not in round blotches
+      float blueIce = mix(smoothstep(0.55, 0.8, vnoise(p * 0.004 + 9.0)), smoothstep(0.6, 0.85, qn(vec2(rr * 5.0, ang * 60.0))) * (1.0 - cleaver), onR);
+      vec3 snowC = mix(vec3(0.86, 0.90, 0.96), vec3(0.62, 0.74, 0.90), blueIce * mix(0.5, 0.3, onR));
       float sast = sin(dot(p, vec2(0.80, 0.60)) * 0.55 + d2 * 9.0) * 0.5 + 0.5;
       snowC *= 0.93 + 0.07 * mix(1.0, sast, nearK);
       vec2 fl = normalize(n.xz + vec2(1e-3));

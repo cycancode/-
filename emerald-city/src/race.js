@@ -16,8 +16,14 @@ export class Races {
     this.active = -1; this.gate = 0; this.t = 0; this.best = ROUTES.map((r, i) => load(i));
     const beamMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `varying vec2 vUv; void main(){ float chk = step(0.5, fract(vUv.x * 12.0)) == step(0.5, fract(vUv.y * 46.0)) ? 1.0 : 0.25; gl_FragColor = vec4(vec3(1.5) * chk * (exp(-vUv.y * 7.0) * 1.3 + 0.12 * (1.0 - vUv.y)), 1.0); }`,
+      vertexShader: `varying vec2 vUv; varying float vSoft; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vSoft = pow(abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz))), 1.6); gl_Position = projectionMatrix * mv; }`,
+      // a soft white light column; the chequered flag is only a band around its foot, like a start line
+      fragmentShader: `varying vec2 vUv; varying float vSoft; void main(){
+        float h = vUv.y;
+        float chk = step(0.5, fract(vUv.x * 18.0)) == step(0.5, fract(h * 120.0)) ? 1.0 : 0.08;
+        float band = step(h, 0.05);
+        vec3 glow = vec3(1.0, 0.97, 0.90) * (exp(-h * 11.0) * 1.1 + exp(-h * 2.6) * 0.16) * (1.0 - band) * vSoft;
+        gl_FragColor = vec4(glow + vec3(1.4) * chk * band, 1.0); }`,
     });
     const beamGeo = new THREE.CylinderGeometry(2.4, 2.4, 40, 36, 1, true).translate(0, 20, 0);
     this.starts = ROUTES.map((r) => { const m = new THREE.Mesh(beamGeo, beamMat); m.position.set(r.start[0], H(r.start[0], r.start[1]), r.start[1]); m.frustumCulled = false; scene.add(m); return m; });

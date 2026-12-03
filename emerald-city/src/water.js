@@ -11,15 +11,15 @@ export function createWater() {
     fragmentShader: /* glsl */ `
       varying vec3 vW;
       ${ATM_GLSL}
-      vec2 waveGrad(vec2 p, float t){
-        // sum of directional sine waves + noise gradient: cheap, stable at distance
+      vec2 waveGrad(vec2 p, float t, float fp){
+        // sum of directional sine waves; each one fades out once it is smaller than a couple of pixels
         vec2 g = vec2(0.0);
         float a = 1.0, f = 1.0;
         for (int i = 0; i < 5; i++) {
           float fi = float(i);
           vec2 d = normalize(vec2(cos(fi * 1.7 + 0.6), sin(fi * 1.7 + 0.6)));
           float ph = dot(p, d) * 0.11 * f + t * (0.9 + fi * 0.37) * sqrt(f);
-          g += d * cos(ph) * a;
+          g += d * cos(ph) * a * (1.0 - smoothstep(0.12, 0.35, fp * 0.11 * f / 6.2832));
           a *= 0.62; f *= 1.9;
         }
         return g;
@@ -33,7 +33,10 @@ export function createWater() {
         vec2 ng = vec2(fbm(p * 0.16 + vec2(e, 0.0) + vec2(t * 0.11, t * 0.07)) - n0, fbm(p * 0.16 + vec2(0.0, e) + vec2(t * 0.11, t * 0.07)) - n0) / e;
         float chop = mix(0.16, 0.30, uRain);
         float farFade = 1.0 / (1.0 + dist * 0.0012);
-        vec2 grad = waveGrad(p, t) * 0.055 * farFade + ng * chop * mix(0.25, 1.0, farFade);
+        // metres per pixel here: ripples finer than that cannot be drawn, only aliased into sparkle
+        float fp = length(fwidth(p));
+        float hf = 1.0 - smoothstep(0.25, 0.9, fp * 0.16);
+        vec2 grad = waveGrad(p, t, fp) * 0.055 * farFade + ng * chop * mix(0.25, 1.0, farFade) * hf;
         vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
         vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.002; R = normalize(R);
         float ndv = max(dot(N, V), 0.0);
@@ -45,7 +48,9 @@ export function createWater() {
         vec3 col = mix(deep, refl, fres);
         // sun / moon glitter path
         float sd = max(dot(R, uLightDir), 0.0);
-        col += uLightCol * (pow(sd, 900.0) * 28.0 + pow(sd, 90.0) * 0.55) * (1.0 - uRain);
+        // the ripples that were faded out still roughen the sea: the glint widens with them, keeping its energy
+        float gn = mix(70.0, 900.0, hf);
+        col += uLightCol * (pow(sd, gn) * 28.0 * (gn + 2.0) / 902.0 + pow(sd, 90.0) * 0.55) * (1.0 - uRain);
         // night: smeared reflections of the waterfront
         if (uNight > 0.01) {
           float shore = smoothstep(-520.0, -34.0, p.x) * step(p.x, -30.0) * smoothstep(-1300.0, -900.0, p.y) * smoothstep(2100.0, 1650.0, p.y);

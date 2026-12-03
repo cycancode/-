@@ -17,12 +17,12 @@ export function beam(color) {
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     uniforms: { uCol: { value: new THREE.Color(color) }, uTime: { value: 0 } },
-    vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: /* glsl */ `varying vec2 vUv; uniform vec3 uCol; uniform float uTime;
+    vertexShader: /* glsl */ `varying vec2 vUv; varying float vSoft; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vSoft = pow(abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz))), 1.6); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: /* glsl */ `varying vec2 vUv; varying float vSoft; uniform vec3 uCol; uniform float uTime;
       void main(){
         float h = vUv.y, base = exp(-h * 9.0) * 1.6 + exp(-h * 2.2) * 0.35;
         float bands = 0.75 + 0.25 * sin(h * 60.0 - uTime * 4.0);
-        gl_FragColor = vec4(uCol * 2.6 * base * bands, 1.0);
+        gl_FragColor = vec4(uCol * 2.6 * base * bands * (0.15 + 0.85 * vSoft), 1.0);
       }`,
   });
   const g = new THREE.Group();

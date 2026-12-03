@@ -147,11 +147,11 @@ class AOPass extends Pass {
 // Screen-space reflections for the surfaces that ask for them. A material asks by writing (1 - reflectivity) into
 // the alpha of the HDR target: wet asphalt, puddles and the bay do; everything else leaves alpha at 1.
 const SSRShader = {
-  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, tAO: { value: null }, uAOTexel: { value: new THREE.Vector2() }, uAO: { value: 0.8 }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uTime: { value: 0 }, uAmount: { value: 1 } },
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, tAO: { value: null }, uAOTexel: { value: new THREE.Vector2() }, uAO: { value: 0.8 }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uTime: { value: 0 }, uAmount: { value: 1 }, uUp: { value: new THREE.Vector3(0, 1, 0) } },
   vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
   fragmentShader: /* glsl */ `
     precision highp float;
-    uniform sampler2D tDiffuse, tDepth, tAO; uniform mat4 uProj, uProjInv; uniform float uTime, uAmount, uAO; uniform vec2 uAOTexel;
+    uniform sampler2D tDiffuse, tDepth, tAO; uniform mat4 uProj, uProjInv; uniform float uTime, uAmount, uAO; uniform vec2 uAOTexel; uniform vec3 uUp;
     varying vec2 vUv;
     vec3 viewPos(vec2 uv){ vec4 v = uProjInv * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
     float h21(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -170,12 +170,14 @@ const SSRShader = {
       if (mask > 0.04) {
         vec3 P = viewPos(vUv);
         vec3 N = normalize(cross(dFdx(P), dFdy(P))); if (N.z < 0.0) N = -N;
+        // far off, depth is too coarse to rebuild a clean normal; level surfaces (water, streets) are level, so say so
+        N = normalize(mix(N, uUp, smoothstep(0.85, 0.97, dot(N, uUp))));
         vec3 V = normalize(P);
         // rougher (less reflective) surfaces scatter the ray a little
         float j = h21(gl_FragCoord.xy + fract(uTime) * 61.0);
         vec3 R = normalize(reflect(V, N) + (vec3(h21(gl_FragCoord.yx + 7.0), j, h21(gl_FragCoord.xy * 1.7 + 3.0)) - 0.5) * 0.006 * (1.0 - mask));
         if (R.z < 0.35) {                                      // rays coming back at the camera have nothing on screen to hit
-          float stepLen = max(0.25, -P.z * 0.035), thick = 1.0;
+          float stepLen = max(0.25, -P.z * 0.035), thick = max(1.0, -P.z * 0.012);
           vec3 p = P + R * stepLen * (0.75 + 0.25 * j), prev = P; vec2 hit = vec2(-1.0); float travelled = 0.0;
           for (int i = 0; i < 30; i++) {
             vec4 c = uProj * vec4(p, 1.0);
@@ -247,7 +249,7 @@ export class Post {
   }
   render(dt) {
     if (this.ssr.enabled) {
-      const u = this.ssr.uniforms, a = this.ao.material.uniforms; u.uProj.value.copy(this.camera.projectionMatrix); u.uProjInv.value.copy(this.camera.projectionMatrixInverse); u.uTime.value = this.u.uTime.value;
+      const u = this.ssr.uniforms, a = this.ao.material.uniforms; u.uProj.value.copy(this.camera.projectionMatrix); u.uProjInv.value.copy(this.camera.projectionMatrixInverse); u.uTime.value = this.u.uTime.value; u.uUp.value.set(0, 1, 0).transformDirection(this.camera.matrixWorldInverse);
       a.uProj.value.copy(u.uProj.value); a.uProjInv.value.copy(u.uProjInv.value); u.uAO.value = this.ao.enabled ? this.aoStrength : 0;
     }
     this.composer.render(dt);

@@ -163,8 +163,9 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       if (onAve && other > 12.6) {
         float bus = step(2.5, kAve) * step(kAve, 3.5) * step(120.0, p.y) * smoothstep(3.7, 3.8, al) * (1.0 - smoothstep(7.05, 7.15, al));
         // red-pigmented surfacing: a deep brick red, ground grey in the wheel tracks and flaking off at the seams
-        float busWorn = smoothstep(0.55, 0.75, vnoise(p * vec2(0.6, 0.08) + 21.0)) * 0.6 + track * 0.45;
-        vec3 busC = vec3(0.15, 0.040, 0.032) * (0.75 + 0.5 * n2) * (0.55 + 0.9 * agg);
+        // about as dark as the asphalt beside it, only red: brighter paint reads as salmon pink in the sun
+        float busWorn = smoothstep(0.55, 0.75, vnoise(p * vec2(0.6, 0.08) + 21.0)) * 0.6 + track * 0.75;
+        vec3 busC = vec3(0.090, 0.024, 0.020) * (0.75 + 0.5 * n2) * (0.55 + 0.9 * agg);
         col = mix(col, busC, bus * (0.80 - 0.55 * clamp(busWorn, 0.0, 1.0)) * (0.7 + 0.3 * wear));
         float bikeL = step(1.5, kAve) * step(kAve, 2.5) * smoothstep(5.55, 5.65, al) * (1.0 - smoothstep(7.05, 7.15, al)) * step(lat, 0.0);
         col = mix(col, vec3(0.04, 0.26, 0.11) * (0.7 + 0.5 * n2) * (0.6 + 0.8 * agg), bikeL * (0.5 + 0.4 * wear));

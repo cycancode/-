@@ -352,6 +352,10 @@ export function createTrees(yards) {
     for (const dz of [3, 9]) if (R() > 0.08) put(dec, -19.5 + (R() - 0.5) * 0.6, z0 + dz + (R() - 0.5), lerp(0.8, 1.15, R()), R() < 0.12 ? AUT : GR);
   }
   for (let i = 0; i < 16; i++) { const x = lerp(112, 188, R()), z = lerp(-712, -700, R()); put(R() < 0.5 ? con : dec, x, z, lerp(0.8, 1.2, R()), GR); }
+  // the fill under the viewpoint's west end is a planted bank, not bare lawn: a stand of trees on it and a few
+  // along the foot of the north bank, kept to the left of the view toward downtown and the Needle
+  for (let i = 0; i < 9; i++) { const x = lerp(114, 123, R()), z = lerp(-704, -662, R()); put(R() < 0.45 ? con : dec, x, z, lerp(0.75, 1.15, R()), leaf()); }
+  for (let i = 0; i < 4; i++) { const x = lerp(125, 138, R()), z = lerp(-668, -660, R()); put(dec, x, z, lerp(0.6, 0.85, R()), leaf()); }
   for (let i = 0; i < 5200; i++) {
     let x, z; const side = R();
     if (side < 0.5) { x = lerp(835, 1750, Math.pow(R(), 1.5)); z = lerp(-1700, 2400, R()); }

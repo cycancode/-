@@ -81,6 +81,8 @@ export class Hud {
     c.fillStyle = 'rgba(52,96,120,0.85)'; c.beginPath(); c.moveTo(-40000, -40000); c.lineTo(SEA_X - 2400, -40000); c.lineTo(SEA_X - 2400, -2900); c.lineTo(SEA_X, -1150); c.lineTo(SEA_X, 2500); c.lineTo(SEA_X - 11000, 5600); c.lineTo(-40000, 5600); c.closePath(); c.fill();
     c.fillStyle = 'rgba(60,104,62,0.75)'; c.fillRect(PARK.x0 + 11, PARK.z0 + 11, PARK.x1 - PARK.x0 - 22, PARK.z1 - PARK.z0 - 22);
     c.fillRect(111, -709, 78, 98);
+    // the street grid's blocks, a shade lighter than open ground so the city reads as a place
+    c.fillStyle = 'rgba(44,50,58,0.9)'; c.fillRect(-12, stZ(0) - 12, 824, stZ(N_ST - 1) - stZ(0) + 24);
     const lw = Math.max(15, range / 55);
     c.strokeStyle = 'rgba(214,208,196,0.55)'; c.lineWidth = lw; c.beginPath();
     const vr = range * 0.8, x0 = p.pos.x - vr, x1 = p.pos.x + vr, z0 = p.pos.z - vr, z1 = p.pos.z + vr;
@@ -91,6 +93,23 @@ export class Hud {
     c.stroke();
     if (range < 2600) { c.strokeStyle = 'rgba(255,180,84,0.8)'; c.lineWidth = lw / 3; c.beginPath(); c.moveTo(500, -60); c.lineTo(500, 880); c.stroke(); }
     const k2 = Math.max(1, range / 420);
+    // GPS: a route along the streets to the objective (down this avenue, along the street nearest the target, up its avenue)
+    if (o.target) {
+      const snapA = (x) => Math.max(0, Math.min(800, Math.round(x / 100) * 100));
+      const snapS = (z) => stZ(Math.max(0, Math.min(N_ST - 1, Math.round((z - stZ(0)) / (stZ(1) - stZ(0))))));
+      const [tx, tz] = o.target, inG = (x, z) => x > -15 && x < 815 && z > stZ(0) - 15 && z < stZ(N_ST - 1) + 15;
+      const pts = [[p.pos.x, p.pos.z]];
+      if (inG(p.pos.x, p.pos.z)) {
+        const onAve = Math.abs(p.pos.x - snapA(p.pos.x)) < Math.abs(p.pos.z - snapS(p.pos.z));
+        const pa = snapA(onAve ? p.pos.x : tx), zs = snapS(tz), ta = snapA(tx);
+        if (onAve) pts.push([pa, p.pos.z]); else pts.push([p.pos.x, snapS(p.pos.z)], [pa, snapS(p.pos.z)]);
+        pts.push([pa, zs], [ta, zs], [ta, Math.max(stZ(0), Math.min(stZ(N_ST - 1), tz))]);
+      }
+      pts.push([tx, tz]);
+      c.lineJoin = 'round'; c.lineCap = 'round';
+      c.strokeStyle = 'rgba(0,0,0,0.55)'; c.lineWidth = lw * 0.9; c.beginPath(); pts.forEach(([x, z], i) => (i ? c.lineTo(x, z) : c.moveTo(x, z))); c.stroke();
+      c.strokeStyle = '#ff7a3d'; c.lineWidth = lw * 0.55; c.stroke();
+    }
     // landmarks
     const mark = (x, z, col, r) => { c.fillStyle = col; c.beginPath(); c.arc(x, z, r, 0, 6.2832); c.fill(); };
     mark(NEEDLE.x, NEEDLE.z, '#ffb454', 17 * k2); mark(NEEDLE.x, NEEDLE.z, '#1a1d20', 8 * k2);

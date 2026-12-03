@@ -18,15 +18,21 @@ export class Races {
     const beamMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
       uniforms: { uNight: U.uNight },
-      vertexShader: `varying vec2 vUv; varying float vSoft; varying float vFar; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vSoft = pow(abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz))), 1.6); float dd = length(mv.xyz); vSoft *= mix(1.0, 0.05, smoothstep(90.0, 420.0, dd)); vFar = smoothstep(200.0, 70.0, dd); gl_Position = projectionMatrix * mv; }`,
-      // a soft white light column; the chequered flag is only a band around its foot, like a start line.
-      // Both fade with distance: across town a bright column only blooms into a white smear over the street
-      fragmentShader: `uniform float uNight; varying vec2 vUv; varying float vSoft; varying float vFar; void main(){
+      vertexShader: `varying vec2 vUv; varying float vFace, vFade, vFar; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vFace = abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz)));
+        float dd = length(mv.xyz); vFade = mix(1.0, 0.12, smoothstep(90.0, 420.0, dd)); vFar = smoothstep(200.0, 70.0, dd);
+        gl_Position = projectionMatrix * mv; }`,
+      // a cyan light tube in the colour of the race rings: a crisp bright rim and a dim core, so up close it reads as a
+      // marker you drive into rather than a white haze over the street. The chequered start line is a band around its foot.
+      fragmentShader: `uniform float uNight; varying vec2 vUv; varying float vFace, vFade, vFar; void main(){
         float h = vUv.y;
         float chk = step(0.5, fract(vUv.x * 18.0)) == step(0.5, fract(h * 120.0)) ? 1.0 : 0.08;
         float band = step(h, 0.05);
-        vec3 glow = vec3(1.0, 0.97, 0.90) * (exp(-h * 11.0) * 1.1 + exp(-h * 2.6) * 0.16 * mix(1.0, 0.25, uNight)) * (1.0 - band) * vSoft * mix(1.0, 0.45, uNight);
-        gl_FragColor = vec4(glow + vec3(1.4) * chk * band * vFar * mix(1.0, 0.5, uNight), 1.0); }`,
+        float rim = pow(1.0 - vFace, 3.0), core = 0.10 * vFace;
+        float rise = exp(-h * 5.5) * 0.9 + 0.08;                                  // bright at the foot, a thin thread at the top
+        float scan = 0.85 + 0.15 * step(0.5, fract(h * 40.0));
+        vec3 glow = vec3(0.30, 0.85, 1.0) * (rim * 1.3 + core) * rise * scan * (1.0 - band) * vFade * mix(1.0, 0.55, uNight);
+        gl_FragColor = vec4(glow + vec3(1.3) * chk * band * vFar * mix(1.0, 0.5, uNight), 1.0); }`,
     });
     const beamGeo = new THREE.CylinderGeometry(2.4, 2.4, 40, 36, 1, true).translate(0, 20, 0);
     this.starts = ROUTES.map((r) => { const m = new THREE.Mesh(beamGeo, beamMat); m.position.set(r.start[0], H(r.start[0], r.start[1]), r.start[1]); m.frustumCulled = false; scene.add(m); return m; });

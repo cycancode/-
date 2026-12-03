@@ -4774,8 +4774,9 @@ ${Gn}
         for (int i = 0; i < 5; i++) {
           float fi = float(i);
           vec2 d = normalize(vec2(cos(fi * 1.7 + 0.6), sin(fi * 1.7 + 0.6)));
-          float ph = dot(p, d) * 0.11 * f + t * (0.9 + fi * 0.37) * sqrt(f);
-          g += d * cos(ph) * a * (1.0 - smoothstep(0.12, 0.35, fp * 0.11 * f / 6.2832));
+          // each wave train wanders: a slow noise in its phase keeps the swell from lining up into straight stripes
+          float ph = dot(p, d) * 0.11 * f + t * (0.9 + fi * 0.37) * sqrt(f) + vnoise(p * 0.0045 + fi * 7.3) * 9.0;
+          g += d * cos(ph) * a * (0.55 + 0.9 * vnoise(p * 0.006 - fi * 3.1)) * (1.0 - smoothstep(0.12, 0.35, fp * 0.11 * f / 6.2832));
           a *= 0.62; f *= 1.9;
         }
         return g;
@@ -4792,7 +4793,8 @@ ${Gn}
         // metres per pixel here: ripples finer than that cannot be drawn, only aliased into sparkle
         float fp = length(fwidth(p));
         float hf = 1.0 - smoothstep(0.25, 0.9, fp * 0.16);
-        vec2 grad = waveGrad(p, t, fp) * 0.055 * farFade + ng * chop * mix(0.25, 1.0, farFade) * hf;
+        // far off the swell flattens toward a mirror: seen from height, a calm bay reflects the clouds whole instead of in combs
+        vec2 grad = waveGrad(p, t, fp) * 0.055 * farFade * farFade + ng * chop * mix(0.25, 1.0, farFade) * hf;
         vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
         vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.002; R = normalize(R);
         float ndv = max(dot(N, V), 0.0);
@@ -5789,7 +5791,9 @@ float box2(vec2 p, vec2 lo, vec2 hi){ return aaStep(lo.x, p.x) * (1.0 - aaStep(h
             if (s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) break;
             float sz = viewPos(s).z;
             if (p.z < sz) {
-              if (sz - p.z < thick + stepLen * 1.5) {
+              // a hit on the sky dome is no hit: the surface's own shader already reflects the sky, and marching out
+              // that far only lands in coarse steps that draw the clouds as comb-like streaks
+              if (sz - p.z < thick + stepLen * 1.5 && sz > -9000.0) {
                 // refine between the last point in front and this one behind, so the image does not band or sparkle
                 vec3 a = prev, b = p;
                 for (int k = 0; k < 5; k++) { vec3 m = (a + b) * 0.5; vec4 cm = uProj * vec4(m, 1.0); vec2 sm = cm.xy / cm.w * 0.5 + 0.5; if (m.z < viewPos(sm).z) b = m; else a = m; }

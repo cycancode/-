@@ -186,7 +186,9 @@ const SSRShader = {
             if (s.x < 0.0 || s.x > 1.0 || s.y < 0.0 || s.y > 1.0) break;
             float sz = viewPos(s).z;
             if (p.z < sz) {
-              if (sz - p.z < thick + stepLen * 1.5) {
+              // a hit on the sky dome is no hit: the surface's own shader already reflects the sky, and marching out
+              // that far only lands in coarse steps that draw the clouds as comb-like streaks
+              if (sz - p.z < thick + stepLen * 1.5 && sz > -9000.0) {
                 // refine between the last point in front and this one behind, so the image does not band or sparkle
                 vec3 a = prev, b = p;
                 for (int k = 0; k < 5; k++) { vec3 m = (a + b) * 0.5; vec4 cm = uProj * vec4(m, 1.0); vec2 sm = cm.xy / cm.w * 0.5 + 0.5; if (m.z < viewPos(sm).z) b = m; else a = m; }

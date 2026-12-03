@@ -114,23 +114,30 @@ export function treeGeometries() {
   }
   limb([0.14, 3.5, -0.04], [0.2, 6.4, 0.05], 0.13, 0.04); forks.push([0.2, 6.4, 0.05]);
   const leaf = new MB({ color: 3 });
-  const cc = [0.15, 6.3, 0], rad = [3.1, 2.7, 3.1];
-  const sphN = (q) => norm([(q[0] - cc[0]) / rad[0], (q[1] - cc[1] + 1.2) / rad[1], (q[2] - cc[2]) / rad[2]]);
-  const putLeaf = (c, size) => {
-    const d = norm([c[0] - cc[0] + (R() - 0.5) * 2.2, c[1] - cc[1] + (R() - 0.2) * 2.2, c[2] - cc[2] + (R() - 0.5) * 2.2]);
-    let rt = norm(cross(d, [R() - 0.5, 1, R() - 0.5])), up = cross(rt, d);
-    const rel = Math.hypot((c[0] - cc[0]) / rad[0], (c[1] - cc[1]) / rad[1], (c[2] - cc[2]) / rad[2]);
-    const sh = (0.42 + 0.58 * smoothstep(0.25, 1.0, rel)) * (0.62 + 0.38 * smoothstep(4.0, 8.4, c[1])) * (0.88 + R() * 0.24);
-    leaf.set('color', sh, sh, sh);
-    cardInto(leaf, c, rt.map((v) => v * size), up.map((v) => v * size), [0, 0, 1, 1], sphN);
-  };
-  for (let i = 0; i < 70; i++) {
-    const th = R() * 6.283, ph = Math.acos(lerp(-0.55, 1, R()));
-    const lobe = 0.80 + 0.22 * Math.sin(th * 3.0 + 1.0) * Math.sin(ph * 2.0) + 0.16 * Math.sin(th * 5.0 + ph * 3.0);
-    const r = lerp(0.5, 1.0, Math.pow(R(), 0.45)) * lobe;
-    putLeaf([cc[0] + Math.sin(ph) * Math.cos(th) * rad[0] * r, cc[1] + Math.cos(ph) * rad[1] * r, cc[2] + Math.sin(ph) * Math.sin(th) * rad[2] * r], 1.15 + R() * 0.6);
+  // the crown is a handful of leaf masses, each borne on a limb tip, not one ball: every mass shades as its own
+  // rounded form (normals blended between the mass and the whole crown), darkens underneath and inside, and
+  // daylight shows between them, so the silhouette breaks up the way a real broadleaf's does
+  const cc = [0.15, 6.0, 0], rad = [3.4, 2.8, 3.4];
+  const clumps = [];
+  for (let i = 0; i < 6; i++) { const t = forks[i * 3 + 1], o = norm([t[0] - cc[0], 0.0, t[2] - cc[2]]); clumps.push({ c: [t[0] + o[0] * 0.25, t[1] + 0.45, t[2] + o[2] * 0.25], r: 1.45 + R() * 0.45 }); }
+  for (let i = 0; i < 6; i += 2) { const t = forks[i * 3 + 2]; clumps.push({ c: [t[0], t[1] + 0.35, t[2]], r: 1.05 + R() * 0.3 }); }
+  clumps.push({ c: [0.2, 7.3, 0.05], r: 2.1 }, { c: [0.0 + (R() - 0.5), 8.7, (R() - 0.5)], r: 1.35 });
+  const crownN = (q) => norm([(q[0] - cc[0]) / rad[0], (q[1] - cc[1] + 1.0) / rad[1], (q[2] - cc[2]) / rad[2]]);
+  for (const k of clumps) {
+    const kc = k.c, kr = k.r, tone = 0.9 + R() * 0.2;
+    const nrm = (q) => { const a = norm([q[0] - kc[0], (q[1] - kc[1]) * 1.15 + 0.25, q[2] - kc[2]]), b = crownN(q); return norm([a[0] * 0.6 + b[0] * 0.4, a[1] * 0.6 + b[1] * 0.4, a[2] * 0.6 + b[2] * 0.4]); };
+    const n = Math.round(6.5 * kr * kr);
+    for (let i = 0; i < n; i++) {
+      const th = R() * 6.283, ph = Math.acos(lerp(-0.6, 1, R())), r = lerp(0.3, 1.0, Math.pow(R(), 0.5)) * kr;
+      const c = [kc[0] + Math.sin(ph) * Math.cos(th) * r, kc[1] + Math.cos(ph) * r * 0.82, kc[2] + Math.sin(ph) * Math.sin(th) * r];
+      const d = norm([c[0] - kc[0] + (R() - 0.5) * 1.6, c[1] - kc[1] + (R() - 0.2) * 1.6, c[2] - kc[2] + (R() - 0.5) * 1.6]);
+      const rt = norm(cross(d, [R() - 0.5, 1, R() - 0.5])), up = cross(rt, d), size = (0.8 + R() * 0.45) * Math.min(1, 0.55 + kr * 0.3);
+      const relK = r / kr, under = Math.cos(ph), relC = Math.hypot((c[0] - cc[0]) / rad[0], (c[1] - cc[1]) / rad[1], (c[2] - cc[2]) / rad[2]);
+      const sh = (0.5 + 0.5 * smoothstep(0.2, 0.95, relK)) * (0.62 + 0.38 * smoothstep(-0.7, 0.6, under)) * (0.7 + 0.3 * smoothstep(0.3, 1.0, relC)) * (0.68 + 0.32 * smoothstep(4.0, 8.8, c[1])) * tone * (0.9 + R() * 0.2) * 1.12;
+      leaf.set('color', sh, sh, sh);
+      cardInto(leaf, c, rt.map((v) => v * size), up.map((v) => v * size), [0, 0, 1, 1], nrm);
+    }
   }
-  for (const f of forks) putLeaf([f[0], f[1] + 0.3, f[2]], 1.2 + R() * 0.4);
   // ---------- fir ----------
   const fbark = new MB({ color: 3 }); fbark.set('color', 0.075, 0.055, 0.045);
   fbark.tube([0, -0.4, 0], [0, 0.5, 0], 0.50, 14, 0.36); fbark.tube([0, 0.5, 0], [0, 9, 0], 0.36, 14, 0.22); fbark.tube([0, 9, 0], [0, 21.5, 0], 0.22, 6, 0.03);

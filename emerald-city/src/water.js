@@ -37,6 +37,7 @@ export function createWater() {
         // metres per pixel here: ripples finer than that cannot be drawn, only aliased into sparkle
         float fp = length(fwidth(p));
         float hf = 1.0 - smoothstep(0.25, 0.9, fp * 0.16);
+        float hg = 1.0 - smoothstep(0.03, 0.12, fp);          // the glitter is finer still: it fades sooner
         // far off the swell flattens toward a mirror: seen from height, a calm bay reflects the clouds whole instead of in combs
         vec2 grad = waveGrad(p, t, fp) * 0.055 * farFade * farFade + ng * chop * mix(0.25, 1.0, farFade) * hf;
         vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
@@ -52,7 +53,12 @@ export function createWater() {
         float sd = max(dot(R, uLightDir), 0.0);
         // the ripples that were faded out still roughen the sea: the glint widens with them, keeping its energy
         float gn = mix(70.0, 900.0, hf);
-        col += uLightCol * (pow(sd, gn) * 28.0 * (gn + 2.0) / 902.0 + pow(sd, 90.0) * 0.55) * (1.0 - uRain);
+        // the broad sheen is not a smooth blob: it is countless wavelet faces each flashing the sun at the eye
+        vec2 gp = p * 6.0 + vec2(t * 1.1, -t * 0.8);
+        float glit = vnoise(gp) * vnoise(gp * 1.9 + 5.1 - t * 0.7) * vnoise(gp * 0.37 + 2.3);
+        glit = smoothstep(0.10, 0.32, glit);
+        glit = mix(0.20, glit * 2.6, hg);                     // past where a wavelet is a pixel wide, keep its average
+        col += uLightCol * (pow(sd, gn) * 28.0 * (gn + 2.0) / 902.0 + pow(sd, 70.0) * 0.55 * glit + pow(sd, 18.0) * 0.05) * (1.0 - uRain);
         // night: smeared reflections of the waterfront
         if (uNight > 0.01) {
           float shore = smoothstep(-520.0, -34.0, p.x) * step(p.x, -30.0) * smoothstep(-1300.0, -900.0, p.y) * smoothstep(2100.0, 1650.0, p.y);

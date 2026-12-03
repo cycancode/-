@@ -79,10 +79,13 @@ uniform float uBrake;
 float aaStripe(float d, float w){ float fw = fwidth(d) * 0.75 + 1e-4; return 1.0 - smoothstep(w - fw, w + fw, abs(d)); }
 // turf: lush and thin clumps, sun-bleached patches, clover drifts. base = (dark, light) grass colours, k = how much of the variation to use
 vec3 turf(vec2 p, vec3 lo, vec3 hi, float n1, float n3, float gd, float camD){
-  vec3 g = mix(lo, hi, n1) * (0.75 + 0.5 * n3);
+  // metres per pixel: noise finer than a few pixels is averaged away rather than left to alias, and seen at a grazing
+  // angle the metre-scale clumps squash into horizontal bands like ripples on water, so they fade out with distance
+  float fpT = length(fwidth(p));
+  vec3 g = mix(lo, hi, n1) * (1.0 + 0.5 * (n3 - 0.5) * (1.0 - smoothstep(0.03, 0.1, fpT)));
   g *= mix(vec3(1.08, 1.0, 0.80), vec3(0.88, 1.0, 1.12), fbm(p * 0.018 + 7.0));          // broad hue drift: yellower / bluer swards
   float clump = vnoise(p * 0.55 + 5.0) * 0.6 + vnoise(p * 0.19 + 2.0) * 0.4;
-  g *= 0.6 + 0.8 * smoothstep(0.2, 0.8, clump);                                           // lush and thin clumps
+  g *= 1.0 + 0.8 * (smoothstep(0.2, 0.8, clump) - 0.5) * mix(1.0, 0.3, smoothstep(0.06, 0.25, fpT));   // lush and thin clumps
   float dry = smoothstep(0.47, 0.68, fbm(p * 0.045 + 13.0)) * (0.6 + 0.4 * vnoise(p * 0.8));
   g = mix(g, vec3(0.13, 0.12, 0.05) * (0.8 + 0.4 * n3), dry * 0.7);                     // sun-bleached patches
   float clov = smoothstep(0.62, 0.78, vnoise(p * 1.9 + 1.0)) * smoothstep(70.0, 20.0, camD);

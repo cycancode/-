@@ -51,7 +51,7 @@ function bladePatch(B, seed) {
 
 const VERT_PARS = NOISE_GLSL + /* glsl */ `
 attribute vec4 aB; attribute vec2 aCell; attribute vec4 aCH;
-varying vec2 vRoot; varying float vT, vYard;
+varying vec2 vRoot; varying float vT, vYard, vFar;
 bool gPaved(vec2 p){
   vec2 np = p - vec2(${N.x.toFixed(1)}, ${N.z.toFixed(1)}); float r = length(np);
   if (r < 47.5 || abs(r - 96.0) < 3.4 || abs(np.x) < 4.5 || abs(np.y) < 4.5) return true;
@@ -82,16 +82,18 @@ const VERT_BEGIN = /* glsl */ `
   float wind = sin(uTime * 1.9 + dot(root, vec2(0.35, 0.21)) + aB.z * 2.0) * 0.5 + sin(uTime * 3.7 + root.x * 1.3) * 0.15;
   float bend = (0.35 + 0.35 * aB.z + 0.18 * wind) * t * t;
   vec2 off = leanD * h * bend;
-  float w = 0.0065 * (0.8 + 0.5 * aB.w) * (h > 0.0 ? 1.0 : 0.0);
+  // a few metres off a blade is narrower than a pixel and would only flicker as a pale speck: widen it with distance
+  float farB = smoothstep(4.0, 14.0, camD);
+  float w = 0.0065 * (0.8 + 0.5 * aB.w) * (1.0 + 1.6 * farB) * (h > 0.0 ? 1.0 : 0.0);
   transformed = vec3(root.x + face.x * position.x * w + off.x, ht + h * t * (1.0 - 0.25 * bend), root.y + face.y * position.x * w + off.y);
-  vRoot = root; vT = t; vYard = yard ? 1.0 : 0.0;
+  vRoot = root; vT = t; vYard = yard ? 1.0 : 0.0; vFar = farB;
 `;
 const VERT = /* glsl */ `
   // lit like the lawn it stands on: mostly up, tipped a little toward the side the blade faces
   vec3 gN = normalize(vec3(face.y * 0.25, 1.0, -face.x * 0.25));
   vNormal = normalize(normalMatrix * gN); vWNrm = gN;
 `;
-const FRAG_PARS = /* glsl */ `varying vec2 vRoot; varying float vT, vYard;`;
+const FRAG_PARS = /* glsl */ `varying vec2 vRoot; varying float vT, vYard, vFar;`;
 const FRAG = /* glsl */ `
   {
     vec2 p = vRoot;
@@ -103,7 +105,8 @@ const FRAG = /* glsl */ `
     float dry = smoothstep(0.47, 0.68, fbm(p * 0.045 + 13.0)) * (0.6 + 0.4 * vnoise(p * 0.8));
     g = mix(g, vec3(0.13, 0.12, 0.05) * (0.8 + 0.4 * n3), dry * 0.7);
     // dark and dense at the root, lighter and a touch yellower at the cut tip
-    diffuseColor.rgb = g * mix(0.85, 2.5, vT) * mix(vec3(1.0), vec3(1.08, 1.05, 0.85), vT * vT);
+    // (further off, the tips stay close to the turf's own tone, so the field blends into the lawn instead of speckling it)
+    diffuseColor.rgb = g * mix(0.85, mix(2.5, 1.45, vFar), vT) * mix(vec3(1.0), vec3(1.08, 1.05, 0.85), vT * vT);
     normal = normalize(vNormal);
     vec3 vd = normalize(vWPos - cameraPosition);
     totalEmissiveRadiance += diffuseColor.rgb * vec3(0.9, 1.15, 0.5) * uLightCol * pow(max(dot(vd, uLightDir), 0.0), 3.0) * 0.45 * vT * (1.0 - uNight);

@@ -41,6 +41,18 @@ const indusAt = (x, z) => sstep(1740, 1900, z) * (x <= 950 ? 1 : 0) * (x >= -20 
 
 const SIDING = [[0.78, 0.77, 0.73], [0.62, 0.64, 0.62], [0.70, 0.66, 0.56], [0.46, 0.52, 0.56], [0.52, 0.57, 0.48], [0.80, 0.74, 0.62], [0.42, 0.40, 0.38], [0.66, 0.50, 0.40]];
 
+/** Where a tree may stand in the drawn suburbs: not on a road or pavement, not where a house sits. */
+export function suburbFree(x, z, H) {
+  const dC = Math.hypot(x - 400, z - 500), hgt = H(x, z);
+  const urban = sstep(5600, 2300, dC + 1500 * (fbm3(x * 0.0006 + 5, z * 0.0006 + 5) - 0.5)) * sstep(260, 110, hgt) * sstep(1.5, 4.5, hgt);
+  if (urban < 0.3) return true;
+  const [wx, wz] = warp(x, z);
+  if (roadD(wx, wz) < 9.5) return false;
+  const big = indusAt(x, z) > 0.5, lx = big ? 40 : 20, lz = big ? 48 : 24, oz = big ? 0 : 12;
+  const fx = fr(wx / lx) - 0.5, fz = fr((wz - oz) / lz) - 0.5;
+  return !(Math.abs(fx) < (big ? 0.46 : 0.40) && Math.abs(fz) < (big ? 0.45 : 0.38));
+}
+
 export function suburbPlacements(maxR = 4200) {
   const out = [];
   const cx = 400, cz = 500;
@@ -134,14 +146,38 @@ export function createSuburbs() {
       vec2 tg = normalize(vec2(-gn.z, gn.x) + 1e-5);
       float along = dot(vWPos.xz, tg), hy = vWPos.y - vHouse.y - 3.0, top = vHouse.w - 3.0;
       float sto = floor(hy / 2.8), fy = fract(hy / 2.8), fx = fract(along / 2.6);
-      float win = step(abs(fx - 0.5), 0.2) * step(0.32, fy) * step(fy, 0.8) * step(0.0, hy) * step(hy, top - 0.3) * side;
       float far = smoothstep(0.25, 0.9, fwidth(along) / 2.6 + fwidth(hy) / 2.8);
-      float wid = hash21(vec2(floor(along / 2.6), sto) + vHouse.xz);
-      float winA = mix(win, 0.16 * side * step(0.0, hy), far);
-      diffuseColor.rgb = mix(diffuseColor.rgb * (0.9 + 0.1 * step(0.5, fract(hy * 5.0))), vec3(0.05, 0.06, 0.07), winA * 0.85);
+      vec2 hid = floor(vHouse.xz * 0.5 + 0.5);                       // stable per house: the varying jitters in its last bits
+      float wid = hash21(vec2(floor(along / 2.6), sto) + hid);
+      float wx = abs(fx - 0.5), inWall = step(0.0, hy) * step(hy, top - 0.3) * side;
+      // which face is the front: one side of each house carries the door, in the bay nearest the middle
+      vec2 fq = floor(gn.xz * 1.5 + 0.5);
+      float hf = hash21(hid * 0.37 + fq * 7.0);
+      float bayRel = floor((along - dot(vHouse.xz, tg)) / 2.6 + 0.5);
+      float door = step(0.45, hf) * step(abs(bayRel), 0.5) * step(sto, 0.5) * step(wx, 0.17) * step(fy, 0.80) * inWall;
+      float blank = step(wid, 0.12) * (1.0 - door);
+      float glassA = step(wx, 0.17) * step(0.35, fy) * step(fy, 0.77) * inWall * (1.0 - blank) * (1.0 - door);
+      float trimA = step(wx, 0.21) * step(0.31, fy) * step(fy, 0.81) * inWall * (1.0 - blank) * (1.0 - door) - glassA;
+      float doorTrim = step(0.45, hf) * step(abs(bayRel), 0.5) * step(sto, 0.5) * step(wx, 0.21) * step(fy, 0.84) * inWall - door;
+      float mun = (1.0 - smoothstep(0.006, 0.014, abs(fx - 0.5))) + (1.0 - smoothstep(0.008, 0.02, abs(fy - 0.56)));
+      float shut = step(0.62, hash21(hid + 4.0)) * step(0.21, wx) * step(wx, 0.30) * step(0.33, fy) * step(fy, 0.79) * inWall * (1.0 - blank) * (1.0 - door) * (1.0 - doorTrim);
+      // behind the glass: a dark room, or curtains drawn part-way in a pale fabric
+      float curt = step(0.5, hash21(vec2(floor(along / 2.6), sto) + hid + 3.0)) * step(0.17 - 0.08 * hash21(hid + sto), abs(fx - 0.5) + 0.0);
+      vec3 inside = mix(vec3(0.05, 0.06, 0.07), vec3(0.42, 0.38, 0.32) * (0.7 + 0.3 * wid), curt * 0.8);
+      vec3 wall = diffuseColor.rgb * (0.9 + 0.1 * step(0.5, fract(hy * 5.0))) * (1.0 - 0.12 * smoothstep(0.75, 1.0, fract(hy * 5.0)));
+      vec3 trimC = vec3(0.86, 0.85, 0.80);
+      vec3 shutC = hash21(hid + 6.0) < 0.5 ? vec3(0.06, 0.12, 0.08) : vec3(0.05, 0.07, 0.12);
+      vec3 doorC = vec3[4](vec3(0.40, 0.06, 0.05), vec3(0.06, 0.14, 0.10), vec3(0.08, 0.10, 0.20), vec3(0.30, 0.20, 0.12))[int(hash21(hid + 8.0) * 3.99)];
+      vec3 near = wall;
+      near = mix(near, shutC * (0.8 + 0.2 * step(0.5, fract(fy * 22.0))), shut);
+      near = mix(near, trimC, clamp(trimA + doorTrim, 0.0, 1.0));
+      near = mix(near, mix(inside, trimC, clamp(mun, 0.0, 1.0)), glassA);
+      near = mix(near, doorC * (0.85 + 0.15 * step(0.12, abs(fract(fy * 3.0) - 0.5))), door);
+      float winA = mix(glassA, 0.16 * side * step(0.0, hy), far);
+      diffuseColor.rgb = mix(near, mix(wall, vec3(0.05, 0.06, 0.07), winA * 0.85), far);
       diffuseColor.rgb *= mix(0.55, 1.0, smoothstep(-2.0, 0.6, hy));          // foundation and splash-back
       roughnessFactor = mix(roughnessFactor, 0.15, winA);
-      float lit = step(0.55, wid) * uNight;
+      float lit = step(0.55, wid) * uNight * mix(1.0, 1.0 - curt * 0.4, 1.0 - far);
       totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * winA * mix(lit, uNight * 0.45, far) * 1.1;
       gAmbOcc = 0.85; gEnvOcc = 0.5;`,
     key: 'suburbwall',

@@ -394,9 +394,36 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       parkC = mix(parkC, pt, nearY);
     }
     sub = mix(sub, parkC, park * (1.0 - canopy * 0.6));
-    sub = mix(sub, vec3(0.16, 0.16, 0.165) * (1.0 - 0.35 * step(0.82, fract(pw.x / 2.8)) * step(abs(bf.y), 0.35)), lot);
-    sub = mix(sub, vec3(0.20, 0.195, 0.185), walkM);
-    sub = mix(sub, vec3(0.055, 0.055, 0.06), roadM);
+    vec3 lotC = vec3(0.16, 0.16, 0.165) * (1.0 - 0.35 * step(0.82, fract(pw.x / 2.8)) * step(abs(bf.y), 0.35));
+    if (nearY > 0.01 && lot > 0.5) {
+      // surface car park: asphalt, white bay lines in rows back to back, an oil stain where each car stands
+      vec3 la = vec3(0.085, 0.084, 0.082) * (0.55 + 0.95 * aggT) * (0.85 + 0.3 * n1) * (0.88 + 0.24 * vnoise(pw * 0.03 + 50.0));
+      float row = bf.y * 120.0, bayX = pw.x / 2.8;
+      float inRow = step(abs(mod(row + 30.0, 30.0) - 15.0), 10.6) * step(abs(bf.y), 0.40) * step(abs(bf.x), 0.42);
+      float bayL = lineAA(abs(fract(bayX + 0.5) - 0.5) * 2.8, 0.06, mpp) * inRow * step(0.6, abs(mod(row + 30.0, 30.0) - 15.0));
+      float rowL = lineAA(abs(mod(row + 30.0, 30.0) - 15.0), 0.06, mpp) * step(abs(bf.y), 0.40) * step(abs(bf.x), 0.42);
+      float oil = smoothstep(0.7, 0.2, length(vec2((fract(bayX) - 0.5) * 2.8, abs(mod(row + 30.0, 30.0) - 15.0) - 6.0) / vec2(0.9, 1.6))) * step(0.3, hash21(floor(vec2(bayX, row / 15.0)) + 9.0)) * inRow;
+      la *= 1.0 - 0.35 * oil;
+      la = mix(la, vec3(0.55, 0.55, 0.52) * (0.75 + 0.25 * aggT), max(bayL, rowL) * 0.85);
+      lotC = mix(lotC, la, nearY);
+    }
+    sub = mix(sub, lotC, lot);
+    // up close the suburban streets are real surfaces: concrete pavement in slabs, and worn, patched asphalt
+    vec3 walkC = vec3(0.20, 0.195, 0.185), roadC = vec3(0.055, 0.055, 0.06);
+    if (nearY > 0.01) {
+      float along = ax2 < sz2 ? pw.y : pw.x;
+      float slab = lineAA(abs(fract(along / 1.5 + 0.5) - 0.5) * 1.5, 0.025, mpp);
+      walkC *= (0.70 + 0.55 * concT) * (0.9 + 0.2 * hash21(floor(vec2(along / 1.5, rd2)) + 3.0)) * (1.0 - 0.4 * slab);
+      float rp = smoothstep(0.55, 0.6, fbm(pw * 0.09 + 31.0));
+      vec3 asph = vec3(0.075, 0.074, 0.072) * (0.55 + 0.95 * aggT) * (0.85 + 0.3 * n1) * (1.0 - 0.3 * rp) * (0.88 + 0.24 * vnoise(pw * 0.03 + 50.0));
+      // hairline cracks, broken into short runs, only in the tired stretches
+      float crk = smoothstep(0.016, 0.0, abs(vnoise(pw * 0.9 + 7.0) - 0.5)) * smoothstep(0.62, 0.8, vnoise(pw * 0.07 + 3.0)) * smoothstep(0.35, 0.6, vnoise(pw * 0.6 + 2.0));
+      asph *= 1.0 - 0.3 * crk * smoothstep(60.0, 10.0, camD);
+      walkC = mix(vec3(0.20, 0.195, 0.185), walkC, nearY);
+      roadC = mix(roadC, asph, nearY);
+    }
+    sub = mix(sub, walkC, walkM);
+    sub = mix(sub, roadC, roadM);
     sub = mix(sub, vec3(0.5), roadM * (1.0 - smoothstep(0.12, 0.12 + mpp * 0.5, rd2)) * smoothstep(8.0, 2.0, mpp) * 0.5);
     // the lake bridges' approach roads, running inland from each end
     float blz; float brM = bridgeRoad(p, blz);

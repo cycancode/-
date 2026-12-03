@@ -2,6 +2,7 @@
 // cards carrying procedurally painted leaf clusters and fir fronds.
 import * as THREE from 'three';
 import { MB, rng, lerp, smoothstep, splitInstanced } from './util.js';
+import { suburbFree } from './suburbs.js';
 import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, PARK, NEEDLE, SHOPS, WORLD_GLSL } from './world.js';
 import { patch } from './atmosphere.js';
 
@@ -247,7 +248,7 @@ export function createTrees(yards) {
     if (side < 0.5) { x = lerp(835, 1750, Math.pow(R(), 1.5)); z = lerp(-1700, 2400, R()); }
     else if (side < 0.78) { x = lerp(-20, 1500, R()); z = lerp(-1010, -1900, Math.pow(R(), 1.4)); }
     else { x = lerp(-20, 1500, R()); z = lerp(1730, 2700, Math.pow(R(), 1.4)); }
-    if (H(x, z) < 2) continue;
+    if (H(x, z) < 2 || !suburbFree(x, z, H)) continue;
     if (R() < 0.78) put(con, x, z, lerp(0.75, 1.5, R()), GR); else put(dec, x, z, lerp(1.0, 1.8, R()), leaf());
   }
   const inst = (geo, mat, set, tint) => {

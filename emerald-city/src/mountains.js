@@ -55,10 +55,29 @@ const mountainMat = () => new THREE.ShaderMaterial({
       float comb = (qn(vec2(rr * 16.0, ang * 240.0)) - 0.5) * 0.30 + (qn(vec2(rr * 60.0, ang * 900.0)) - 0.5) * 0.12 * nearK;
       nn = normalize(mix(nn, n + iso * 0.2 + vec3(tang.x, 0.0, tang.y) * comb, onR * smoothstep(0.04, 0.1, rr)));
       nn = normalize(nn + vec3(tang.x, 0.0, tang.y) * side * cleaver * 0.45 * macro);
+      // wind-packed snow up close: drifts tens of metres across and sastrugi (sharp wind-carved ridges a few metres
+      // apart, lying across the prevailing wind), so a snowfield in sun has form, not a flat white glare
+      float leeSh = 0.0;
+      if (nearK > 0.01) {
+        vec2 dr = qg(p * 0.03 + 11.0, 0.3) * 0.35;
+        // one prevailing wind; the ridges bend through the noise warp (a position-dependent wind vector dotted with
+        // world coordinates kilometres from the origin would spin the phase tens of radians per metre)
+        vec2 wdir = vec2(0.80, 0.60), lp = p - vec2(${RAINIER.x.toFixed(1)}, ${RAINIER.z.toFixed(1)});
+        float ph = dot(lp, wdir) * 1.1 + qf(lp * 0.05) * 6.0;
+        float amp = smoothstep(0.35, 0.75, qn(p * 0.045 + 3.0));
+        // asymmetric profile: a long windward ramp and a short steep lee face
+        float sr = fract(ph / 6.28318);
+        float lee = mix(1.25, -4.0, smoothstep(0.74, 0.84, sr) * (1.0 - smoothstep(0.93, 1.0, sr)));
+        // only where a ridge spans several pixels: finer than that it would alias into contour-line moire
+        float alias = 1.0 - smoothstep(0.12, 0.3, fwidth(ph));
+        vec2 sg = wdir * lee * 0.24 * amp * closeK * alias;
+        leeSh = smoothstep(0.72, 0.84, sr) * (1.0 - smoothstep(0.9, 1.0, sr)) * amp * closeK * alias;
+        nn = normalize(nn - vec3(dr.x + sg.x, 0.0, dr.y + sg.y) * nearK);
+      }
       float slopeD = 1.0 - nn.y;
       float moraine = smoothstep(0.035, 0.0, abs(ribD - 0.02 - 0.03 * qn(vec2(rr * 40.0, ang * 13.0)))) * smoothstep(0.08, 0.2, rr) * smoothstep(0.7, 0.45, rr) * onR;
       float icefall = smoothstep(0.5, 0.0, abs(fract(rr * 18.0 + wob * 6.0) - 0.5)) * smoothstep(0.55, 0.8, qn(vec2(ang * 40.0, rr * 6.0)));
-      float crevR = smoothstep(0.08, 0.0, abs(fract(rr * 260.0 + qn(vec2(ang * 300.0, rr * 30.0)) * 2.5) - 0.5)) * icefall * onR * smoothstep(5000.0, 600.0, cd) * (1.0 - cleaver);
+      float crevR = smoothstep(0.08, 0.0, abs(fract(rr * 260.0 + qn(vec2(ang * 300.0, rr * 30.0)) * 2.5) - 0.5)) * icefall * onR * smoothstep(5000.0, 600.0, cd) * (1.0 - cleaver) * smoothstep(0.06, 0.12, rr);
       float snowLine = 0.34 + (dn - 0.5) * 0.22;
       // snow holds by altitude and lets go on steep ground; the edge is ragged, not a contour line
       float snow = smoothstep(snowLine - 0.05, snowLine + 0.08, h - slope * 0.42 + (fine - 0.5) * 0.05 + (d2 - 0.5) * 0.05 + (d3 - 0.5) * 0.025 * nearK);
@@ -87,22 +106,23 @@ const mountainMat = () => new THREE.ShaderMaterial({
       // glaciers: blue ice, wind-carved sastrugi, crevasse fields where the slope breaks
       // bare blue ice shows in streaks along the glacier, not in round blotches
       float blueIce = mix(smoothstep(0.55, 0.8, vnoise(p * 0.004 + 9.0)), smoothstep(0.6, 0.85, qn(vec2(rr * 5.0, ang * 60.0))) * (1.0 - cleaver), onR);
-      vec3 snowC = mix(vec3(0.86, 0.90, 0.96), vec3(0.62, 0.74, 0.90), blueIce * mix(0.5, 0.3, onR));
+      vec3 snowC = mix(vec3(0.80, 0.84, 0.90), vec3(0.58, 0.70, 0.86), blueIce * mix(0.5, 0.3, onR));
       float sast = sin(dot(p, vec2(0.80, 0.60)) * 0.55 + d2 * 9.0) * 0.5 + 0.5;
       snowC *= 0.93 + 0.07 * mix(1.0, sast, nearK);
       vec2 fl = normalize(n.xz + vec2(1e-3));
       float flow = vnoise(vec2(dot(p, fl) * 0.022, dot(p, vec2(-fl.y, fl.x)) * 0.0035) + 5.0);
-      float crev = smoothstep(0.045, 0.0, abs(flow - 0.5)) * smoothstep(0.10, 0.24, slope) * (1.0 - smoothstep(0.46, 0.62, slope)) * smoothstep(6000.0, 900.0, cd);
+      float crev = smoothstep(0.06, 0.0, abs(flow - 0.5)) * smoothstep(0.10, 0.24, slope) * (1.0 - smoothstep(0.46, 0.62, slope)) * smoothstep(6000.0, 900.0, cd) * mix(1.0, smoothstep(0.06, 0.12, rr), onR);
       snowC = mix(snowC, vec3(0.08, 0.26, 0.42), crev * 0.85);
       snowC = mix(snowC, vec3(0.10, 0.28, 0.44), crevR * 0.8);
       snowC = mix(snowC, vec3(0.22, 0.20, 0.19), moraine * 0.55);                         // medial moraine: a grey stripe down the ice
       snowC *= 1.0 - 0.10 * icefall * onR;                                                // broken, shadowed ice in the icefalls
+      snowC *= mix(vec3(1.0), vec3(0.70, 0.80, 1.0), leeSh);                       // blue-grey hollow in each ridge's lee
       alb = mix(alb, snowC, snow);
       float ndl = max(dot(nn, uLightDir), 0.0);
       float wrap = max(dot(nn, uLightDir) * 0.5 + 0.5, 0.0);
       vec3 col = alb * (uLightCol * (ndl * 0.85 + wrap * wrap * 0.10 * snow) / 3.14159 * 2.6 + uAmb * (0.55 + 0.45 * nn.y));
       // sun glitter on fresh snow
-      float glint = step(0.992, hash21(floor(p * 7.0))) * pow(max(dot(reflect(-uLightDir, nn), vdir), 0.0), 10.0);
+      float glint = step(0.992, hash21(floor(p * 7.0))) * smoothstep(0.16, 0.06, length(fract(p * 7.0) - 0.5)) * pow(max(dot(reflect(-uLightDir, nn), vdir), 0.0), 10.0);   // a pin-point crystal, not a tile
       col += uLightCol * glint * snow * closeK * 0.5;
       col = applyFogK(col, vW, uHazeK);
       gl_FragColor = vec4(col, 1.0);

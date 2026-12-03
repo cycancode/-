@@ -771,7 +771,14 @@ function boot() {
 
     // ---------- post ----------
     const u = post.u;
-    u.uExposure.value = atm.exposure; u.uTime.value = t; u.uRain.value = state.rain * (playing(mode) ? 0.55 : 0.25);
+    // eyes adapt to snow: high on Rainier the glacier fills the view and would burn to white, so exposure steps down
+    // (smoothly, over a second or two) and the drifts and wind ridges keep their shading
+    {
+      const cp = camera.position, rd = Math.hypot(cp.x - RAINIER.x, cp.z - RAINIER.z);
+      const want = smoothstep(4200, 1600, rd) * smoothstep(900, 1900, cp.y) * (1 - U.uNight.value);
+      state.snowAd = SHOT ? want : damp(state.snowAd || 0, want, 1.6, dt);
+    }
+    u.uExposure.value = atm.exposure * (1 - 0.48 * state.snowAd); u.uTime.value = t; u.uRain.value = state.rain * (playing(mode) ? 0.55 : 0.25);
     u.uSpeed.value = mode === 'drive' ? clamp(player.speed / 60, 0, 1) : mode === 'fly' ? clamp(plane.speed / 110, 0, 1) * 0.6 : mode === 'dive' && diver.state === 'freefall' ? clamp(diver.speed / 60, 0, 1.2) : 0;
     u.uFade.value = SHOT ? 1 : state.fade * (1 - state.flash * 0.85);
     // the drone flight is shot like an FPV film: a wide-open shutter that smears the city past the lens

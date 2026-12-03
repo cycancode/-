@@ -213,16 +213,66 @@ function createWaterfront(glows) {
     mb.set('color', 0.10, 0.085, 0.07);
     for (let x = x0 + 3; x < x1; x += 9) for (const dz of [-w / 2 + 1.2, 0, w / 2 - 1.2]) mb.tube([x, -6, z + dz], [x, 2, z + dz], 0.35, 6);
     addCollider(x0, z - w / 2, x1, z + w / 2, kind === 3 ? 2.8 : 13.5);
+    // deck edge: a timber curb, railing posts and a top rail round the three open sides; iron bollards for mooring
+    mb.set('color', 0.15, 0.125, 0.10);
+    for (const sz of [-1, 1]) {
+      const ez = z + sz * (w / 2 - 0.25);
+      mb.box((x0 + x1) / 2, 2.95, ez, len, 0.3, 0.3);
+      mb.box((x0 + x1) / 2, 3.95, ez, len, 0.1, 0.12);
+      for (let x = x0 + 0.5; x < x1; x += 2.5) mb.box(x, 3.4, ez, 0.12, 1.0, 0.12);
+    }
+    mb.box(x0 + 0.25, 3.95, z, 0.12, 0.1, w);
+    for (let dz = -w / 2 + 0.5; dz < w / 2; dz += 2.5) mb.box(x0 + 0.25, 3.4, z + dz, 0.12, 1.0, 0.12);
+    mb.set('color', 0.06, 0.06, 0.065);
+    for (let x = x0 + 8; x < x1 - 4; x += 16) for (const sz of [-1, 1]) { mb.box(x, 3.05, z + sz * (w / 2 - 1.1), 0.45, 0.5, 0.45); mb.box(x, 3.35, z + sz * (w / 2 - 1.1), 0.6, 0.12, 0.6); }
     if (kind === 3) continue;
     // pier shed with clerestory roof
     const sw = w - 9, sx0 = x0 + 6, sx1 = x1 - 14, wallH = 7.5;
     const wallC = [[0.62, 0.58, 0.48], [0.50, 0.22, 0.16], [0.36, 0.44, 0.46]][kind];
     mb.set('color', ...wallC);
-    const pts = [[sx0, z - sw / 2], [sx1, z - sw / 2], [sx1, z], [sx1, z + sw / 2], [sx0, z + sw / 2], [sx0, z]];
+    const pts = [[sx0, z - sw / 2], [sx1, z - sw / 2], [sx1, z], [sx1, z + sw / 2], [sx0, z + sw / 2], [sx0, z]].reverse();      // wound so the walls face out
     mb.prism(pts, 2.8, (x, zz) => (Math.abs(zz - z) < 0.01 ? 2.8 + wallH + 4.5 : 2.8 + wallH), { cap: false });
     mb.set('color', 0.16, 0.22, 0.20);
-    mb.quadN([sx0 - 0.6, 2.6 + wallH, z - sw / 2 - 0.6], [sx1 + 0.6, 2.6 + wallH, z - sw / 2 - 0.6], [sx1 + 0.6, 2.8 + wallH + 4.5, z], [sx0 - 0.6, 2.8 + wallH + 4.5, z], null);
-    mb.quadN([sx0 - 0.6, 2.6 + wallH, z + sw / 2 + 0.6], [sx0 - 0.6, 2.8 + wallH + 4.5, z], [sx1 + 0.6, 2.8 + wallH + 4.5, z], [sx1 + 0.6, 2.6 + wallH, z + sw / 2 + 0.6], null);
+    const rq = (a, b, c, d) => mb.quadN(d, c, b, a, null);      // wound to face up and out
+    rq([sx0 - 0.6, 2.6 + wallH, z - sw / 2 - 0.6], [sx1 + 0.6, 2.6 + wallH, z - sw / 2 - 0.6], [sx1 + 0.6, 2.8 + wallH + 4.5, z], [sx0 - 0.6, 2.8 + wallH + 4.5, z]);
+    rq([sx0 - 0.6, 2.6 + wallH, z + sw / 2 + 0.6], [sx0 - 0.6, 2.8 + wallH + 4.5, z], [sx1 + 0.6, 2.8 + wallH + 4.5, z], [sx1 + 0.6, 2.6 + wallH, z + sw / 2 + 0.6]);
+    // standing seams down the copper roof, a ridge vent along the top
+    mb.set('color', 0.12, 0.17, 0.155);
+    for (let x = sx0; x <= sx1 + 0.01; x += 1.5) for (const sz of [-1, 1]) mb.tube([x, 2.72 + wallH, z + sz * (sw / 2 + 0.6)], [x, 2.94 + wallH + 4.5, z], 0.07, 4);
+    mb.set('color', 0.20, 0.25, 0.23);
+    mb.box((sx0 + sx1) / 2, 2.8 + wallH + 5.1, z, (sx1 - sx0) * 0.8, 1.2, 2.4);
+    mb.set('color', 0.08, 0.09, 0.09);
+    mb.box((sx0 + sx1) / 2, 2.8 + wallH + 4.9, z, (sx1 - sx0) * 0.8 - 0.4, 0.7, 2.5);
+    // the long walls: pilasters every six metres, a clerestory band of small-paned windows, and big roll-up doors
+    const trimC = wallC.map((c) => c * 0.62), doorC = [0.30, 0.32, 0.30];
+    for (const sz of [-1, 1]) {
+      const wz = z + sz * (sw / 2);
+      mb.set('color', ...trimC);
+      for (let x = sx0; x <= sx1 + 0.01; x += 6) mb.box(x, 2.8 + wallH / 2, wz + sz * 0.2, 0.6, wallH, 0.4);
+      mb.box((sx0 + sx1) / 2, 2.8 + wallH - 0.2, wz + sz * 0.25, sx1 - sx0 + 0.6, 0.4, 0.5);   // cornice
+      mb.box((sx0 + sx1) / 2, 3.0, wz + sz * 0.22, sx1 - sx0 + 0.6, 0.4, 0.44);                // plinth
+      for (let x = sx0 + 3, i = 0; x < sx1 - 2; x += 6, i++) {
+        if (i % 4 === 1) {                                   // roll-up door, ribbed
+          mb.set('color', ...doorC);
+          mb.box(x, 2.8 + 2.4, wz + sz * 0.06, 4.2, 4.8, 0.1);
+          mb.set('color', 0.22, 0.24, 0.22);
+          for (let k = 0; k < 8; k++) mb.box(x, 3.1 + k * 0.6, wz + sz * 0.12, 4.2, 0.05, 0.04);
+        }
+        mb.set('color', 0.05, 0.065, 0.075);                 // upper windows, dark glass split by mullions
+        mb.box(x, 2.8 + wallH - 1.9, wz + sz * 0.06, 4.4, 1.6, 0.08);
+        mb.set('color', ...trimC);
+        for (const dx of [-1.1, 0, 1.1]) mb.box(x + dx, 2.8 + wallH - 1.9, wz + sz * 0.11, 0.08, 1.6, 0.06);
+        mb.box(x, 2.8 + wallH - 1.9, wz + sz * 0.11, 4.4, 0.08, 0.06);
+      }
+    }
+    // the street end: a parapet gable with a lit name board over a wide door
+    mb.set('color', ...trimC);
+    mb.box(sx1 + 0.25, 2.8 + wallH + 2.6, z, 0.5, 5.4, sw * 0.55);
+    mb.set('color', 0.85, 0.80, 0.62);
+    mb.box(sx1 + 0.55, 2.8 + wallH + 1.4, z, 0.12, 1.5, sw * 0.42);
+    mb.set('color', ...doorC);
+    mb.box(sx1 + 0.06, 2.8 + 2.7, z, 0.1, 5.4, 7.0);
+    glows.push({ p: [sx1 + 1.4, 2.8 + wallH + 1.4, z], c: [4, 3.4, 2.2], s: 2.2 });
     for (let x = sx0 + 6; x < sx1; x += 12) glows.push({ p: [x, 2.8 + wallH - 0.6, z + sw / 2 + 0.5], c: [3.5, 2.6, 1.5], s: 1.1 }, { p: [x, 2.8 + wallH - 0.6, z - sw / 2 - 0.5], c: [3.5, 2.6, 1.5], s: 1.1 });
   }
   // container cranes at the south harbour

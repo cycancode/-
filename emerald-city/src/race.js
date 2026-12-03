@@ -1,6 +1,7 @@
 // Time trials: drive into a white beam to start, then through the rings in order. Best times are kept on this device.
 import * as THREE from 'three';
 import { H } from './world.js';
+import { U } from './atmosphere.js';
 
 const ROUTES = [
   { name: '市中心冲刺', start: [298.25, 330], gates: [[300, 480], [300, 720], [400, 720], [500, 720], [500, 480], [500, 240], [400, 240], [300, 240]] },
@@ -16,13 +17,14 @@ export class Races {
     this.active = -1; this.gate = 0; this.t = 0; this.best = ROUTES.map((r, i) => load(i));
     const beamMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      uniforms: { uNight: U.uNight },
       vertexShader: `varying vec2 vUv; varying float vSoft; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vSoft = pow(abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz))), 1.6); vSoft *= mix(1.0, 0.22, smoothstep(140.0, 650.0, length(mv.xyz))); gl_Position = projectionMatrix * mv; }`,
       // a soft white light column; the chequered flag is only a band around its foot, like a start line
-      fragmentShader: `varying vec2 vUv; varying float vSoft; void main(){
+      fragmentShader: `uniform float uNight; varying vec2 vUv; varying float vSoft; void main(){
         float h = vUv.y;
         float chk = step(0.5, fract(vUv.x * 18.0)) == step(0.5, fract(h * 120.0)) ? 1.0 : 0.08;
         float band = step(h, 0.05);
-        vec3 glow = vec3(1.0, 0.97, 0.90) * (exp(-h * 11.0) * 1.1 + exp(-h * 2.6) * 0.16) * (1.0 - band) * vSoft;
+        vec3 glow = vec3(1.0, 0.97, 0.90) * (exp(-h * 11.0) * 1.1 + exp(-h * 2.6) * 0.16 * mix(1.0, 0.25, uNight)) * (1.0 - band) * vSoft * mix(1.0, 0.45, uNight);
         gl_FragColor = vec4(glow + vec3(1.4) * chk * band, 1.0); }`,
     });
     const beamGeo = new THREE.CylinderGeometry(2.4, 2.4, 40, 36, 1, true).translate(0, 20, 0);

@@ -107,6 +107,9 @@ const FACADE_FRAG = /* glsl */ `
       wall *= 0.9 + 0.2 * streak;
     }
     glass = box2(vec2(fx, fy), lo, hi);
+    // once a window is smaller than a pixel, draw the facade's average glazing instead of an aliased lattice
+    glass = mix(glass, (hi.x - lo.x) * (hi.y - lo.y) * (store ? 0.92 : 1.0), lod);
+    spandrel = mix(spandrel, style < 0.5 ? 0.26 : style > 3.5 && style < 4.5 ? 0.20 : 0.0, lod);
     if (style > 4.5) {
       glass *= step(0.16, h1);
       // painted casings and sills around house windows
@@ -191,7 +194,10 @@ const FACADE_FRAG = /* glsl */ `
     float litAvg = officeHours * max(uNight, dayLit);
     float shop = 0.6 + 0.5 * step(0.5, fract(hp.x * 2.0 + rh)) * step(hp.y, 0.55) + 0.4 * step(0.72, hp.y);
     vec3 interior = roomTint * shadeR * fit * (lit * (store ? 0.40 * shop : 0.42) + (uAmb.g * 0.9 + uLightCol.g * 0.04) * 0.35);
-    vec3 interiorAvg = roomTint * 0.5 * (litAvg * 1.5 + uAmb.g * 0.3);
+    // far away a tower is not evenly lit: whole floors and corners of floors are on or off, in patches larger than a pixel
+    float patchLit = smoothstep(0.38, 0.70, vnoise(vec2(u / (bw * 9.0), v / floorH) + seed * 13.0)) * (0.55 + 0.45 * vnoise(vec2(u / (bw * 2.5), v / (floorH * 0.8)) + seed * 7.0));
+    vec3 tintAvg = mix(vec3(1.0, 0.80, 0.56), vec3(0.80, 0.90, 1.0), smoothstep(0.4, 0.6, vnoise(vec2(u / (bw * 12.0), v / (floorH * 3.0)) + seed * 3.0)));
+    vec3 interiorAvg = tintAvg * 0.5 * (litAvg * mix(0.05, 3.0, patchLit) * mix(1.0, 0.55, uNight) + uAmb.g * 0.3);
     interior = mix(interior, interiorAvg, lod);
     float F = 0.06 + 0.94 * pow(1.0 - max(dot(-vdir, Nw), 0.0), 5.0);
     totalEmissiveRadiance += interior * see * (1.0 - blind) * (1.0 - F) * (1.0 - recess * 0.5);

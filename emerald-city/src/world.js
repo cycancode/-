@@ -54,8 +54,14 @@ export function H(x, z) {
   const pk = smoothstep(110, 215, x) * (1 - smoothstep(520, 660, x)) * smoothstep(-430, -290, z) * (1 - smoothstep(170, 330, z));
   h = lerp(h, 20, pk);
   // Queen Anne hill
-  const dx = x - 230, dz = z + 930;
-  h += 92 * Math.exp(-(dx * dx / (2 * 380 * 380) + dz * dz / (2 * 300 * 300)));
+  // ...whose west face comes down to the bay as a steep slope, not a 70 m sea cliff: the waterfront (Alaskan Way,
+  // the seawall promenade, the piers) stays near sea level and the hill climbs inland from it. Across each avenue
+  // the hill is taken at the road's centre line, so the carriageway is level side to side and the kerbs, sidewalks
+  // and yards take up the slope, the way a street is cut into a real hillside.
+  let xq = x;
+  if (z > -975 && x > -12 && x < 812) { const c = Math.round(x / AVE_PITCH) * AVE_PITCH, d = x - c; xq = c + d * smoothstep(8.6, 13.4, Math.abs(d)); }
+  const dx = xq - 230, dz = z + 930;
+  h += 92 * Math.exp(-(dx * dx / (2 * 380 * 380) + dz * dz / (2 * 300 * 300))) * smoothstep(-40, 200, xq);
   // Magnolia: a bluff rising out of the bay west of Interbay
   const mx = x + 1500, mz = z + 2700;
   h += 95 * Math.exp(-(mx * mx / (2 * 650 * 650) + mz * mz / (2 * 900 * 900)));

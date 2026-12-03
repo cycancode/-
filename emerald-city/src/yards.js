@@ -6,6 +6,9 @@ import { H, addCollider } from './world.js';
 import { patch } from './atmosphere.js';
 import { rng, lerp, splitInstanced } from './util.js';
 
+// footprints of everything flat or boxy laid on the lawns (paths, patios, sheds, beds): the grass blades keep off them
+export const YARD_RECTS = [];
+
 export function createYards(placements) {
   const R = rng(1962), P = [], N = [], U = [], K = [], I = [];
   const quad = (a, b, c, d, uv, kind) => {
@@ -27,10 +30,12 @@ export function createYards(placements) {
   // a slab lying on the ground (paths, patios), following the slope
   const slab = (x0, z0, x1, z1, kind, lift = 0.035) => {
     const y = (x, z) => H(x, z) + lift;
+    YARD_RECTS.push(x0, z0, x1, z1);
     quad([x0, y(x0, z1), z1], [x1, y(x1, z1), z1], [x1, y(x1, z0), z0], [x0, y(x0, z0), z0], [0, 0, x1 - x0, z1 - z0], kind);
   };
   const box = (cx, cz, w, d, y0, h, sideKind, topKind) => {
     const x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2, y1 = y0 + h;
+    YARD_RECTS.push(x0, z0, x1, z1);
     quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, w, h], sideKind); quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, w, h], sideKind);
     quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [0, 0, d, h], sideKind); quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [0, 0, d, h], sideKind);
     if (topKind >= 0) quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 0, w, d], topKind);

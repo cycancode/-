@@ -7,11 +7,18 @@ import * as THREE from 'three';
 import { patch } from './atmosphere.js';
 import { NOISE_GLSL } from './util.js';
 import { groundMeshH } from './ground.js';
+import { YARD_RECTS } from './yards.js';
 
 const R = 20;                 // field radius (m)
 const B_NEAR = 96, B_FAR = 40, R_NEAR = 8;   // blades per square metre, inside / outside R_NEAR
 const PARK = { x0: 211.5, x1: 488.5, z0: -228.5, z1: 108.5 };
 const N = { x: 350, z: -70 }, FOUNT = { x: 285, z: 30 };
+// Queen Anne's front and back yards: inside the street grid, north of the slope's foot (z < YARD_Z), clear of the sidewalks
+const YARD_Z = -365, GRID = { x0: -11.5, x1: 811.5, z0: -971.5, z1: 1691.5 };
+const KPAD = { x0: 121, x1: 179, z0: -697.5, z1: -673.5 };     // Kerry Park's terrace: paved, no blades
+const roadD = (x, z) => Math.min(Math.abs(((x + 50) % 100 + 100) % 100 - 50), Math.abs(((z + 960 + 60) % 120 + 120) % 120 - 60));
+const inPark = (x, z) => x + 1 > PARK.x0 && x < PARK.x1 && z + 1 > PARK.z0 && z < PARK.z1;
+const yardZone = (x, z) => x > GRID.x0 && x < GRID.x1 && z > GRID.z0 && z < YARD_Z && !inPark(x, z);
 
 // JS twin of the ground shader's Seattle Center paving, used only to skip cells that are paved right through
 function pavedJS(x, z, m) {
@@ -44,7 +51,7 @@ function bladePatch(B, seed) {
 
 const VERT_PARS = NOISE_GLSL + /* glsl */ `
 attribute vec4 aB; attribute vec2 aCell; attribute vec4 aCH;
-varying vec2 vRoot; varying float vT;
+varying vec2 vRoot; varying float vT, vYard;
 bool gPaved(vec2 p){
   vec2 np = p - vec2(${N.x.toFixed(1)}, ${N.z.toFixed(1)}); float r = length(np);
   if (r < 47.5 || abs(r - 96.0) < 3.4 || abs(np.x) < 4.5 || abs(np.y) < 4.5) return true;
@@ -57,14 +64,18 @@ const VERT_BEGIN = /* glsl */ `
   float ht = mix(mix(aCH.x, aCH.y, aB.x), mix(aCH.z, aCH.w, aB.x), aB.y);
   vec3 rootW = vec3(root.x, ht, root.y);
   float camD = length(rootW - cameraPosition);
-  bool lawn = root.x > ${PARK.x0} && root.x < ${PARK.x1} && root.y > ${PARK.z0} && root.y < ${PARK.z1} && !gPaved(root);
+  bool inP = root.x > ${PARK.x0} && root.x < ${PARK.x1} && root.y > ${PARK.z0} && root.y < ${PARK.z1};
+  float rdB = min(abs(mod(root.x + 50.0, 100.0) - 50.0), abs(mod(root.y + 1020.0, 120.0) - 60.0));
+  bool kerryL = root.x > 111.5 && root.x < 188.5 && root.y > -708.5 && root.y < -611.5;
+  bool yard = !inP && root.y < ${YARD_Z.toFixed(1)} && rdB > 11.9 && (kerryL || fbm(root * 0.05 + 2.0) > 0.33);
+  bool lawn = (inP && !gPaved(root)) || yard;
   // thinner with distance (fewer blades, each shrinking away) so the far edge of the field never shimmers
   float keep = step(aB.w, mix(1.0, 0.35, smoothstep(10.0, 16.0, camD)));
   float clump = vnoise(root * 0.55 + 5.0) * 0.6 + vnoise(root * 0.19 + 2.0) * 0.4;
   float h = (0.06 + 0.10 * aB.z) * (0.55 + 0.75 * smoothstep(0.2, 0.8, clump)) * (1.0 - smoothstep(${(R - 7).toFixed(1)}, ${(R - 1).toFixed(1)}, camD)) * keep * (lawn ? 1.0 : 0.0);
   float t = position.y;
   // mowed in stripes: the blades of each pass lie toward the mower's direction of travel
-  vec2 mowD = vec2(0.7, 0.71) * (sin(dot(root, vec2(0.7, 0.71)) * 1.1) > 0.0 ? 1.0 : -1.0);
+  vec2 mowD = inP ? vec2(0.7, 0.71) * (sin(dot(root, vec2(0.7, 0.71)) * 1.1) > 0.0 ? 1.0 : -1.0) : vec2(0.0);
   float yaw = aB.w * 6.2831853 + aB.z * 3.0;
   vec2 face = vec2(cos(yaw), sin(yaw));
   vec2 leanD = normalize(mowD * 0.8 + face.yx * vec2(1.0, -1.0) * 0.6);
@@ -73,20 +84,21 @@ const VERT_BEGIN = /* glsl */ `
   vec2 off = leanD * h * bend;
   float w = 0.0065 * (0.8 + 0.5 * aB.w) * (h > 0.0 ? 1.0 : 0.0);
   transformed = vec3(root.x + face.x * position.x * w + off.x, ht + h * t * (1.0 - 0.25 * bend), root.y + face.y * position.x * w + off.y);
-  vRoot = root; vT = t;
+  vRoot = root; vT = t; vYard = yard ? 1.0 : 0.0;
 `;
 const VERT = /* glsl */ `
   // lit like the lawn it stands on: mostly up, tipped a little toward the side the blade faces
   vec3 gN = normalize(vec3(face.y * 0.25, 1.0, -face.x * 0.25));
   vNormal = normalize(normalMatrix * gN); vWNrm = gN;
 `;
-const FRAG_PARS = /* glsl */ `varying vec2 vRoot; varying float vT;`;
+const FRAG_PARS = /* glsl */ `varying vec2 vRoot; varying float vT, vYard;`;
 const FRAG = /* glsl */ `
   {
     vec2 p = vRoot;
     float n1 = fbm(p * 0.045), n3 = vnoise(p * 9.0);
     float mow = 0.5 + 0.5 * sin(dot(p, vec2(0.7, 0.71)) * 1.1);
-    vec3 g = mix(vec3(0.045, 0.105, 0.022), vec3(0.075, 0.15, 0.035), mow * 0.5 + n1 * 0.6) * (0.75 + 0.5 * n3);
+    vec3 g = mix(mix(vec3(0.045, 0.105, 0.022), vec3(0.075, 0.15, 0.035), mow * 0.5 + n1 * 0.6),
+                 mix(vec3(0.04, 0.095, 0.02), vec3(0.07, 0.13, 0.03), n1), vYard) * (0.75 + 0.5 * n3);
     g *= mix(vec3(1.08, 1.0, 0.80), vec3(0.88, 1.0, 1.12), fbm(p * 0.018 + 7.0));
     float dry = smoothstep(0.47, 0.68, fbm(p * 0.045 + 13.0)) * (0.6 + 0.4 * vnoise(p * 0.8));
     g = mix(g, vec3(0.13, 0.12, 0.05) * (0.8 + 0.4 * n3), dry * 0.7);
@@ -119,14 +131,30 @@ export function createGrass() {
   let lastX = 1e9, lastZ = 1e9, enabled = true;
   const hcache = new Map();
   const gh = (x, z) => { const k = x * 100003 + z; let v = hcache.get(k); if (v === undefined) { v = groundMeshH(x, z); if (hcache.size > 20000) hcache.clear(); hcache.set(k, v); } return v; };
+  // cells covered by a yard slab or box, found once the yards exist
+  let blocked = null;
+  const yardCell = (x, z) => {
+    if (!yardZone(x + 0.5, z + 0.5) || roadD(x + 0.5, z + 0.5) < 11.4) return false;
+    if (x + 1 > KPAD.x0 && x < KPAD.x1 && z + 1 > KPAD.z0 && z < KPAD.z1) return false;
+    if (!blocked && YARD_RECTS.length) {
+      blocked = new Set();
+      for (let i = 0; i < YARD_RECTS.length; i += 4) {
+        const [x0, z0, x1, z1] = YARD_RECTS.slice(i, i + 4);
+        for (let zz = Math.floor(z0 - 0.15); zz <= Math.floor(z1 + 0.15); zz++) for (let xx = Math.floor(x0 - 0.15); xx <= Math.floor(x1 + 0.15); xx++) blocked.add(xx * 100003 + zz);
+      }
+    }
+    if (blocked && blocked.has(x * 100003 + z)) return false;
+    const h00 = gh(x, z), h10 = gh(x + 1, z), h01 = gh(x, z + 1), h11 = gh(x + 1, z + 1);
+    return Math.max(Math.abs(h10 - h00), Math.abs(h11 - h01), Math.abs(h01 - h00), Math.abs(h11 - h10)) < 0.42;   // not on a rockery bank
+  };
   function rebuild(cx, cz) {
     near.n = 0; far.n = 0;
     const ix = Math.floor(cx), iz = Math.floor(cz);
     for (let dz = -R - 1; dz <= R; dz++) for (let dx = -R - 1; dx <= R; dx++) {
       const x = ix + dx, z = iz + dz, d2 = (x + 0.5 - cx) ** 2 + (z + 0.5 - cz) ** 2;
       if (d2 > (R + 1) ** 2) continue;
-      if (x + 1 < PARK.x0 || x > PARK.x1 || z + 1 < PARK.z0 || z > PARK.z1) continue;
-      if (pavedJS(x + 0.5, z + 0.5, 0.75)) continue;
+      if (inPark(x, z)) { if (pavedJS(x + 0.5, z + 0.5, 0.75)) continue; }
+      else if (!yardCell(x, z)) continue;
       const r = d2 < R_NEAR * R_NEAR ? near : far, n = r.n;
       if (n >= MAXC) continue;
       r.aCell.array[n * 2] = x; r.aCell.array[n * 2 + 1] = z;
@@ -142,7 +170,9 @@ export function createGrass() {
     update(cam) {
       if (!enabled) return;
       // nothing to draw far from the lawns or high above them
-      if (cam.x < PARK.x0 - R || cam.x > PARK.x1 + R || cam.z < PARK.z0 - R || cam.z > PARK.z1 + R || cam.y - gh(Math.floor(cam.x), Math.floor(cam.z)) > R) { hide(); return; }
+      const nearPark = !(cam.x < PARK.x0 - R || cam.x > PARK.x1 + R || cam.z < PARK.z0 - R || cam.z > PARK.z1 + R);
+      const nearYard = cam.x > GRID.x0 - R && cam.x < GRID.x1 + R && cam.z > GRID.z0 - R && cam.z < YARD_Z + R;
+      if ((!nearPark && !nearYard) || cam.y - gh(Math.floor(cam.x), Math.floor(cam.z)) > R) { hide(); return; }
       // the near ring is re-cut every metre so its edge never shows; the far ring rides along
       if (Math.abs(cam.x - lastX) < 1 && Math.abs(cam.z - lastZ) < 1) return;
       lastX = cam.x; lastZ = cam.z; rebuild(cam.x, cam.z);

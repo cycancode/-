@@ -18,14 +18,15 @@ export class Races {
     const beamMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
       uniforms: { uNight: U.uNight },
-      vertexShader: `varying vec2 vUv; varying float vSoft; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vSoft = pow(abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz))), 1.6); vSoft *= mix(1.0, 0.22, smoothstep(140.0, 650.0, length(mv.xyz))); gl_Position = projectionMatrix * mv; }`,
-      // a soft white light column; the chequered flag is only a band around its foot, like a start line
-      fragmentShader: `uniform float uNight; varying vec2 vUv; varying float vSoft; void main(){
+      vertexShader: `varying vec2 vUv; varying float vSoft; varying float vFar; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vSoft = pow(abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz))), 1.6); float dd = length(mv.xyz); vSoft *= mix(1.0, 0.05, smoothstep(90.0, 420.0, dd)); vFar = smoothstep(200.0, 70.0, dd); gl_Position = projectionMatrix * mv; }`,
+      // a soft white light column; the chequered flag is only a band around its foot, like a start line.
+      // Both fade with distance: across town a bright column only blooms into a white smear over the street
+      fragmentShader: `uniform float uNight; varying vec2 vUv; varying float vSoft; varying float vFar; void main(){
         float h = vUv.y;
         float chk = step(0.5, fract(vUv.x * 18.0)) == step(0.5, fract(h * 120.0)) ? 1.0 : 0.08;
         float band = step(h, 0.05);
         vec3 glow = vec3(1.0, 0.97, 0.90) * (exp(-h * 11.0) * 1.1 + exp(-h * 2.6) * 0.16 * mix(1.0, 0.25, uNight)) * (1.0 - band) * vSoft * mix(1.0, 0.45, uNight);
-        gl_FragColor = vec4(glow + vec3(1.4) * chk * band, 1.0); }`,
+        gl_FragColor = vec4(glow + vec3(1.4) * chk * band * vFar * mix(1.0, 0.5, uNight), 1.0); }`,
     });
     const beamGeo = new THREE.CylinderGeometry(2.4, 2.4, 40, 36, 1, true).translate(0, 20, 0);
     this.starts = ROUTES.map((r) => { const m = new THREE.Mesh(beamGeo, beamMat); m.position.set(r.start[0], H(r.start[0], r.start[1]), r.start[1]); m.frustumCulled = false; scene.add(m); return m; });

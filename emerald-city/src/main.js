@@ -5,6 +5,7 @@ import { createMountains } from './mountains.js';
 import { createWater } from './water.js';
 import { createCity } from './buildings.js';
 import { createParkedCars } from './parked.js';
+import { createGrass } from './grass.js';
 import { createSuburbs } from './suburbs.js';
 import { createBridges, createBridgeTraffic } from './bridges.js';
 import { createNeedle } from './needle.js';
@@ -83,7 +84,7 @@ function boot() {
   const mtn = createMountains();
   scene.add(createGround(), mtn.group, createWater());
   const city = createCity(); scene.add(city.group);
-  const suburbs = createSuburbs(); const bridgeTraffic = createBridgeTraffic(); const parked = createParkedCars(); scene.add(suburbs, createBridges(), bridgeTraffic.group, parked.group);
+  const suburbs = createSuburbs(); const bridgeTraffic = createBridgeTraffic(); const parked = createParkedCars(); const grass = createGrass(); scene.add(suburbs, createBridges(), bridgeTraffic.group, parked.group, grass.mesh);
   const needle = createNeedle(); scene.add(needle.group);
   const props = createProps(city, needle); scene.add(props.group);
   const rain = createRain(); scene.add(rain);
@@ -140,6 +141,7 @@ function boot() {
     state.quality = name; const q = QUALITY[name];
     atm.setShadowQuality(q.shadow, q.range, q.near, q.nearRange); props.setTreeShadows(q.treeShadows); resize(); syncChips();
     // with the hero map on, the dragon (on foot or at the wheel) lives on its own layer: out of the coarse cascades
+    grass.setEnabled(!!q.ssr);
     const hl = q.near > 0 ? HERO_LAYER : 0;
     for (const r of [walker.root, player.driver && player.driver.root]) if (r) r.traverse((o) => o.layers.set(hl));
   }
@@ -667,7 +669,7 @@ function boot() {
       if (walker.stepped) { walker.stepped = false; sound.step?.(walker.speed); }
     }
     // ---- saucer, stunts, splashes, the law ----
-    bridgeTraffic.update(t); parked.update(sdt, camera.position);
+    bridgeTraffic.update(t); parked.update(sdt, camera.position); grass.update(camera.position);
     const fe = fun.update(sdt, t, { car: mode === 'drive' ? player : null, plane: mode === 'fly' ? plane.pos : null });
     player.lift = fe.lift || null;
     if (fe.abductStart) hud.say('糟了……', 4); if (fe.abductEnd) { hud.say('被送回来了。保修作废。', 5); player.lift = null; }
@@ -880,7 +882,7 @@ function boot() {
     }
     return { hits: hits.slice(0, 40), n: hits.length, objects: list.length, minGround: +minG.toFixed(1), minGroundT: +minGt.toFixed(2) };
   };
-  window.__g = { THREE, U, parked, post, flyover, flyCheck, camera, atm, scene, player, plane, diver, errands, pearls, races, fx, story, walker, walkCam, startWalk, diveCam, flyCam, hud, police, fun, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
+  window.__g = { THREE, U, grass, parked, post, flyover, flyCheck, camera, atm, scene, player, plane, diver, errands, pearls, races, fx, story, walker, walkCam, startWalk, diveCam, flyCam, hud, police, fun, state, renderer, rig, setPreset, setRain, setMode, startFly, startDive, traffic, keys };
   requestAnimationFrame((n) => { last = n; frame(n); });
   setTimeout(() => $('loading').classList.add('gone'), SHOT ? 0 : 350);
 }

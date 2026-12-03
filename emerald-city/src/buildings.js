@@ -11,7 +11,9 @@ import { hasHouseAssets } from './houses.js';
 
 const FACADE_PARS = /* glsl */ `
 varying vec2 vFuv; flat varying vec4 vInfo; flat varying vec3 vTint; flat varying vec3 vGlass; flat varying float vTop;
-float aaStep(float e, float x){ float fw = fwidth(x) * 0.7 + 1e-5; return smoothstep(e - fw, e + fw, x); }
+// fwidth spikes where a fract() cell coordinate wraps (every floor line, every bay edge): cap it, or the 2x2 quads
+// straddling the seam draw a dashed line of half-windows. Far away the facade LOD takes over anyway.
+float aaStep(float e, float x){ float fw = min(fwidth(x) * 0.7, 0.12) + 1e-5; return smoothstep(e - fw, e + fw, x); }
 float box2(vec2 p, vec2 lo, vec2 hi){ return aaStep(lo.x, p.x) * (1.0 - aaStep(hi.x, p.x)) * aaStep(lo.y, p.y) * (1.0 - aaStep(hi.y, p.y)); }
 
 `;
@@ -83,9 +85,11 @@ const FACADE_FRAG = /* glsl */ `
       wall *= 1.0 - 0.10 * (aaStep(0.97, fx) + 1.0 - aaStep(0.03, fx));       // pilaster joints
       // coursed stone: ashlar blocks with tooled joints
       vec2 sq = vec2(u / 1.2 + 0.5 * floor(v / 0.6), v / 0.6); vec2 sf = fract(sq);
+      // joints and block-to-block shading fade out once a block is a few pixels, before they alias into dashes
+      float sK = near * (1.0 - smoothstep(0.025, 0.09, fwidth(sq.x) + fwidth(sq.y)));
       float sj = 1.0 - box2(sf, vec2(0.012, 0.022), vec2(0.988, 0.978));
-      wall *= mix(1.0, 0.90 + 0.2 * hash21(floor(sq) + seed), near);
-      wall *= 1.0 - 0.30 * sj * near; bumpH -= sj * 0.008;
+      wall *= mix(1.0, 0.90 + 0.2 * hash21(floor(sq) + seed), sK);
+      wall *= 1.0 - 0.30 * sj * sK; bumpH -= sj * 0.008 * sK;
     } else if (style < 3.5) {            // brick
       lo = vec2(0.25, 0.20); hi = vec2(0.75, 0.82);
       vec2 bq = vec2(u / 0.30 + 0.5 * floor(v / 0.10), v / 0.10); vec2 bf = fract(bq);
@@ -168,7 +172,10 @@ const FACADE_FRAG = /* glsl */ `
     float isCeil = (1.0 - isBack) * step(tm.y, tm.x) * step(0.0, rd.y);
     float isFloor = (1.0 - isBack) * step(tm.y, tm.x) * (1.0 - step(0.0, rd.y));
     float isSide = (1.0 - isBack) * (1.0 - step(tm.y, tm.x));
-    float ceilLight = 0.55 + 0.9 * step(0.5, fract(hp.x * 3.0)) * step(0.3, fract(hp.z * 2.0 + 0.2));
+    float rh0 = hash21(rid), rh1 = hash21(rid + 9.1);
+    // recessed ceiling panels: only in rooms with the lights on, laid out differently room to room, and small
+    float fixture = step(0.62, fract(hp.x * 3.0 + rh0 * 0.7)) * step(0.55, fract(hp.z * 2.0 + rh1));
+    float ceilLight = 0.55 + 0.6 * fixture * step(rh0, store ? 0.92 : mix(0.34, 0.62, hash11(seed * 1.7)));
     float backDetail = 0.55 + 0.30 * step(0.5, hash21(floor(hp.xy * vec2(4.0, 2.0)) + rid)) - 0.25 * step(hp.y, 0.38) * step(0.3, hash21(floor(hp.xx * 5.0) + rid));
     float shadeR = isBack * backDetail + isCeil * ceilLight + isFloor * 0.28 + isSide * 0.42;
     shadeR *= 1.0 - 0.35 * hp.z;

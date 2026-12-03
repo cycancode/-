@@ -5050,7 +5050,18 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       // the two-way bike path on the city side: dark asphalt, white edge lines, a dashed centre line
       float bl = smoothstep(-15.9 - fwP, -15.9 + fwP, p.x) * (1.0 - smoothstep(-12.3 - fwP, -12.3 + fwP, p.x));
       if (bl > 0.0) {
-        vec3 bc = vec3(0.082, 0.084, 0.088) * (0.8 + 0.4 * concT) * (0.9 + 0.2 * vnoise(p * 0.4));
+        // fine-graded asphalt: pale stones of its aggregate showing where tyres have worn the binder (the two wheel
+        // lines of each direction), crack sealant here and there, and the odd green-painted conflict zone at a driveway
+        float bfw = length(fwidth(p)), bgK = 1.0 - smoothstep(0.006, 0.03, bfw);
+        vec3 bc = vec3(0.112, 0.113, 0.116) * (0.8 + 0.4 * concT) * (0.9 + 0.2 * vnoise(p * 0.4));
+        float bwear = exp(-pow((abs(p.x + 14.1) - 0.9) / 0.35, 2.0));
+        bc *= 1.0 + 0.22 * bwear;
+        bc *= mix(1.0, 0.75 + 0.5 * smoothstep(0.3, 0.8, vnoise(p * 33.0)), bgK);
+        bc += vec3(0.05) * step(0.8, vnoise(p * 57.0 + 5.0)) * bgK * (0.4 + 0.6 * bwear);
+        float bsn = vnoise(vec2(p.x * 1.7, p.y * 0.09) + vec2(vnoise(p * 2.3) * 0.4, 0.0));
+        bc *= 1.0 - 0.5 * (1.0 - smoothstep(0.01, 0.01 + fwidth(bsn) * 1.2, abs(bsn - 0.5))) * smoothstep(0.55, 0.7, vnoise(p * 0.06 + 4.0)) * smoothstep(60.0, 10.0, camD);
+        float gz = step(0.82, hash11(floor(p.y / 40.0) + 7.0)) * step(abs(mod(p.y, 40.0) - 20.0), 4.0);
+        bc = mix(bc, vec3(0.06, 0.20, 0.10) * (0.75 + 0.4 * vnoise(p * 3.0)) * (0.8 + 0.4 * concT), gz * 0.9);
         float ln = max(max(lineAA(abs(p.x + 15.65), 0.07, fwP), lineAA(abs(p.x + 12.55), 0.07, fwP)), lineAA(abs(p.x + 14.1), 0.06, fwP) * step(0.55, fract(p.y / 4.5)));
         bc = mix(bc, vec3(0.62, 0.62, 0.60) * (0.8 + 0.3 * concT), ln * smoothstep(400.0, 120.0, camD));
         pv = mix(pv, bc, bl);

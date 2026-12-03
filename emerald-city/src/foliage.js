@@ -51,14 +51,30 @@ function firTexture() {
       needle(x, y + u * 7, side > 0 ? droop : Math.PI - droop, 5 + R() * 6, (pass ? 13 : 7) + R() * 7 - u * 3);
     }
     g.fillStyle = '#1c130c'; g.fillRect(62, 226, 4, 30);
-    // frond
-    g.strokeStyle = '#2a2114'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(192, 256); g.lineTo(192, 14); g.stroke();
-    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < 46; i++) {
-      const t = i / 46, y = 250 - t * 236, len = (1 - t * 0.82) * 54;
+    // frond: a stem with side twigs angled toward the tip, needles in two rows along every twig (dark at the
+    // base, lighter at the point), pale new growth at the twig ends, and daylight between the twigs
+    const stemTop = 12, stemBot = 256;
+    g.lineCap = 'round';
+    g.strokeStyle = '#2b2015'; g.lineWidth = 2.6; g.beginPath(); g.moveTo(192, stemBot); g.lineTo(192, stemTop); g.stroke();
+    const TW = 24;
+    for (let pass = 0; pass < 2; pass++) for (let i = 0; i < TW; i++) {
+      const t = (i + 0.5) / TW, y0 = stemBot - 6 - t * (stemBot - stemTop - 10), len = (1 - t * 0.78) * 60 * (0.85 + R() * 0.3);
       for (const side of [-1, 1]) {
-        const a0 = -Math.PI / 2 + side * (0.95 - t * 0.25), n = 9;
-        for (let k = 0; k < n; k++) { const s = (k + R()) / n, px = 192 + Math.cos(a0) * len * s, py = y + Math.sin(a0) * len * s;
-          for (const q of [-1, 1]) needle(px, py, a0 + q * (0.85 + R() * 0.3), 5 + R() * 5 * (1 - s * 0.5), (pass ? 15 : 8) + R() * 7); }
+        const a = (0.98 - t * 0.25 + (R() - 0.5) * 0.18), dx = side * Math.sin(a), dy = -Math.cos(a);
+        if (pass === 0) { g.strokeStyle = '#2d2a16'; g.lineWidth = 1.1; g.beginPath(); g.moveTo(192, y0); g.lineTo(192 + dx * len, y0 + dy * len); g.stroke(); }
+        const n = Math.max(4, Math.floor(len / 2.3));
+        for (let k = 0; k < n; k++) {
+          const sk = (k + 0.3 + R() * 0.4) / n, px = 192 + dx * len * sk, py = y0 + dy * len * sk;
+          const fresh = smoothstep(0.7, 1.0, sk) * 0.8 + smoothstep(0.8, 1.0, t) * 0.5;
+          for (const q of [-1, 1]) {
+            const na = Math.atan2(dy, dx) + q * (0.95 + R() * 0.25) * (1 - sk * 0.2), nl = (5.5 + R() * 2.5) * (1 - sk * 0.35);
+            const hue = 140 - fresh * 45 + R() * 10, lum = (pass ? 15 : 9) + R() * 6 + fresh * 14, sat = 32 + R() * 12 + fresh * 18;
+            const ex = px + Math.cos(na) * nl, ey = py + Math.sin(na) * nl;
+            const gr = g.createLinearGradient(px, py, ex, ey);
+            gr.addColorStop(0, `hsl(${hue},${sat}%,${lum * 0.7}%)`); gr.addColorStop(1, `hsl(${hue - 6},${sat + 6}%,${lum * 1.25}%)`);
+            g.strokeStyle = gr; g.lineWidth = pass ? 1.15 : 1.4; g.beginPath(); g.moveTo(px, py); g.lineTo(ex, ey); g.stroke();
+          }
+        }
       }
     }
   });
@@ -194,6 +210,15 @@ export function treeMaterials() {
         totalEmissiveRadiance += diffuseColor.rgb * vec3(0.9, 1.2, 0.4) * upv * uLightCol * (0.55 + 1.2 * pow(max(dot(vd, uLightDir), 0.0), 2.0)) * (1.0 - uNight);
         diffuseColor.rgb *= 0.86 + 0.28 * vnoise(vWPos.xz * 0.6 + vWPos.y * 0.4);
         gAmbOcc = 0.8; gEnvOcc = 0.25;
+        ${tone < 0.4 ? `
+        // a fir frond is arched across its width and its twigs stand off the stem: tilt the shading normal with
+        // that shape (and a little with each twig), so one side of a bough catches the sun and the other falls away
+        if (vMapUv.x > 0.5) {
+          float fu = (vMapUv.x - 0.75) * 4.0;
+          float fh = (1.0 - fu * fu) * 0.22 + (sampledDiffuseColor.g - 0.1) * 0.05;
+          normal = bumpN(normal, -vViewPosition, fh * smoothstep(40.0, 8.0, length(vWPos - cameraPosition)), 1.0);
+          gAmbOcc = mix(0.55, 0.9, 1.0 - abs(fu));
+        }` : ''}
         // the camera never looks through a wall of leaves: within three metres they thin out (alpha to coverage),
         // and a fir's flat whole-tree cards give way to its fronds before they are close enough to look like cards
         {

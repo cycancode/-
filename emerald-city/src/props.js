@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { MB, rng, lerp, smoothstep } from './util.js';
 import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, addCollider, PARK, NEEDLE, KERRY, WHEEL, LAMP_OFF, LAMP_H, SEA_X, BLOCK_INSET } from './world.js';
 import { U, patch, ATM_GLSL } from './atmosphere.js';
-import { createTrees } from './foliage.js';
+import { createTrees, createCanopy } from './foliage.js';
 import { groundMeshH } from './ground.js';
 import { createFurniture } from './furniture.js';
 import { createHouses } from './houses.js';
@@ -747,7 +747,8 @@ export function createProps(city, needle) {
   const glows = [...needle.lights];
   for (const b of city.beacons) glows.push({ p: b, c: [7, 0.5, 0.35], s: 3.2, blink: 1 + (Math.round(b[0]) % 2) });
   const trees = createTrees(city.yards);
-  group.add(createLamps(glows), createSignals(), trees, createKerryPark());
+  const canopy = createCanopy();
+  group.add(createLamps(glows), createSignals(), trees, canopy, createKerryPark());
   const mono = createMonorail(glows), wf = createWaterfront(glows), ferry = createFerry();
   for (const g of city.glows || []) glows.push(g);
   group.add(createFurniture(city, glows), createShops(glows));
@@ -757,6 +758,6 @@ export function createProps(city, needle) {
   group.add(mono.group, wf.group, ferry.mesh, makeGlows(glows));
   const update = (t) => { mono.update(t); wf.update(t); ferry.update(t); };
   const setTreeShadows = (v) => trees.children.forEach((m) => { m.castShadow = v; });
-  return { group, update, trees, setTreeShadows, ferry: ferry.mesh };
+  return { group, update, trees, canopy, setTreeShadows, ferry: ferry.mesh };
 }
 void ATM_GLSL; void BLOCK_INSET;

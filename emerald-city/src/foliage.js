@@ -381,3 +381,59 @@ export function viewerTree(kind) {
   a.castShadow = b.castShadow = true; g.add(a, b);
   return g;
 }
+
+/** The far suburbs' tree cover: Seattle's neighbourhoods sit under a canopy, so beyond the hand-placed trees every
+ *  suburb carries a far-detail one: low crowns (a lumpy ball for a broadleaf, a cone for a fir), shaded with leafy
+ *  noise and darkened underneath, cheap enough to plant tens of thousands. They stay well back from anywhere the
+ *  player can stand, so they are only ever seen from the air or across the water. */
+export function createCanopy() {
+  const R = rng(5), cx = 400, cz = 500, maxR = 4300, step = 10;
+  const outD = (x, z) => Math.max(Math.max(-20 - x, x - 815), Math.max(-975 - z, z - 1695));
+  const dec = [], con = [];
+  for (let z = cz - maxR; z < cz + maxR; z += step) for (let x = cx - maxR; x < cx + maxR; x += step) {
+    const px = x + (R() - 0.5) * step * 0.9, pz = z + (R() - 0.5) * step * 0.9;
+    if ((px - cx) ** 2 + (pz - cz) ** 2 > maxR * maxR || outD(px, pz) < 160) continue;
+    // canopy is patchy: leafy streets and ravines, then open blocks
+    const dens = 0.22 + 0.75 * smoothstep(0.34, 0.62, vn(px * 0.004 + 3, pz * 0.004 + 3) * 0.6 + vn(px * 0.017, pz * 0.017) * 0.4);
+    if (R() > dens) continue;
+    const y = H(px, pz); if (y < 2.5 || y > 330 || !suburbFree(px, pz, H)) continue;
+    (R() < 0.4 ? con : dec).push([px, y, pz, 1.0 + R() * 0.7]);
+  }
+  const g = new THREE.Group(), m = new THREE.Matrix4(), c = new THREE.Color();
+  const ball = new THREE.IcosahedronGeometry(1, 1); ball.scale(3.6, 2.9, 3.6); ball.translate(0, 5.2, 0);
+  const cone = new THREE.ConeGeometry(2.6, 11, 9, 2); cone.translate(0, 6.6, 0);
+  const mat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), {
+    vertBegin: `transformed *= 0.84 + 0.3 * fract(sin(dot(floor(position * 9.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);`,
+    frag: /* glsl */ `
+      vec3 q = vWPos * 0.8;
+      float ln = vnoise(q.xz + q.y * 1.7) * 0.55 + vnoise(q.xz * 2.6 - q.y * 2.3 + 5.0) * 0.45;
+      diffuseColor.rgb *= 0.62 + 0.7 * ln;
+      float ny = normalize(vWNrm).y;
+      diffuseColor.rgb *= mix(0.55, 1.08, smoothstep(-0.6, 0.8, ny));
+      vec3 vd = normalize(vWPos - cameraPosition);
+      totalEmissiveRadiance += diffuseColor.rgb * uLightCol * pow(max(dot(vd, uLightDir), 0.0), 2.5) * 0.4;
+      gAmbOcc = mix(0.5, 0.95, smoothstep(-0.6, 0.8, ny)); gEnvOcc = 0.25;`,
+    key: 'canopylod',
+  });
+  const AUT = [[0.24, 0.13, 0.04], [0.25, 0.08, 0.04], [0.2, 0.19, 0.06]];
+  for (const [geo, list, conifer] of [[ball, dec, false], [cone, con, true]]) {
+    if (!list.length) continue;
+    const im = new THREE.InstancedMesh(geo, mat, list.length);
+    list.forEach(([x, y, z, s], i) => {
+      m.makeRotationY(R() * 6.283).scale(new THREE.Vector3(s, s * (0.85 + R() * 0.35), s)).setPosition(x, y - 0.3, z); im.setMatrixAt(i, m);
+      const v = 0.8 + R() * 0.4, a = R();
+      const base = conifer ? [0.045, 0.08, 0.05] : a < 0.06 ? AUT[0] : a < 0.1 ? AUT[1] : a < 0.15 ? AUT[2] : [0.068, 0.108, 0.038];
+      im.setColorAt(i, c.setRGB(base[0] * v, base[1] * v, base[2] * v));
+    });
+    im.castShadow = false; im.receiveShadow = false; im.frustumCulled = false;
+    g.add(...splitInstanced(im, 2000));
+  }
+  g.userData.count = dec.length + con.length;
+  return g;
+}
+// value noise (JS) for canopy density
+function vn(x, y) {
+  const h = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+  return (h(ix, iy) * (1 - u) + h(ix + 1, iy) * u) * (1 - v) + (h(ix, iy + 1) * (1 - u) + h(ix + 1, iy + 1) * u) * v;
+}

@@ -16,7 +16,7 @@ export class Races {
     this.active = -1; this.gate = 0; this.t = 0; this.best = ROUTES.map((r, i) => load(i));
     const beamMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-      vertexShader: `varying vec2 vUv; varying float vSoft; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vSoft = pow(abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz))), 1.6); gl_Position = projectionMatrix * mv; }`,
+      vertexShader: `varying vec2 vUv; varying float vSoft; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vSoft = pow(abs(dot(normalize(normalMatrix * normal), normalize(-mv.xyz))), 1.6); vSoft *= mix(1.0, 0.22, smoothstep(140.0, 650.0, length(mv.xyz))); gl_Position = projectionMatrix * mv; }`,
       // a soft white light column; the chequered flag is only a band around its foot, like a start line
       fragmentShader: `varying vec2 vUv; varying float vSoft; void main(){
         float h = vUv.y;

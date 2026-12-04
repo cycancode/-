@@ -204,9 +204,70 @@ function createMonorail(glows) {
   return { group: grp, update };
 }
 
+
+// the container terminal's own surfaces (waterfront material, parts 2-5)
+const HARBOUR_GLSL = /* glsl */ `
+      if (vPart > 1.5) {
+        vec3 Nh = normalize(vWNrm);
+        vec2 fwh = fwidth(vWPos.xz) + fwidth(vWPos.y) + 1e-4;
+        if (vPart < 2.5) {
+          // a shipping container: corrugated sides, a steel frame with corner castings, doors at one end, faded and rust-streaked
+          float lz = mod(vWPos.z - 1850.0 + 6.3, 12.6) - 6.3, ly = mod(vWPos.y - 3.8, 2.6), lx = mod(vWPos.x - ${(SEA_X - 6).toFixed(1)} + 1.5, 3.0) - 1.5;
+          float cid = hash21(vec2(floor((vWPos.z - 1850.0 + 6.3) / 12.6), floor((vWPos.x + 200.0) / 3.0) * 7.0 + floor((vWPos.y - 3.8) / 2.6)));
+          float onSide = step(0.5, abs(Nh.x)), onEnd = step(0.5, abs(Nh.z));
+          float rib = 0.5 + 0.5 * sin(lz * 6.2832 / 0.28);
+          float ribAA = 1.0 - smoothstep(0.08, 0.2, fwh.x);
+          diffuseColor.rgb *= mix(1.0, 0.82 + 0.3 * rib, onSide * ribAA * (1.0 - step(5.95, abs(lz))));
+          float ribE = 0.5 + 0.5 * sin(lx * 6.2832 / 0.3);
+          diffuseColor.rgb *= mix(1.0, 0.85 + 0.25 * ribE, onEnd * ribAA * step(Nh.z, 0.0));
+          // doors (at the +z end): two leaves, four locking bars
+          float door = onEnd * step(0.0, Nh.z);
+          float bars = (1.0 - smoothstep(0.03, 0.03 + fwh.x, abs(abs(abs(lx) - 0.6) - 0.22))) * step(0.25, ly) * step(ly, 2.35);
+          float split = 1.0 - smoothstep(0.015, 0.015 + fwh.x, abs(lx));
+          diffuseColor.rgb *= 1.0 - door * max(bars * 0.45, split * 0.6);
+          // the frame: top and bottom rails, corner posts, darker and scuffed
+          float frame = max(max(1.0 - smoothstep(0.12, 0.12 + fwh.y, ly), smoothstep(2.46 - fwh.y, 2.46, ly)), max(step(5.92, abs(lz)) * onSide, step(1.08, abs(lx)) * onEnd));
+          diffuseColor.rgb *= 1.0 - 0.3 * frame;
+          float corner = step(5.85, abs(lz)) * max(1.0 - step(0.3, ly), step(2.3, ly));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.075, 0.07), corner * 0.8);
+          // a faded panel and rust weeping down from the roof seam
+          diffuseColor.rgb *= 0.82 + 0.3 * cid;
+          float weep = smoothstep(0.62, 0.85, vnoise(vec2(lz * 2.0 + cid * 40.0, 0.0))) * smoothstep(0.6, 2.5, ly);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.15, 0.07), weep * 0.35);
+          // a white company mark on some sides
+          float logo = onSide * step(0.55, cid) * step(abs(lz - 1.0), 2.2) * step(abs(ly - 1.45), 0.32) * step(0.45, vnoise(vec2(lz * 3.0, ly * 6.0) + cid * 9.0));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75), logo * ribAA);
+          roughnessFactor = 0.6; metalnessFactor = 0.25;
+        } else if (vPart < 3.5) {
+          // the apron: worn concrete slabs, container bays and lanes painted on
+          if (Nh.y > 0.7) {
+            vec2 q = vWPos.xz;
+            diffuseColor.rgb = vec3(0.30, 0.295, 0.285) * (0.82 + 0.18 * vnoise(q * 0.15) + 0.08 * vnoise(q * 1.7)) * (0.93 + 0.1 * hash21(floor(q / vec2(6.0, 6.3))));
+            vec2 sj = abs(fract(q / vec2(6.0, 6.3) + 0.5) - 0.5) * vec2(6.0, 6.3);
+            diffuseColor.rgb *= 1.0 - 0.12 * max(1.0 - smoothstep(0.02, 0.02 + fwh.x, sj.x), 1.0 - smoothstep(0.02, 0.02 + fwh.y, sj.y)) * (1.0 - smoothstep(0.05, 0.15, fwh.x));
+            float bayL = (1.0 - smoothstep(0.06, 0.06 + fwh.y, abs(mod(q.y - 1850.0 + 6.3, 12.6) - 6.3 - 6.2) )) * step(q.x, ${(SEA_X - 4.0).toFixed(1)}) * step(${(SEA_X - 20.5).toFixed(1)}, q.x);
+            float lane = (1.0 - smoothstep(0.08, 0.08 + fwh.x, abs(q.x - ${(SEA_X - 28.0).toFixed(1)}))) * step(0.5, fract(q.y / 6.0));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.74, 0.70), bayL * 0.8);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.62, 0.10), lane * 0.85);
+            diffuseColor.rgb *= 1.0 - 0.25 * smoothstep(0.55, 0.8, vnoise(q * 0.05 + 3.0));     // oil and tyre grime
+          }
+          roughnessFactor = 0.85; metalnessFactor = 0.0;
+        } else {
+          // crane steel: painted, a little chalky, grime on the undersides; the cab has its glass
+          diffuseColor.rgb *= 0.9 + 0.12 * vnoise(vWPos.xy * vec2(0.4, 0.15) + vWPos.z * 0.3);
+          diffuseColor.rgb *= mix(0.72, 1.0, smoothstep(-0.6, 0.3, Nh.y));
+          roughnessFactor = 0.55; metalnessFactor = 0.2;
+          if (vPart > 4.5) {
+            float gl = step(abs(Nh.y), 0.5) * smoothstep(54.9, 55.0, vWPos.y) * (1.0 - smoothstep(56.4, 56.5, vWPos.y));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.04, 0.06, 0.07), gl); roughnessFactor = mix(roughnessFactor, 0.06, gl);
+            totalEmissiveRadiance += vec3(1.0, 0.85, 0.6) * gl * uNight * 0.8;
+          }
+        }
+      }`;
+
 // ---------- waterfront: piers, sheds, the great wheel, cranes ----------
 function createWaterfront(glows) {
-  const mb = new MB({ color: 3 });
+  const mb = new MB({ color: 3, part: 1 });
   const R = rng(5);
   // seawall promenade edge + railing
   mb.set('color', 0.27, 0.265, 0.25);
@@ -292,28 +353,60 @@ function createWaterfront(glows) {
     glows.push({ p: [sx1 + 1.4, 2.8 + wallH + 1.4, z], c: [4, 3.4, 2.2], s: 2.2 });
     for (let x = sx0 + 6; x < sx1; x += 12) glows.push({ p: [x, 2.8 + wallH - 0.6, z + sw / 2 + 0.5], c: [3.5, 2.6, 1.5], s: 1.1 }, { p: [x, 2.8 + wallH - 0.6, z - sw / 2 - 0.5], c: [3.5, 2.6, 1.5], s: 1.1 });
   }
-  // container cranes at the south harbour
+  // container cranes at the south harbour: ship-to-shore gantries, each a braced portal frame on rail bogies, a
+  // twin-girder boom over the water with its trolley and cab, an A-frame apex with fore- and backstays, and the
+  // machinery house at the back
+  const CR = [0.72, 0.22, 0.07];
   for (let i = 0; i < 6; i++) {
     const z = 1880 + i * 95, x = SEA_X - 28;
-    mb.set('color', 0.70, 0.22, 0.07);
-    for (const dx of [-12, 12]) for (const dz of [-9, 9]) mb.box(x + dx, 28, z + dz, 1.6, 56, 1.6);
-    mb.box(x, 56, z - 9, 26, 2.2, 1.6); mb.box(x, 56, z + 9, 26, 2.2, 1.6); mb.box(x, 30, z - 9, 26, 1.2, 1.2); mb.box(x, 30, z + 9, 26, 1.2, 1.2);
-    mb.box(x - 26, 60, z, 96, 3, 4);                                   // boom over the water
-    mb.box(x - 6, 74, z, 2, 28, 2); mb.tube([x - 6, 88, z], [x - 70, 61.5, z], 0.35, 5); mb.tube([x - 6, 88, z], [x + 20, 61.5, z], 0.35, 5);
-    mb.box(x - 30, 57, z, 7, 4, 6);
+    mb.set('part', 4).set('color', ...CR);
+    for (const dx of [-12, 12]) for (const dz of [-9, 9]) mb.box(x + dx, 29, z + dz, 1.6, 54, 1.6);
+    for (const dz of [-9, 9]) {
+      mb.box(x, 56, z + dz, 26, 2.2, 1.6); mb.box(x, 30, z + dz, 26, 1.2, 1.2);
+      // sill beam and bogies on the rails
+      mb.box(x - 12, 2.9, z + dz, 2.2, 1.4, 7); mb.box(x + 12, 2.9, z + dz, 2.2, 1.4, 7);
+      mb.set('color', 0.12, 0.12, 0.12);
+      for (const ex of [-12, 12]) for (const ez of [-2.6, 2.6]) mb.box(x + ex, 2.15, z + dz + ez, 1.4, 0.7, 1.6);
+      mb.set('color', ...CR);
+      // X-bracing in the side frames
+      mb.tube([x - 11.2, 31, z + dz], [x + 11.2, 55, z + dz], 0.28, 5); mb.tube([x + 11.2, 31, z + dz], [x - 11.2, 55, z + dz], 0.28, 5);
+    }
+    for (const dx of [-12, 12]) { mb.box(x + dx, 56, z, 1.6, 2.2, 18); mb.box(x + dx, 30, z, 1.2, 1.2, 18); mb.tube([x + dx, 31, z - 8.2], [x + dx, 55, z + 8.2], 0.24, 5); }
+    // the boom: two box girders with cross ties and a walkway between
+    for (const bz of [-1.9, 1.9]) mb.box(x - 26, 60, z + bz, 96, 3, 0.9);
+    for (let bx = -72; bx <= 20; bx += 6) mb.box(x + bx, 61.3, z, 0.5, 0.4, 3.0);
+    mb.set('color', 0.3, 0.3, 0.3); mb.box(x - 26, 58.6, z, 96, 0.15, 2.9);
+    // A-frame apex and its stays
+    mb.set('color', ...CR);
+    for (const bz of [-1.9, 1.9]) { mb.tube([x - 14, 61.5, z + bz], [x - 6, 88, z], 0.6, 6); mb.tube([x + 2, 61.5, z + bz], [x - 6, 88, z], 0.6, 6); }
+    mb.box(x - 6, 88, z, 2.2, 1.4, 2.2);
+    for (const bz of [-1.9, 1.9]) { mb.tube([x - 6, 88, z], [x - 70, 61.5, z + bz], 0.22, 5); mb.tube([x - 6, 88, z], [x - 40, 61.5, z + bz], 0.18, 5); mb.tube([x - 6, 88, z], [x + 20, 61.5, z + bz], 0.22, 5); }
+    // machinery house on the back of the boom, and the trolley with the operator's cab hung under it
+    mb.set('color', 0.86, 0.85, 0.82); mb.box(x + 13, 64.2, z, 14, 5, 7.5);
+    mb.set('color', ...CR); mb.box(x - 38, 58.0, z, 5, 1.6, 5);
+    mb.set('part', 5).set('color', 0.86, 0.85, 0.82); mb.box(x - 37, 55.6, z + 1.6, 3.2, 2.8, 2.8);
+    // the spreader hanging on its ropes over the apron
+    mb.set('part', 4).set('color', 0.2, 0.2, 0.2);
+    for (const rz of [-1.2, 1.2]) mb.tube([x - 38, 57.2, z + rz], [x - 38, 22, z + rz], 0.05, 4);
+    mb.set('color', 0.75, 0.6, 0.1); mb.box(x - 38, 21.6, z, 2.6, 0.8, 12.4);
     glows.push({ p: [x - 6, 89, z], c: [6, 0.8, 0.5], s: 3, blink: 1 }, { p: [x - 72, 62, z], c: [6, 0.8, 0.5], s: 2.5, blink: 2 });
     for (let k = 0; k < 4; k++) glows.push({ p: [x - 50 + k * 22, 58, z], c: [4, 3.8, 3.2], s: 2.2 });
   }
-  mb.set('color', 0.25, 0.24, 0.23);
+  mb.set('part', 3).set('color', 0.25, 0.24, 0.23);
   mb.box(SEA_X - 40, 2.0, 2180, 84, 3.6, 700);                         // container apron
-  const CC = [[0.55, 0.14, 0.10], [0.12, 0.28, 0.42], [0.16, 0.36, 0.24], [0.6, 0.45, 0.12], [0.45, 0.45, 0.46]];
+  // crane rails along the apron
+  mb.set('part', 4).set('color', 0.16, 0.15, 0.14);
+  for (const rx of [SEA_X - 40, SEA_X - 16]) mb.box(rx, 3.86, 2180, 0.35, 0.12, 700);
+  const CC = [[0.55, 0.14, 0.10], [0.12, 0.28, 0.42], [0.16, 0.36, 0.24], [0.6, 0.45, 0.12], [0.45, 0.45, 0.46], [0.75, 0.74, 0.70], [0.48, 0.10, 0.22]];
+  mb.set('part', 2);
   for (let i = 0; i < 260; i++) {
     const x = SEA_X - 6 - Math.floor(R() * 5) * 3.0, z = 1850 + Math.floor(R() * 52) * 12.6, n = 1 + Math.floor(R() * 4);
     for (let k = 0; k < n; k++) { mb.set('color', ...CC[Math.floor(R() * CC.length)]); mb.box(x, 5.1 + k * 2.6, z, 2.5, 2.6, 12.2); }
   }
   const mat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.1 }), {
+    vertPars: `attribute float part; varying float vPart;`, vert: `vPart = part;`, fragPars: `varying float vPart;`,
     frag: /* glsl */ `
-      diffuseColor.rgb *= 0.78 + 0.35 * vnoise(vWPos.xz * 0.5 + vWPos.y * 0.7);
+      if (vPart < 1.5) diffuseColor.rgb *= 0.78 + 0.35 * vnoise(vWPos.xz * 0.5 + vWPos.y * 0.7);
       vec3 Nw = normalize(vWNrm);
       // the seawall's top is the outer strip of the promenade: the same stone pavers, then a granite coping at the edge
       if (vWPos.x > ${(SEA_X - 3.1).toFixed(1)} && vWPos.x < ${(SEA_X + 3.1).toFixed(1)} && vWPos.y > 2.0 && vWPos.y < 3.45 && vWPos.z > -1000.0 && vWPos.z < 1760.0) {
@@ -339,7 +432,8 @@ function createWaterfront(glows) {
           metalnessFactor = 0.0;
         }
       }
-      if (abs(Nw.y) < 0.3 && vWPos.x < ${(SEA_X - 6).toFixed(1)} && vWPos.y > 3.0 && vWPos.y < 15.0 && diffuseColor.g > 0.14) {
+      ${HARBOUR_GLSL}
+      if (vPart < 1.5 && abs(Nw.y) < 0.3 && vWPos.x < ${(SEA_X - 6).toFixed(1)} && vWPos.y > 3.0 && vWPos.y < 15.0 && diffuseColor.g > 0.14) {
         float u = abs(Nw.x) > 0.5 ? vWPos.z : vWPos.x;
         diffuseColor.rgb *= 0.88 + 0.12 * step(0.5, fract(u * 2.2));                 // board-and-batten siding
         float win = step(0.30, fract(u / 4.4)) * step(fract(u / 4.4), 0.70) * step(6.2, vWPos.y) * step(vWPos.y, 8.6);

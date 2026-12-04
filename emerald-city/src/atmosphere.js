@@ -75,6 +75,9 @@ vec3 applyFogK(vec3 col, vec3 wpos, float k){
   // the last stretch before the far plane dissolves into the sky itself, so the land has no visible rim
   float rim = smoothstep(30000.0, 56000.0, d);
   if (rim > 0.0) col = mix(col, skyColor(vec3(dir.x, 0.0, dir.z), 0.0), rim);
+  // in rain the cloud is down on the hills: past a few kilometres the land goes into the sky behind it (the
+  // overcast itself, not the paler fog colour, or the mountain would stand as a bright cutout against the dark)
+  if (uRain > 0.01 && d > 4000.0) col = mix(col, skyColor(normalize(vec3(dir.x, max(dir.y, 0.0), dir.z)), 0.0), uRain * smoothstep(4500.0, 12000.0, d));
   return col;
 }
 vec3 applyFog(vec3 col, vec3 wpos){ return applyFogK(col, wpos, 1.0); }

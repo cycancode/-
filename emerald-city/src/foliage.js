@@ -106,11 +106,23 @@ export function treeGeometries() {
   // root flare, then a trunk round enough to stand next to
   limb([0, -0.3, 0], [0.01, 0.28, 0], 0.40, 0.275, 16); limb([0.01, 0.28, 0], [0.06, 1.6, 0.02], 0.275, 0.2, 16); limb([0.06, 1.6, 0.02], [0.14, 3.5, -0.04], 0.2, 0.15, 14);
   const forks = [];
+  // scaffold limbs leave the leader one at a time, spiralling round it at staggered heights (not all from one
+  // crotch like a candelabra); each sweeps up steeply, then bends outward, and throws a side branch
+  const axis = (y) => y < 3.5 ? [0.06 + (y - 1.6) / 1.9 * 0.08, y, 0.02 - (y - 1.6) / 1.9 * 0.06] : [0.14 + (y - 3.5) / 2.9 * 0.06, y, -0.04 + (y - 3.5) / 2.9 * 0.09];
   for (let i = 0; i < 6; i++) {
-    const a = i / 6 * 6.283 + R() * 0.6, len = 2.0 + R() * 1.2, lift = 0.75 + R() * 0.5;
-    const b0 = [0.14, 3.0 + R() * 0.7, -0.04], b1 = [b0[0] + Math.cos(a) * len * 0.55, b0[1] + lift * len * 0.6, b0[2] + Math.sin(a) * len * 0.55], b2 = [b0[0] + Math.cos(a) * len, b0[1] + lift * len * 1.05, b0[2] + Math.sin(a) * len];
-    limb(b0, b1, 0.11, 0.075); limb(b1, b2, 0.075, 0.03); forks.push(b1, b2);
-    const a2 = a + (R() - 0.5) * 1.6, b3 = [b1[0] + Math.cos(a2) * 1.2, b1[1] + 0.9, b1[2] + Math.sin(a2) * 1.2]; limb(b1, b3, 0.05, 0.02); forks.push(b3);
+    const a = i * 2.4 + R() * 0.5, h = i / 5, len = (2.6 + R() * 0.9) * (1.08 - h * 0.3), y0 = 2.55 + h * 2.6 + R() * 0.25;
+    const ca = Math.cos(a), sa = Math.sin(a), r0 = 0.12 - h * 0.045;
+    const b0 = axis(y0);
+    const pt = (out, up) => [b0[0] + ca * out, b0[1] + up, b0[2] + sa * out];
+    const bm = pt(len * 0.22, len * (0.42 - h * 0.1)), b1 = pt(len * 0.55, len * (0.68 - h * 0.12) + R() * 0.2);
+    const b2 = pt(len * 0.98, len * (0.82 - h * 0.2) + 0.25 + R() * 0.3);
+    limb(b0, bm, r0, r0 * 0.78, 7); limb(bm, b1, r0 * 0.78, r0 * 0.55, 7); limb(b1, b2, r0 * 0.55, 0.025, 6); forks.push(b1, b2);
+    const a2 = a + (R() < 0.5 ? -1 : 1) * (0.7 + R() * 0.6), b3 = [b1[0] + Math.cos(a2) * 1.15, b1[1] + 0.75 + R() * 0.3, b1[2] + Math.sin(a2) * 1.15];
+    const b3m = [(b1[0] + b3[0]) / 2 + Math.cos(a2) * 0.1, (b1[1] + b3[1]) / 2 + 0.12, (b1[2] + b3[2]) / 2 + Math.sin(a2) * 0.1];
+    limb(b1, b3m, r0 * 0.42, r0 * 0.3, 6); limb(b3m, b3, r0 * 0.3, 0.015, 5); forks.push(b3);
+    // and a few twigs off the outer half, into the leaf mass
+    for (let k = 0; k < 2; k++) { const f = 0.6 + k * 0.25, q = [b1[0] + (b2[0] - b1[0]) * f, b1[1] + (b2[1] - b1[1]) * f, b1[2] + (b2[2] - b1[2]) * f], at = a + (k ? 1 : -1) * (0.9 + R() * 0.5);
+      limb(q, [q[0] + Math.cos(at) * 0.7, q[1] + 0.45 + R() * 0.3, q[2] + Math.sin(at) * 0.7], 0.022, 0.008, 4); }
   }
   limb([0.14, 3.5, -0.04], [0.2, 6.4, 0.05], 0.13, 0.04); forks.push([0.2, 6.4, 0.05]);
   const leaf = new MB({ color: 3 });

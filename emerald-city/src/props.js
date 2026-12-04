@@ -86,7 +86,18 @@ function createLamps(glows) {
   mb.box(2.6, LAMP_H + 0.12, 0, 1.0, 0.16, 0.34);
   const head = new MB();
   head.box(2.6, LAMP_H + 0.02, 0, 0.8, 0.05, 0.26);
-  const pole = patch(new THREE.MeshStandardMaterial({ color: 0x2a2d30, roughness: 0.5, metalness: 0.7 }));
+  // galvanized steel, as Seattle's are: a dark painted metal pole with no sky to reflect read as a black stroke
+  // even at noon. Mottled zinc spangle, a duller weathered patch here and there, road spray and grime at the foot
+  const pole = patch(new THREE.MeshStandardMaterial({ color: 0x8c9194, roughness: 0.55, metalness: 0.3 }), {
+    vertPars: `varying float vLY;`, vert: `vLY = position.y;`, fragPars: `varying float vLY;`,
+    frag: /* glsl */ `
+      float sp = vnoise(vec2(vWPos.x + vWPos.z, vWPos.y) * 26.0) * 0.5 + vnoise(vec2(vWPos.x - vWPos.z, vWPos.y * 0.35) * 3.0) * 0.5;
+      diffuseColor.rgb *= 0.78 + 0.34 * sp;
+      roughnessFactor = mix(0.42, 0.78, sp);
+      diffuseColor.rgb *= mix(vec3(0.42, 0.40, 0.37), vec3(1.0), smoothstep(0.05, 1.6, vLY));
+      diffuseColor.rgb *= 1.0 - 0.25 * smoothstep(0.6, 0.9, vnoise(vec2(vWPos.x + vWPos.z, vLY * 0.25) * 2.0));`,
+    key: 'lamppole',
+  });
   const lens = patch(new THREE.MeshStandardMaterial({ color: 0x999999, roughness: 0.4 }), { frag: `totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * (uNight * 14.0);` });
   const list = lampPositions(), mats = [];
   for (const l of list) {

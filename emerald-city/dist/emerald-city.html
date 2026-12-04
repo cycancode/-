@@ -4634,7 +4634,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
   float n1 = fbm(p * 0.045);
   float n2 = vnoise(p * 1.7);
   float n3 = vnoise(p * 9.0);
-  vec3 col; float rough = 0.9; float wetAmt = 0.0; float pud = 0.0; vec3 emis = vec3(0.0);
+  vec3 col; float rough = 0.9; float wetAmt = 0.0; float pud = 0.0; float soak = 0.0; vec3 emis = vec3(0.0);
   float bump = 0.0; vec3 nOff = vec3(0.0);
   // sampled outside the branches so the mip level is well defined everywhere
   vec2 duv = p / 1.5;
@@ -4842,7 +4842,8 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       col = mix(vec3(gv), col, kw); rough = mix(0.86, rough, kw);
       // damp concrete dries unevenly: ragged, mottled edges and a lighter hand, not smooth rounded stains
       pud = smoothstep(0.68, 0.80, fbm(p * 0.13 + 3.0) + (vnoise(p * 3.7) - 0.5) * 0.10 + (vnoise(p * 11.0) - 0.5) * 0.05) * 0.5 * (1.0 - grate);
-      wetAmt = 0.8;
+      // in a downpour the slabs soak dark and take a sheen that mirrors the shopfronts (it was only damp before)
+      wetAmt = 0.92; soak = 1.0;
     }
   } else if (grid && park) {
     // ---------- Seattle Center ----------
@@ -5224,6 +5225,8 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
   pud *= uWet * wetAmt;
   pud = clamp(pud * (0.6 + 0.9 * uWet), 0.0, 1.0);
   col *= 1.0 - 0.38 * wet - 0.22 * pud;
+  // pale concrete soaks much darker than asphalt does, so a rain-wet walk is no longer a bright cream ribbon
+  col *= 1.0 - 0.30 * soak * smoothstep(0.5, 0.95, uWet);
   rough = mix(rough, 0.34, wet * 0.75);
   rough = mix(rough, 0.035, pud);
   bump *= 1.0 - pud;
@@ -5296,7 +5299,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
   }
   totalEmissiveRadiance += emis;
   // mirror-like only once it has actually rained; a merely damp street keeps its soft sky reflection
-  gSSR = max(clamp(wetAmt * step(0.9, wetAmt) * 0.30 + pud * 0.62, 0.0, 0.92) * smoothstep(0.42, 0.9, uWet) * smoothstep(900.0, 250.0, camD), lakeM * 0.7);
+  gSSR = max(clamp(wetAmt * step(0.9, wetAmt) * 0.30 + soak * 0.12 + pud * 0.62, 0.0, 0.92) * smoothstep(0.42, 0.9, uWet) * smoothstep(900.0, 250.0, camD), lakeM * 0.7);
 }
 `});let o=new yt(v,l);return o.receiveShadow=!0,o.frustumCulled=!1,o}var $n=r=>r-Math.floor(r);function xf(r,t){let e=$n(r*.1031),f=$n(t*.1031),n=$n(r*.1031),s=e*(f+33.33)+f*(n+33.33)+n*(e+33.33);return e+=s,f+=s,n+=s,$n((e+f)*n)}function xx(r,t){let e=$n(r*.1031),f=$n(t*.103),n=$n(r*.0973),s=e*(f+33.33)+f*(n+33.33)+n*(e+33.33);return e+=s,f+=s,n+=s,[$n((e+f)*n),$n((e+n)*f)]}function hx(r,t){let e=Math.floor(r),f=Math.floor(t),n=r-e,s=t-f,a=n*n*(3-2*n),i=s*s*(3-2*s),v=xf(e,f),l=xf(e+1,f),o=xf(e,f+1),d=xf(e+1,f+1);return(v+(l-v)*a)*(1-i)+(o+(d-o)*a)*i}function ua(r,t){let e=0,f=.5;for(let n=0;n<3;n++)e+=f*hx(r,t),r=r*2.03+17.1,t=t*2.03+9.3,f*=.5;return e}var Sn=(r,t,e)=>{let f=Math.min(1,Math.max(0,(e-r)/(t-r)));return f*f*(3-2*f)},C2=-960,mx=(r,t)=>Math.max(Math.max(-20-r,r-815),Math.max(C2-15-t,t-1695));function ji(r,t){let e=150*Sn(0,500,mx(r,t));return[r+(ua(r*.0016+3,t*.0016+3)-.5)*e,t+(ua(r*.0016+19,t*.0016+19)-.5)*e]}var A2=(r,t)=>r>-11.5&&r<811.5&&t>-971.5&&t<1691.5,T8=(r,t)=>Math.min(Math.abs(((r+50)%100+100)%100-50),Math.abs(((t-C2+60)%120+120)%120-60)),j8=(r,t)=>Sn(1740,1900,t)*(r<=950?1:0)*(r>=-20?1:0),W8=[[.78,.77,.73],[.62,.64,.62],[.7,.66,.56],[.46,.52,.56],[.52,.57,.48],[.8,.74,.62],[.42,.4,.38],[.66,.5,.4]];function Q2(r,t,e){let f=Math.hypot(r-400,t-500),n=e(r,t);if(Sn(5600,2300,f+1500*(ua(r*6e-4+5,t*6e-4+5)-.5))*Sn(260,110,n)*Sn(1.5,4.5,n)<.3)return!0;let[a,i]=ji(r,t);if(T8(a,i)<9.5)return!1;let v=j8(r,t)>.5,l=v?40:20,o=v?48:24,d=v?0:12,u=$n(a/l)-.5,P=$n((i-d)/o)-.5;return!(Math.abs(u)<(v?.46:.4)&&Math.abs(P)<(v?.45:.38))}function yx(r=4200){let t=[];for(let n of[!1,!0]){let s=n?40:20,a=n?48:24;for(let i=Math.floor((500-r-200)/a);i<=Math.ceil((500+r+200)/a);i++)for(let v=Math.floor((400-r-200)/s);v<=Math.ceil((400+r+200)/s);v++){let l=(v+.5)*s,o=(i+.5)*a+(n?0:12);if((l-400)**2+(o-500)**2>(r+150)**2||n&&!(o>1700&&l<990&&l>-60))continue;let d=l,u=o;for(let mt=0;mt<6;mt++){let[rt,dt]=ji(d,u);d+=l-rt,u+=o-dt}let[P,z]=ji(d,u);if(Math.abs(P-l)>.5||Math.abs(z-o)>.5||A2(d,u)||p3(d,u,24))continue;let b=j8(d,u);if(b>.5!==n)continue;let c=ht(d,u),p=Math.hypot(d-400,u-500);if(Sn(5600,2300,p+1500*(ua(d*6e-4+5,u*6e-4+5)-.5))*Sn(260,110,c)*Sn(1.5,4.5,c)<.65||p>r)continue;let h=xf(v,i);if(h<.2-b*.1)continue;let x=Math.floor((l+50)/100),V=Math.floor((o-C2+60)/120),q=xf(x+17,V+17),W=q<.1&&!n,H=q>=.1&&q<.17;if(W||H)continue;let m=q>=.17&&q<.24&&!n,y=xx(v+5,i+5),T=n?.42:.24+.12*y[0],w=n?.4:.22+.12*y[1],N=T*2*s,k=w*2*a,U=!0;for(let[mt,rt]of[[-1,-1],[1,-1],[-1,1],[1,1],[0,0]])if(T8(l+mt*N/2,o+rt*k/2)<9){U=!1;break}if(!U)continue;let Z=Tn,E=[Z(d-N/2,u-k/2),Z(d+N/2,u-k/2),Z(d-N/2,u+k/2),Z(d+N/2,u+k/2),Z(d,u)],F=Math.min(...E);if(Math.max(...E)-F>6)continue;let M=ua(d*.0011+61,u*.0011+61),Y=M<.42?[.09,.09,.1]:M<.52?[.3,.14,.1]:M<.62?[.22,.22,.23]:[.24,.18,.12],j=xf(v+7,i+7)*.55,B=.85+.3*xf(v+11,i+11);if(Y=Y.map((mt,rt)=>(mt+([.27,.24,.21][rt]-mt)*j)*B),m&&(Y=[.3,.3,.31].map(mt=>mt*(.9+.2*xf(v+3,i+3)))),n){let mt=xf(v+3,i+3);Y=[.34+(.16-.34)*mt,.35+(.2-.35)*mt,.36+(.24-.36)*mt]}let I=m||n,_=W8[Math.floor(xf(v+13,i+13)*W8.length)],pt=n?7+5*h:m?4.5+2*h:(h>.75?5.6:3)+.6*xf(v+21,i+21),nt=xf(v+1,i+1)>.5;t.push({x:d,z:u,y:F,w:N,d:k,wallH:pt,roofH:I?.35:Math.min(N,k)*(.28+.12*xf(v+31,i+31)),ridgeZ:nt,rc:Y,sid:n?[.55,.54,.52]:m?[.62,.58,.52]:_,flat:I})}}return t}function Vx(){let t=[-.56,0,-.56,.56,0,-.56,0,1,-.56,.56,0,.56,-.56,0,.56,0,1,.56,-.56,0,-.56,0,1,-.56,0,1,.56,-.56,0,-.56,0,1,.56,-.56,0,.56,.56,0,-.56,.56,0,.56,0,1,.56,.56,0,-.56,0,1,.56,0,1,-.56],e=new te;return e.setAttribute("position",new Mt(t,3)),e.computeVertexNormals(),e}function qx(){let t=.14000000000000007,e=[-.56,0,-.56,0,1,-t,.56,0,-.56,.56,0,.56,0,1,t,-.56,0,.56,-.56,0,-.56,-.56,0,.56,0,1,t,-.56,0,-.56,0,1,t,0,1,-t,.56,0,-.56,0,1,-t,0,1,t,.56,0,-.56,0,1,t,.56,0,.56],f=new te;return f.setAttribute("position",new Mt(e,3)),f.computeVertexNormals(),f}function w8(){let r=new Et,t=yx();if(r.userData.count=t.length,!t.length)return r;let e=St(new Ut({color:16777215,roughness:.85}),{vertPars:"varying vec4 vHouse;",vert:"vHouse = vec4((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, length(instanceMatrix[1].xyz));",fragPars:"varying vec4 vHouse;",frag:`
       // windows in rows on each storey, a door's worth of gap now and then; lit at night, window by window

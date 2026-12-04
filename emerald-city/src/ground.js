@@ -135,7 +135,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
   float n1 = fbm(p * 0.045);
   float n2 = vnoise(p * 1.7);
   float n3 = vnoise(p * 9.0);
-  vec3 col; float rough = 0.9; float wetAmt = 0.0; float pud = 0.0; vec3 emis = vec3(0.0);
+  vec3 col; float rough = 0.9; float wetAmt = 0.0; float pud = 0.0; float soak = 0.0; vec3 emis = vec3(0.0);
   float bump = 0.0; vec3 nOff = vec3(0.0);
   // sampled outside the branches so the mip level is well defined everywhere
   vec2 duv = p / 1.5;
@@ -343,7 +343,8 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       col = mix(vec3(gv), col, kw); rough = mix(0.86, rough, kw);
       // damp concrete dries unevenly: ragged, mottled edges and a lighter hand, not smooth rounded stains
       pud = smoothstep(0.68, 0.80, fbm(p * 0.13 + 3.0) + (vnoise(p * 3.7) - 0.5) * 0.10 + (vnoise(p * 11.0) - 0.5) * 0.05) * 0.5 * (1.0 - grate);
-      wetAmt = 0.8;
+      // in a downpour the slabs soak dark and take a sheen that mirrors the shopfronts (it was only damp before)
+      wetAmt = 0.92; soak = 1.0;
     }
   } else if (grid && park) {
     // ---------- Seattle Center ----------
@@ -725,6 +726,8 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
   pud *= uWet * wetAmt;
   pud = clamp(pud * (0.6 + 0.9 * uWet), 0.0, 1.0);
   col *= 1.0 - 0.38 * wet - 0.22 * pud;
+  // pale concrete soaks much darker than asphalt does, so a rain-wet walk is no longer a bright cream ribbon
+  col *= 1.0 - 0.30 * soak * smoothstep(0.5, 0.95, uWet);
   rough = mix(rough, 0.34, wet * 0.75);
   rough = mix(rough, 0.035, pud);
   bump *= 1.0 - pud;
@@ -797,7 +800,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
   }
   totalEmissiveRadiance += emis;
   // mirror-like only once it has actually rained; a merely damp street keeps its soft sky reflection
-  gSSR = max(clamp(wetAmt * step(0.9, wetAmt) * 0.30 + pud * 0.62, 0.0, 0.92) * smoothstep(0.42, 0.9, uWet) * smoothstep(900.0, 250.0, camD), lakeM * 0.7);
+  gSSR = max(clamp(wetAmt * step(0.9, wetAmt) * 0.30 + soak * 0.12 + pud * 0.62, 0.0, 0.92) * smoothstep(0.42, 0.9, uWet) * smoothstep(900.0, 250.0, camD), lakeM * 0.7);
 }
 `,
   });

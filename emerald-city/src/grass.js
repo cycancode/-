@@ -15,7 +15,7 @@ const PARK = { x0: 211.5, x1: 488.5, z0: -228.5, z1: 108.5 };
 const N = { x: 350, z: -70 }, FOUNT = { x: 285, z: 30 };
 // Queen Anne's front and back yards: inside the street grid, north of the slope's foot (z < YARD_Z), clear of the sidewalks
 const YARD_Z = -365, GRID = { x0: -11.5, x1: 811.5, z0: -971.5, z1: 1691.5 };
-const KPAD = { x0: 121, x1: 179, z0: -697.5, z1: -673.5 };     // Kerry Park's terrace: paved, no blades
+const KPAD = { x0: 121, x1: 179, z0: -697.5, z1: -678.6 };     // Kerry Park's terrace (its rail stands at z -679.1): paved, no blades
 const roadD = (x, z) => Math.min(Math.abs(((x + 50) % 100 + 100) % 100 - 50), Math.abs(((z + 960 + 60) % 120 + 120) % 120 - 60));
 const inPark = (x, z) => x + 1 > PARK.x0 && x < PARK.x1 && z + 1 > PARK.z0 && z < PARK.z1;
 const yardZone = (x, z) => x > GRID.x0 && x < GRID.x1 && z > GRID.z0 && z < YARD_Z && !inPark(x, z);

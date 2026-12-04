@@ -347,6 +347,22 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
         float jd = min(ed.x, ed.y);
         float silt = (1.0 - smoothstep(0.0, 0.09 + 0.06 * vnoise(p * 3.1), jd)) * (0.5 + 0.5 * vnoise(p * 1.7 + 9.0));
         col *= 1.0 - 0.22 * silt * nearS;
+        // Seattle concrete is never clean: the joints grow a line of moss, thickest on the shaded side by the lawns and
+        // away from the walking line, and the slabs carry the grey-brown bloom of years of rain run off the planting strip
+        float side = smoothstep(9.2, 10.9, dRoad);
+        float mossJ = (1.0 - smoothstep(0.0, 0.035 + 0.05 * vnoise(p * 5.3 + 1.0), jd)) * smoothstep(0.30, 0.65, vnoise(p * 0.9 + 4.0) * 0.7 + side * 0.45);
+        col = mix(col, col * vec3(0.55, 0.68, 0.40), mossJ * smoothstep(50.0, 8.0, camD) * 0.85);
+        float bloom = smoothstep(0.35, 0.75, fbm(p * vec2(0.55, 0.22) + 21.0) + 0.25 * side);
+        col *= mix(vec3(1.0), vec3(0.80, 0.80, 0.77), bloom);
+        col *= 0.88;
+        // a settled slab now and then is cracked across: a wandering hairline from edge to edge
+        float hasCrk = step(0.82, hash21(sc + 61.0));
+        float cAx = step(0.5, hash21(sc + 71.0));
+        float cu = mix(sf.x, sf.y, cAx), cv = mix(sf.y, sf.x, cAx);
+        float cLine = 0.25 + 0.5 * hash21(sc + 83.0) + 0.12 * (vnoise(vec2(cu * 6.0, sc.x + sc.y * 3.0)) - 0.5) + 0.25 * (cu - 0.5) * (hash21(sc + 91.0) - 0.5);
+        float cw = 0.004 + 0.003 * vnoise(vec2(cu * 9.0, 3.0));
+        float crack = hasCrk * (1.0 - smoothstep(cw, cw + sfw * 0.7, abs(cv - cLine) * 1.6)) * smoothstep(0.004, 0.0, sfw * 0.08);
+        col *= 1.0 - 0.55 * crack * nearS;
         // chipped corners where four slabs meet
         vec2 cd = min(sf, 1.0 - sf) * 1.6;
         float chip = (1.0 - smoothstep(0.035, 0.05, length(cd) - 0.04 * hash21(sc + floor(sf + 0.5) * 3.7 + 11.0))) * step(0.55, hash21(sc + floor(sf + 0.5) + 17.0));
@@ -365,7 +381,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
         vec2 gc = floor(p * 2.2), gq = fract(p * 2.2);
         vec2 go = hash22(gc + 40.0) * 0.6 + 0.2;
         // thickest along the walking line down the middle of the walk and in clusters (bus stops, doorways, benches)
-        float gDens = 0.12 + 0.55 * exp(-pow((dRoad - 9.6) / 0.9, 2.0)) * (0.35 + 0.9 * smoothstep(0.4, 0.75, vnoise(p * 0.12 + 7.0)));
+        float gDens = mix(0.03, 0.12, smoothstep(-200.0, 300.0, p.y)) + mix(0.15, 0.55, smoothstep(-200.0, 300.0, p.y)) * exp(-pow((dRoad - 9.6) / 0.9, 2.0)) * (0.35 + 0.9 * smoothstep(0.4, 0.75, vnoise(p * 0.12 + 7.0)));
         float gr = (0.025 + 0.045 * hash21(gc + 3.0)) * step(1.0 - gDens, hash21(gc + 9.0));
         float gfw = fwidth(p.x) * 2.2 + 1e-4;
         float gum = 1.0 - smoothstep(gr - gfw, gr + gfw, length(gq - go));

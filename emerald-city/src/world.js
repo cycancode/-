@@ -99,7 +99,11 @@ export function H(x, z) {
   // Elliott Bay
   // Elliott Bay; south of the port the shore swings away west, so the road to Rainier is dry land
   // ...and north of the seawall it bends west round Interbay to the Magnolia bluff, with a ragged natural shore
-  const sea = 1 - smoothstep(-40, -31, x + smoothstep(2500, 5600, z) * 11000 + northShore(z));
+  // where the land behind the shore stands high (Magnolia, the bluffs past Interbay) it comes down to the water as a
+  // bluff a few tens of metres deep, steep here, slumped gentler there, not as one sheer wall the length of the coast
+  const sx = x + smoothstep(2500, 5600, z) * 11000 + northShore(z);
+  const bluffW = Math.max(0, h - 10) * (1.1 + 2.2 * fbm(z * 0.0035 + 3, x * 0.0005 + 9.1, 3));
+  const sea = 1 - smoothstep(-40 - bluffW, -31, sx);
   if (sea > 0) {
     h = lerp(h, -22, sea);
     const west = smoothstep(-4600, -6800, x);

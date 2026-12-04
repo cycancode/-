@@ -28,9 +28,26 @@ export function createBaseKit(placements) {
           // behind the glass, a shop: one of the painted interiors, picked per bay, lit warm
           vec3 gn = normalize(vWNrm); float along = abs(gn.x) > abs(gn.z) ? vWPos.z * sign(gn.x) : -vWPos.x * sign(gn.z);
           float bay = floor(along / 6.0), cell = hash21(vec2(bay, floor(vWPos.y / 50.0)) + 3.0), id = floor(cell * 7.999);
-          vec2 iuv = vec2((mod(id, 4.0) + clamp(fract(along / 6.0), 0.02, 0.98)) * 0.25, 0.5 - floor(id / 4.0) * 0.5 + clamp((vWPos.y - vBase) / 4.2, 0.01, 0.99) * 0.39);
+          // the shop is a room behind the glass, not a picture on it: trace the view ray into the room (5 m deep,
+          // 4.2 m high, open along the frontage so neighbouring bays read as one shop) and shade what it meets: the
+          // painted interior on the back wall, the floor, or the lit ceiling
+          vec3 aDir = abs(gn.x) > abs(gn.z) ? vec3(0.0, 0.0, sign(gn.x)) : vec3(-sign(gn.z), 0.0, 0.0);
+          vec3 vv = normalize(vWPos - cameraPosition);
+          float va = dot(vv, aDir), vy = vv.y, vz = max(dot(vv, -gn), 0.04);
+          float ry = clamp(vWPos.y - vBase, 0.0, 4.2);
+          float tB = 5.0 / vz, tF = vy < 0.0 ? ry / max(-vy, 1e-4) : (4.2 - ry) / max(vy, 1e-4);
+          float tH = min(tB, tF);
+          float hA = along + va * tH, hY = ry + vy * tH, dep = tH * vz;
+          float hid = floor(hash21(vec2(floor(hA / 6.0), floor(vWPos.y / 50.0)) + 3.0) * 7.999);
+          vec2 iuv = vec2((mod(hid, 4.0) + clamp(fract(hA / 6.0), 0.02, 0.98)) * 0.25, 0.5 - floor(hid / 4.0) * 0.5 + clamp(hY / 4.2, 0.01, 0.99) * 0.39);
           vec3 shop = texture2D(tShops, iuv).rgb;
-          totalEmissiveRadiance += shop * (0.20 + 0.55 * uNight) * (0.75 + 0.5 * cell);
+          if (tF < tB) {
+            vec3 avg = texture2D(tShops, vec2((mod(hid, 4.0) + 0.5) * 0.25, 0.5 - floor(hid / 4.0) * 0.5 + 0.2), 5.0).rgb;
+            shop = vy < 0.0 ? avg * 0.5 * (0.85 + 0.3 * step(0.5, fract(hA * 0.8) + 0.0 * dep))     // floor boards
+                            : avg * 0.55 + vec3(0.55, 0.50, 0.42) * step(0.55, fract(hA / 2.0)) * step(0.5, fract(dep / 1.8));   // ceiling panels
+          }
+          shop *= 1.0 - 0.3 * smoothstep(0.5, 5.0, dep);                          // light falls off toward the back
+          totalEmissiveRadiance += shop * (0.18 + 0.45 * uNight) * (0.75 + 0.5 * cell);
           gEnvOcc = 0.6;`, key: 'baseglass', uniforms: { tShops: { value: shopAtlas() } },
         vertPars: `flat varying float vBase;`, vert: `vBase = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;`, fragPars: `uniform sampler2D tShops; flat varying float vBase;`,
       } : {

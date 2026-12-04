@@ -5558,11 +5558,11 @@ float treeLamp(vec3 w, float gy){
       vec3 vd = normalize(vWPos - cameraPosition);
       totalEmissiveRadiance += diffuseColor.rgb * uLightCol * pow(max(dot(vd, uLightDir), 0.0), 2.5) * 0.4;
       gAmbOcc = mix(0.5, 0.95, smoothstep(-0.6, 0.8, ny)); gEnvOcc = 0.25;`,key:"canopylod"}),z=[[.24,.13,.04],[.25,.08,.04],[.2,.19,.06]];for(let[b,c,p]of[[d,a,!1],[u,i,!0]]){if(!c.length)continue;let X=new je(b,P,c.length);c.forEach(([h,x,q,V],W)=>{o.makeRotationY(r()*6.283).scale(new D(V,V*(.85+r()*.35),V)).setPosition(h,x-.3,q),X.setMatrixAt(W,o);let H=.8+r()*.4,m=r(),y=p?[.045,.08,.05]:m<.06?z[0]:m<.1?z[1]:m<.15?z[2]:[.068,.108,.038];X.setColorAt(W,l.setRGB(y[0]*H,y[1]*H,y[2]*H))}),X.castShadow=!1,X.receiveShadow=!1,X.frustumCulled=!1,v.add(..._n(X,2e3))}return v.userData.count=a.length+i.length,v}function J8(r,t){let e=(o,l)=>{let d=Math.sin(o*127.1+l*311.7)*43758.5453;return d-Math.floor(d)},n=Math.floor(r),f=Math.floor(t),s=r-n,a=t-f,i=s*s*(3-2*s),v=a*a*(3-2*a);return(e(n,f)*(1-i)+e(n+1,f)*i)*(1-v)+(e(n,f+1)*(1-i)+e(n+1,f+1)*i)*v}var I8=()=>new me({uniforms:{...ee,uPeak:{value:Pe.h},uHazeK:{value:1}},vertexShader:`
-    varying vec3 vW; varying vec3 vN; varying float vH; varying float vCv;
+    varying vec3 vW; varying vec3 vN; varying float vH; varying float vCv; varying float vZoom;
     attribute float aH; attribute float aCv;
-    void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vH = aH; vCv = aCv;
+    void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vH = aH; vCv = aCv; vZoom = projectionMatrix[1][1] / 1.8;
       gl_Position = projectionMatrix * viewMatrix * w; }`,fragmentShader:`
-    varying vec3 vW; varying vec3 vN; varying float vH; varying float vCv;
+    varying vec3 vW; varying vec3 vN; varying float vH; varying float vCv; varying float vZoom;
     uniform float uPeak, uHazeK;
     ${Pr}
     // quintic value noise: smooth second derivative, so close-up shading has no lattice creases
@@ -5577,6 +5577,9 @@ float treeLamp(vec3 w, float gy){
       float h = vH;                       // 0..1 of summit height
       float slope = 1.0 - n.y;
       vec3 toCam = cameraPosition - vW; float cd = length(toCam); vec3 vdir = toCam / cd;
+      // detail is chosen by how large the mountain is on screen, not by how far away it is: through a long lens from
+      // across the Sound the glaciers, cleavers and crevasse fields are as big in frame as they are from a few km off
+      cd /= max(vZoom, 1.0);
       float macro = smoothstep(9000.0, 1500.0, cd), nearK = smoothstep(3500.0, 250.0, cd), closeK = smoothstep(500.0, 40.0, cd);
       float dn = fbm(p * 0.0022);
       float fine = vnoise(p * 0.02);

@@ -9,12 +9,12 @@ import { firInstances } from './foliage.js';
 const mountainMat = () => new THREE.ShaderMaterial({
   uniforms: { ...U, uPeak: { value: RAINIER.h }, uHazeK: { value: 1 } },
   vertexShader: /* glsl */ `
-    varying vec3 vW; varying vec3 vN; varying float vH; varying float vCv;
+    varying vec3 vW; varying vec3 vN; varying float vH; varying float vCv; varying float vZoom;
     attribute float aH; attribute float aCv;
-    void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vH = aH; vCv = aCv;
+    void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vH = aH; vCv = aCv; vZoom = projectionMatrix[1][1] / 1.8;
       gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader: /* glsl */ `
-    varying vec3 vW; varying vec3 vN; varying float vH; varying float vCv;
+    varying vec3 vW; varying vec3 vN; varying float vH; varying float vCv; varying float vZoom;
     uniform float uPeak, uHazeK;
     ${ATM_GLSL}
     // quintic value noise: smooth second derivative, so close-up shading has no lattice creases
@@ -29,6 +29,9 @@ const mountainMat = () => new THREE.ShaderMaterial({
       float h = vH;                       // 0..1 of summit height
       float slope = 1.0 - n.y;
       vec3 toCam = cameraPosition - vW; float cd = length(toCam); vec3 vdir = toCam / cd;
+      // detail is chosen by how large the mountain is on screen, not by how far away it is: through a long lens from
+      // across the Sound the glaciers, cleavers and crevasse fields are as big in frame as they are from a few km off
+      cd /= max(vZoom, 1.0);
       float macro = smoothstep(9000.0, 1500.0, cd), nearK = smoothstep(3500.0, 250.0, cd), closeK = smoothstep(500.0, 40.0, cd);
       float dn = fbm(p * 0.0022);
       float fine = vnoise(p * 0.02);

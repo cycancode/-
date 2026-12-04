@@ -101,7 +101,8 @@ export function treeGeometries() {
   const R = rng(77);
   // ---------- broadleaf ----------
   const bark = new MB({ color: 3 }); bark.set('color', 0.085, 0.066, 0.052);
-  // each limb starts a little inside its parent so no wedge of daylight shows at the joint
+  // each limb starts a little inside its parent so no wedge of daylight shows at the joint; limbs get enough sides that
+  // a bough a few metres off is round, not a strip of facets
   const limb = (a, b, r0, r1, seg = 7) => { const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], l = Math.hypot(dx, dy, dz) || 1, o = 0.06 / l; bark.tube([a[0] - dx * o, a[1] - dy * o, a[2] - dz * o], b, r0, seg, r1); };
   // root flare, then a trunk round enough to stand next to
   limb([0, -0.3, 0], [0.01, 0.28, 0], 0.40, 0.275, 16); limb([0.01, 0.28, 0], [0.06, 1.6, 0.02], 0.275, 0.2, 16); limb([0.06, 1.6, 0.02], [0.14, 3.5, -0.04], 0.2, 0.15, 14);
@@ -116,15 +117,15 @@ export function treeGeometries() {
     const pt = (out, up) => [b0[0] + ca * out, b0[1] + up, b0[2] + sa * out];
     const bm = pt(len * 0.22, len * (0.42 - h * 0.1)), b1 = pt(len * 0.55, len * (0.68 - h * 0.12) + R() * 0.2);
     const b2 = pt(len * 0.98, len * (0.82 - h * 0.2) + 0.25 + R() * 0.3);
-    limb(b0, bm, r0, r0 * 0.78, 7); limb(bm, b1, r0 * 0.78, r0 * 0.55, 7); limb(b1, b2, r0 * 0.55, 0.025, 6); forks.push(b1, b2);
+    limb(b0, bm, r0, r0 * 0.78, 11); limb(bm, b1, r0 * 0.78, r0 * 0.55, 10); limb(b1, b2, r0 * 0.55, 0.025, 8); forks.push(b1, b2);
     const a2 = a + (R() < 0.5 ? -1 : 1) * (0.7 + R() * 0.6), b3 = [b1[0] + Math.cos(a2) * 1.15, b1[1] + 0.75 + R() * 0.3, b1[2] + Math.sin(a2) * 1.15];
     const b3m = [(b1[0] + b3[0]) / 2 + Math.cos(a2) * 0.1, (b1[1] + b3[1]) / 2 + 0.12, (b1[2] + b3[2]) / 2 + Math.sin(a2) * 0.1];
-    limb(b1, b3m, r0 * 0.42, r0 * 0.3, 6); limb(b3m, b3, r0 * 0.3, 0.015, 5); forks.push(b3);
+    limb(b1, b3m, r0 * 0.42, r0 * 0.3, 8); limb(b3m, b3, r0 * 0.3, 0.015, 6); forks.push(b3);
     // and a few twigs off the outer half, into the leaf mass
     for (let k = 0; k < 2; k++) { const f = 0.6 + k * 0.25, q = [b1[0] + (b2[0] - b1[0]) * f, b1[1] + (b2[1] - b1[1]) * f, b1[2] + (b2[2] - b1[2]) * f], at = a + (k ? 1 : -1) * (0.9 + R() * 0.5);
       limb(q, [q[0] + Math.cos(at) * 0.7, q[1] + 0.45 + R() * 0.3, q[2] + Math.sin(at) * 0.7], 0.022, 0.008, 4); }
   }
-  limb([0.14, 3.5, -0.04], [0.2, 6.4, 0.05], 0.13, 0.04); forks.push([0.2, 6.4, 0.05]);
+  limb([0.14, 3.5, -0.04], [0.2, 6.4, 0.05], 0.13, 0.04, 11); forks.push([0.2, 6.4, 0.05]);
   const leaf = new MB({ color: 3 });
   // the crown is a handful of leaf masses, each borne on a limb tip, not one ball: every mass shades as its own
   // rounded form (normals blended between the mass and the whole crown), darkens underneath and inside, and
@@ -280,7 +281,13 @@ export function treeMaterials() {
           if (vMapUv.x > 0.5) {
             vec3 gN = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
             er -= (1.0 - smoothstep(0.1, 0.42, abs(dot(gN, vd)))) * 0.75;
-          }` : ''}
+          }` : `
+          // a leaf card turned edge-on smears its leaves into streaks along the view: let it shrink away as it turns
+          // (only near the camera, where a streak is wide enough to see; the crown is many cards at other angles)
+          {
+            vec3 gN = normalize(cross(dFdx(vWPos), dFdy(vWPos)));
+            er -= (1.0 - smoothstep(0.08, 0.35, abs(dot(gN, vd)))) * 0.7 * smoothstep(30.0, 8.0, cdist);
+          }`}
           float ew = max(fwidth(sampledDiffuseColor.a), 0.02);
           diffuseColor.a = min(diffuseColor.a, smoothstep(0.36 - ew, 0.36 + ew, er));
           if (diffuseColor.a < 0.02) discard;
@@ -309,6 +316,12 @@ export function treeMaterials() {
       tex = mix(tex, 0.5, smoothstep(0.08, 0.3, fw3));
       float plate = vnoise(floor(bq * vec2(1.0, 1.0)) + 3.0);                 // each plate weathered its own shade
       float ridge = 1.0 - max(furrow, split * 0.6);
+      // the furrows are laid out round a vertical trunk; on a thin, leaning limb they wrap round it as rings and the
+      // bough reads as rope. Thin bark is smooth: estimate the radius from how fast the normal turns per metre
+      // (curvature = 1 / r) and calm the furrows away on anything thinner than a wrist
+      float kc = length(fwidth(vWNrm)) / max(length(fwidth(vWPos)), 1e-5);
+      float thinB = smoothstep(5.5, 9.0, kc);
+      ridge = mix(ridge, 0.9, thinB); tex = mix(tex, 0.5, thinB * 0.7); furrow *= 1.0 - thinB;
       float gr = triDetail(vWPos, normalize(vWNrm), 0.55).a;
       diffuseColor.rgb *= (0.30 + 0.85 * ridge) * (0.78 + 0.44 * tex) * (0.75 + 0.5 * plate) * (0.8 + 0.4 * gr) * 1.9;
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.16, 0.14), 0.25 * smoothstep(0.6, 0.85, plate) * ridge);   // pale lichen-grey plates

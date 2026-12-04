@@ -148,6 +148,20 @@ const FACADE_FRAG = /* glsl */ `
     // weathering + contact darkening on the solid parts
     wall *= 0.86 + 0.20 * streak;
     wall *= mix(0.72, 1.0, smoothstep(0.0, 7.0, v));
+    // masonry and precast weather in streaks: rain sheets off every sill and carries soot down in narrow runs under
+    // the window above, and off the parapet coping in longer ones; the piers between stay paler
+    if (style > 0.5 && style < 3.5 && !store) {
+      float dS = fy < lo.y ? (lo.y - fy) * floorH : fy > hi.y ? (1.0 - fy + lo.y) * floorH : 1e3;
+      float under = smoothstep(lo.x - 0.02, lo.x + 0.04, fx) * smoothstep(hi.x + 0.02, hi.x - 0.04, fx);
+      float cols = smoothstep(0.35, 0.75, vnoise(vec2(u * 6.5, seed + fl * 0.37)) * 0.7 + vnoise(vec2(u * 23.0, seed)) * 0.3);
+      float L = 0.35 + 1.3 * hash21(vec2(floor(u * 4.0), fl) + seed);
+      float drip = under * cols * exp(-dS / L) * (fy > hi.y ? step(fl + 1.0, floor((vTop - g0) / floorH)) : 1.0);
+      float fromTop = max(vTop - v, 0.0);
+      float runs = smoothstep(0.40, 0.80, vnoise(vec2(u * 1.7, seed * 3.0)) * 0.65 + vnoise(vec2(u * 8.0, seed + 5.0)) * 0.35);
+      float coping = runs * exp(-fromTop / (1.2 + 5.0 * vnoise(vec2(u * 0.8, seed + 9.0)))) + 0.35 * exp(-fromTop / 0.5);
+      float dirt = clamp(drip * 0.55 + coping * 0.5, 0.0, 0.7) * (1.0 - glass) * mix(0.35, 1.0, near);
+      wall *= 1.0 - dirt * 0.55;
+    }
 
     // ---------- glass ----------
     vec3 gcol = (style > 4.5 ? vec3(0.16, 0.20, 0.24) : vGlass) * (0.82 + 0.36 * h2);

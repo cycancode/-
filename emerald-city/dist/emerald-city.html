@@ -5871,12 +5871,21 @@ ${ur}
           winOn = mix(winOn, 0.32, smoothstep(0.25, 0.8, max(fwidth(wc.y), fwc)));
           float wx = smoothstep(0.18, 0.32, fract(wc.x)) * (1.0 - smoothstep(0.68, 0.82, fract(wc.x)));
           float win = winOn * mix(wx, 0.5, smoothstep(0.12, 0.4, fwc)) * 1.6;
-          float lamps = exp(-max(yy - 4.0, 0.0) / 3.0) * step(0.0, yy) * smoothstep(0.35, 0.8, vnoise(vec2(zz * 0.06, 7.0)));
+          // a lamp's column on water is as long as the waves are steep: every facet tilted a few degrees toward the
+          // light flashes it, so the farther the shore the taller the band of reflected heights that still catch it
+          // (from a plane the waterfront lights pour long gold columns across the bay, not a thin line at the wall)
+          float tol = 3.0 + tS * (0.05 + 0.10 * wind);
+          float lamps = exp(-max(yy - 4.0, 0.0) / tol) * sqrt(3.0 / tol) * step(0.0, yy) * smoothstep(0.35, 0.8, vnoise(vec2(zz * 0.06, 7.0)));
+          lamps *= 0.2 + 1.4 * smoothstep(0.35, 0.8, vnoise(vec2(vW.x * 0.45, vW.z * 0.12) + vec2(t * 0.4, 0.0)));     // broken across by the swell
           // right under the eye the screen-space pass mirrors the real waterfront, so the traced stand-in fades out there
-          float lights = inCity * (win * under * 0.5 * smoothstep(15.0, 90.0, dist) + lamps * 1.2) * exp(-tS / 1200.0);
+          float lights = inCity * win * under * 0.5 * smoothstep(15.0, 90.0, dist) * exp(-tS / 1200.0);
+          // the facets that send a lamp to the eye are steep, so they reflect it at a grazing angle: far more than
+          // the flat-water Fresnel term would let through
+          float lampL = inCity * lamps * 1.2 * exp(-tS / 1500.0);
           // mostly warm; a cool office floor here and there (window by window, not whole districts of pale blue)
           vec3 lc = mix(vec3(1.0, 0.66, 0.34), vec3(0.80, 0.86, 0.95), step(0.82, hash21(floor(vec2(zz * 0.11, yy * 0.16)))) * 0.7);
           col += lc * lights * uNight * (0.12 + fres) * 0.45;
+          col += vec3(1.0, 0.70, 0.38) * lampL * uNight * (0.35 + 0.5 * fres) * 0.75;
         }
         col = applyFog(col, vW);
         // ask the reflection pass for the skyline, the ferry and the wheel, strongest at grazing angles

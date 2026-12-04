@@ -452,7 +452,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     float rn = vnoise(vec2(alongA * 0.5, vWPos.y * 0.8));
     float rk = resid * smoothstep(0.86, 0.81, gNb.y + 0.06 * rn) * (1.0 - kerryLawn * smoothstep(15.0, 16.0, dRoad));   // Kerry's own banks are lawn
     if (rk > 0.0) {
-      vec2 rq = vec2(alongA, vWPos.y * 1.35) / 0.95;
+      vec2 rq = vec2(alongA, vWPos.y * 1.2) / 1.1;
       vec2 ri = floor(rq), rf = fract(rq);
       // additively weighted cells: a big boulder claims more of the wall than its neighbours and the joints between
       // them curve, so the wall reads as stacked rounded stones of mixed size, not as crazy paving
@@ -491,7 +491,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       stone = mix(stone, vec3(0.26, 0.26, 0.22), smoothstep(0.68, 0.85, vnoise(rq * 3.0 + 7.0)) * smoothstep(0.35, 0.75, vnoise(rq * 21.0 + 3.0)) * 0.35 * rAA * (1.0 - smoothstep(0.1, 0.25, rpx)));   // lichen
       // rounded boulders: occluded toward the joints, and (below) a real dome normal lit by the sun
       float rsz = 0.40 + rw + 0.12 * hash21(rid + 29.0);
-      stone *= mix(1.0, 0.55 + 0.45 * smoothstep(rsz * 1.15, rsz * 0.35, rD), rAA);       // rounded: the flanks turn away into shade
+      stone *= mix(1.0, 0.72 + 0.28 * smoothstep(rsz * 1.15, rsz * 0.45, rD), rAA);       // rounded: the flanks turn away into shade
       // rain runs down the face from the yard above: dark streaks under the joints
       stone *= 1.0 - 0.38 * smoothstep(0.55, 0.85, vnoise(vec2(alongA * 1.7, vWPos.y * 0.10 + 3.0))) * (0.6 + 0.4 * joint);
       stone *= mix(1.0, 0.62 + 0.38 * smoothstep(0.0, 0.35, edge), rAA);
@@ -507,7 +507,16 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       vec3 rT = faceX ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
       vec3 rB = normalize(vec3(0.0, 1.0, 0.0) - gNb * gNb.y + 1e-4);
       vec2 dome = clamp(-rd1 * vec2(1.0, 1.25) / rsz, -1.0, 1.0);
-      nOff = (rT * dome.x + rB * dome.y) * 1.1 * (1.0 - gap) * rAA * rk * (1.0 - spill);
+      // quarried basalt is blocky, not pillowy: each boulder shows two or three broken faces set at their own angles
+      // (split by a random line across the stone), with only a little rounding where the faces meet
+      vec2 sdir = normalize(hash22(rid + 71.0) - 0.5 + 1e-3);
+      float sideF = dot(-rd1, sdir) + 0.12 * (hash21(rid + 73.0) - 0.5);
+      vec2 tiltA = (hash22(rid + 61.0) - 0.5) * 1.3, tiltB = (hash22(rid + 67.0) - 0.5) * 1.3 + sdir * 0.35;
+      vec2 facet = mix(tiltA, tiltB, smoothstep(-0.03, 0.03, sideF));
+      float crease = 1.0 - smoothstep(0.0, 0.05 + rpx, abs(sideF));
+      stone *= mix(1.0, 0.78, crease * rAA);
+      vec2 fN = dome * 0.4 + facet;
+      nOff = (rT * fN.x + rB * fN.y) * (1.0 - gap) * rAA * rk * (1.0 - spill);
       slope *= 1.0 - rk;
       bump = mix(bump, 0.0, rk);
       rough = mix(rough, 0.92, rk); wetAmt = max(wetAmt, 0.7 * rk);

@@ -395,7 +395,8 @@ export function createTrees(yards) {
     if (r < 52 || Math.abs(r - 96) < 6 || Math.abs(nx) < 7 || Math.abs(nz) < 7 || (Math.abs(Math.abs(nx) - Math.abs(nz)) < 7 && r < 150) || Math.hypot(x - 285, z - 30) < 26) continue;
     if (R() < 0.32) put(con, x, z, lerp(0.6, 1.05, R()), GR); else put(dec, x, z, lerp(0.95, 1.6, R()), leaf());
   }
-  for (const y of yards) for (let t = 0; t < 2; t++) {
+  // Seattle's residential streets sit under their trees: seen from the air, a lot with one sapling reads as bare lawn
+  for (const y of yards) for (let t = 0; t < 4; t++) {
     const x = lerp(y.x0 + 1.5, y.x1 - 1.5, R()), z = lerp(y.z0 + 1.5, y.z1 - 1.5, R());
     if (insideCollider(x, z, 2.4)) continue;
     if (z > -640 && x < 320 && R() < 0.6) continue;     // keep the viewpoint's sightline clear

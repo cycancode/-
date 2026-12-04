@@ -116,32 +116,52 @@ export function createBridgeTraffic() {
       }
     }
   }
-  // a car in one unit box: a body up to 0.44, a glasshouse set back from the nose, wheels darkening the sills
+  // a car in one unit box, nose at +x: its side profile (bonnet, raked screen, roof, fastback) carried across the
+  // width, wheels in the arches; a truck is a cab and a box trailer. Scaled per instance to real size.
+  const toZ = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
+  const wheel = (cb, x, sx, sy) => { const w = new THREE.CylinderGeometry(1, 1, 1, 12); w.rotateX(Math.PI / 2); for (const z of [-0.47, 0.47]) cb.geo(w, new THREE.Matrix4().makeTranslation(x, sy, z).scale(new THREE.Vector3(sx, sy, 0.1))); };
   const cb = new MB({});
-  cb.box(0, 0.24, 0, 1, 0.40, 1);
-  cb.box(-0.06, 0.62, 0, 0.56, 0.36, 0.86);
-  cb.box(0.32, 0.08, 0.47, 0.17, 0.16, 0.08); cb.box(-0.32, 0.08, 0.47, 0.17, 0.16, 0.08);
-  cb.box(0.32, 0.08, -0.47, 0.17, 0.16, 0.08); cb.box(-0.32, 0.08, -0.47, 0.17, 0.16, 0.08);
-  const bodyGeo = cb.build();
-  const mat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.5 }), {
+  cb.matrix(toZ);
+  cb.prism([[-0.5, 0.13], [0.5, 0.13], [0.5, 0.30], [0.47, 0.40], [0.30, 0.46], [0.12, 0.50], [-0.04, 0.79], [-0.26, 0.81], [-0.42, 0.63], [-0.49, 0.50], [-0.5, 0.38]].map(([x, y]) => [x, y]), -0.46, 0.46, { bottom: true });
+  cb.matrix(null);
+  for (const x of [-0.31, 0.32]) wheel(cb, x, 0.072, 0.19);
+  const carGeo = cb.build();
+  const tb = new MB({});
+  tb.matrix(toZ);
+  tb.prism([[0.27, 0.13], [0.5, 0.13], [0.5, 0.55], [0.45, 0.78], [0.29, 0.80], [0.27, 0.80]], -0.45, 0.45, { bottom: true });
+  tb.prism([[-0.5, 0.17], [0.25, 0.17], [0.25, 1.0], [-0.5, 1.0]], -0.5, 0.5, { bottom: true });
+  tb.matrix(null);
+  for (const x of [-0.42, -0.3, 0.38]) wheel(tb, x, 0.04, 0.15);
+  const truckGeo = tb.build();
+  const mkMat = (truck) => patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.32, metalness: 0.5 }), {
     vertPars: 'varying vec3 vLoc;', vert: 'vLoc = position;', fragPars: 'varying vec3 vLoc;',
     frag: /* glsl */ `
-      // the car's own nose is +x: head lamps there, tail lamps at -x, glass band on the upper part
-      float glass = step(0.47, vLoc.y) * step(vLoc.y, 0.77) * (1.0 - step(0.9, abs(normalize(vWNrm).y)));
-      float tyre = step(vLoc.y, 0.16) * step(0.43, abs(vLoc.z));
+      vec3 Nc = normalize(vWNrm);
+      float side = 1.0 - step(0.85, abs(Nc.y));
+      ${truck
+        ? 'float glass = side * step(0.5, vLoc.y) * step(vLoc.y, 0.74) * step(0.29, vLoc.x) * step(abs(vLoc.z), 0.452);'
+        : 'float glass = side * step(0.505, vLoc.y) * step(vLoc.y, 0.78) * step(vLoc.x, 0.13) * step(-0.47, vLoc.x) * (1.0 - step(0.95, fract((vLoc.x + 0.47) / 0.3) ) * step(abs(vLoc.z), 0.44));'}
+      float tyre = step(abs(vLoc.z), 0.53) * step(0.455, abs(vLoc.z)) * step(vLoc.y, 0.38);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.02), tyre);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.035, 0.04), glass);
-      roughnessFactor = mix(roughnessFactor, 0.05, glass);
-      float lamps = step(0.24, vLoc.y) * step(vLoc.y, 0.38) * step(0.26, abs(vLoc.z));
-      float head = step(0.49, vLoc.x) * lamps, tail = step(vLoc.x, -0.49) * lamps;
-      totalEmissiveRadiance += vec3(1.0, 0.95, 0.85) * head * (0.4 + 6.0 * uNight) + vec3(1.0, 0.08, 0.04) * tail * (0.3 + 3.0 * uNight);`,
-    key: 'bridgecars',
+      ${truck ? 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.78, 0.76), step(vLoc.x, 0.26) * step(0.18, vLoc.y));' : ''}
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.025, 0.03, 0.035), glass);
+      diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.13, 0.17, vLoc.y)) * (1.0 - tyre);       // sills and bumpers darker
+      roughnessFactor = mix(roughnessFactor, 0.04, glass); metalnessFactor = mix(metalnessFactor, 0.2, glass + tyre);
+      float lampsF = step(0.27, vLoc.y) * step(vLoc.y, 0.37) * step(0.24, abs(vLoc.z)) * step(abs(vLoc.z), 0.44);
+      float lampsR = step(${truck ? '0.2' : '0.36'}, vLoc.y) * step(vLoc.y, ${truck ? '0.3' : '0.47'}) * step(0.22, abs(vLoc.z));
+      float head = step(0.49, vLoc.x) * lampsF, tail = step(vLoc.x, -0.49) * lampsR;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.8, 0.78), head);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.03, 0.02), tail);
+      totalEmissiveRadiance += vec3(1.0, 0.95, 0.85) * head * (0.2 + 6.0 * uNight) + vec3(1.0, 0.08, 0.04) * tail * (0.2 + 3.0 * uNight);`,
+    key: truck ? 'bridgetrucks' : 'bridgecars2',
   });
-  const im = new THREE.InstancedMesh(bodyGeo, mat, cars.length);
+  const nTruck = cars.filter((c) => c.truck).length;
+  const imC = new THREE.InstancedMesh(carGeo, mkMat(false), cars.length - nTruck), imT = new THREE.InstancedMesh(truckGeo, mkMat(true), Math.max(nTruck, 1));
+  imT.count = nTruck;
   const c = new THREE.Color();
-  cars.forEach((cr, i) => im.setColorAt(i, c.setRGB(cr.col[0], cr.col[1], cr.col[2])));
-  im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true;
-  group.add(im);
+  let ic = 0, it = 0;
+  for (const cr of cars) { cr.im = cr.truck ? imT : imC; cr.idx = cr.truck ? it++ : ic++; cr.im.setColorAt(cr.idx, c.setRGB(cr.col[0], cr.col[1], cr.col[2])); }
+  for (const im of [imC, imT]) { im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true; group.add(im); }
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const qa = new THREE.Quaternion().setFromAxisAngle(up, 0), qb = new THREE.Quaternion().setFromAxisAngle(up, Math.PI);
   return {
@@ -152,10 +172,10 @@ export function createBridgeTraffic() {
         const x = cr.dir > 0 ? cr.s.x0 - 300 + d : cr.s.x1 + 300 - d;
         const fi = (x - (cr.s.x0 - 300)) / 10, i0 = Math.max(0, Math.min(cr.yAt.length - 2, Math.floor(fi))), f = fi - i0;
         const y = cr.yAt[i0] * (1 - f) + cr.yAt[i0 + 1] * f;
-        if (cr.truck) sv.set(9, 3.6, 2.5); else sv.set(4.6, 1.75, 1.9);
-        m.compose(v.set(x, y + 0.25, cr.z), cr.dir > 0 ? qa : qb, sv); im.setMatrixAt(i, m);
+        if (cr.truck) sv.set(12, 3.8, 2.5); else sv.set(4.6, 1.75, 1.85);
+        m.compose(v.set(x, y + 0.05, cr.z), cr.dir > 0 ? qa : qb, sv); cr.im.setMatrixAt(cr.idx, m);
       });
-      im.instanceMatrix.needsUpdate = true;
+      imC.instanceMatrix.needsUpdate = true; imT.instanceMatrix.needsUpdate = true;
     },
   };
 }

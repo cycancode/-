@@ -69,7 +69,7 @@ export function createYards(placements) {
     const bx = p.x - f * 6.3, pw = lerp(3.2, 4.6, R()), pd = lerp(4, 6.5, R()), pz0 = p.z + (R() - 0.5) * 3;
     slab(Math.min(bx, bx - f * pw), pz0 - pd / 2, Math.max(bx, bx - f * pw), pz0 + pd / 2, 2);
     // garden shed, raised beds
-    if (R() < 0.42) {
+    if (R() < 0.42 && !p.cottage) {
       const sx = xB + f * lerp(2.4, 4.5, R()), sz = R() < 0.5 ? L.z0 + 2.6 : L.z1 - 2.6, y0 = Math.min(H(sx - 1.3, sz - 1.6), H(sx + 1.3, sz + 1.6)) - 0.1, w = 2.6, d = 3.2, h = 2.1;
       box(sx, sz, w, d, y0, h + 0.1, 5, -1);
       // pitched roof, ridge along z

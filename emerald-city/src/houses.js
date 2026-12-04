@@ -61,7 +61,7 @@ export function createHouses(placements, glows) {
       } : { frag: `gAmbOcc = 0.9; gEnvOcc = 0.5;`, key: 'housebody' });
       const m = new THREE.InstancedMesh(geometry, mat, list.length), mm = new THREE.Matrix4(), c = new THREE.Color();
       list.forEach((p, i) => {
-        mm.makeRotationY(p.rot).setPosition(p.x, p.y, p.z); m.setMatrixAt(i, mm);
+        const sc = p.s || 1; mm.makeRotationY(p.rot).scale(new THREE.Vector3(sc, sc, sc)).setPosition(p.x, p.y, p.z); m.setMatrixAt(i, mm);
         if (siding) { const k = PAINTS[p.paint % PAINTS.length]; m.setColorAt(i, c.setRGB(Math.min(1, k[0] * 1.2), Math.min(1, k[1] * 1.2), Math.min(1, k[2] * 1.2))); }      // the bake is a little under neutral: lift the paint
       });
       m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;     // glass too: the shells are hollow behind it, so without it a low sun shone through whole buildings
@@ -69,6 +69,6 @@ export function createHouses(placements, glows) {
     }
   });
   // porch lights
-  for (const p of placements) if (R() < 0.7) glows.push({ p: [p.x + Math.sin(p.rot) * 4.6, p.y + 2.5, p.z + Math.cos(p.rot) * 4.6], c: [2.2, 1.7, 1.0], s: 0.9 });
+  for (const p of placements) if (R() < 0.7) { const sc = p.s || 1; glows.push({ p: [p.x + Math.sin(p.rot) * 4.6 * sc, p.y + 2.5 * sc, p.z + Math.cos(p.rot) * 4.6 * sc], c: [2.2, 1.7, 1.0], s: 0.9 * sc }); }
   return group;
 }

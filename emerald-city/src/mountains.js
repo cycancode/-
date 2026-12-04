@@ -153,7 +153,11 @@ const mountainMat = () => new THREE.ShaderMaterial({
       float sJag = (d3 - 0.5) * 0.35 + (qn(p * 0.21 + 5.0) - 0.5) * 0.25;
       snow = mix(snow, smoothstep(0.5 - sEdgeW, 0.5 + sEdgeW, snow + sJag * (1.0 - snow) * snow * 4.0), nearK * 0.9);
       snow *= 1.0 - rimRock * 0.9;
-      float tree = smoothstep(0.24, 0.11, h + (dn - 0.5) * 0.12 + (d1 - 0.5) * 0.06 + slope * 0.08);
+      // the forest climbs the flanks to about a third of the summit height (Rainier's own tree line is near 1,800 m of
+      // 4,400), thinning out in fingers up the gentler ridges and stopping short on steep ground
+      float tree = smoothstep(0.31, 0.19, h + (dn - 0.5) * 0.12 + (d1 - 0.5) * 0.06 + slope * 0.10);
+      // above it, the subalpine parkland: heather and meadow on the benches, broken by talus, up to the snow
+      float park = smoothstep(0.40, 0.31, h + (dn - 0.5) * 0.10 + (d2 - 0.5) * 0.05) * smoothstep(0.55, 0.28, slope) * (1.0 - tree);
       // rock: andesite strata, rusty bands, talus
       vec3 rock = mix(vec3(0.10, 0.095, 0.105), vec3(0.17, 0.15, 0.14), fine);
       float strata = vnoise(vec2(vW.y * 0.05 + d1 * 3.0, 3.0));
@@ -188,7 +192,12 @@ const mountainMat = () => new THREE.ShaderMaterial({
       // this shader's lighting runs darker than the standard-material ground, so the forest albedo is lifted to meet it
       // and the range foothills don't stand off the valley floor as a grey slab
       forest *= 1.4;
-      vec3 alb = mix(rock, forest, tree);
+      // up the mountain's own flanks the stands are dense old fir and hemlock: darker and bluer than the valley's mix,
+      // mottled by crowns and the shadows between them (still lifted at the foot, where it meets the valley floor)
+      forest *= mix(vec3(1.0), vec3(0.62, 0.70, 0.78), smoothstep(0.04, 0.14, h)) * (0.82 + 0.36 * vnoise(p * 0.05 + 2.0));
+      vec3 alpine = mix(vec3(0.075, 0.095, 0.04), vec3(0.13, 0.115, 0.06), smoothstep(0.35, 0.7, vnoise(p * 0.006 + 11.0))) * (0.8 + 0.4 * d2) * 1.1;
+      alpine = mix(alpine, rock * 1.1, smoothstep(0.55, 0.8, vnoise(p * 0.02 + 4.0)) * 0.6);      // talus fans across it
+      vec3 alb = mix(mix(rock, alpine, park), forest, tree);
       // glaciers: blue ice, wind-carved sastrugi, crevasse fields where the slope breaks
       // bare blue ice shows in streaks along the glacier, not in round blotches
       float blueIce = mix(smoothstep(0.55, 0.8, vnoise(p * 0.004 + 9.0)), smoothstep(0.6, 0.85, qn(vec2(rr * 5.0, ang * 60.0))) * (1.0 - cleaver), onR);
@@ -375,8 +384,8 @@ export function createMountains() {
   const list = [], Rt = rng(77);
   for (let i = 0; i < 26000 && list.length < 3400; i++) {
     const a = Rt() * 6.283, r = lerp(0.36, 0.82, Math.sqrt(Rt())) * RAINIER.r, x = Math.cos(a) * r, z = Math.sin(a) * r, h = rainierHeight(x, z) / RAINIER.h;
-    if (h < 0.03 || h > 0.19 || fbm(x * 0.0016, z * 0.0016, 3) < 0.46) continue;
-    list.push({ x: RAINIER.x + x, y: groundHeight(RAINIER.x + x, RAINIER.z + z) - 0.5, z: RAINIER.z + z, s: lerp(1.6, 3.4, Rt()) * (1 - h * 2.2) });
+    if (h < 0.03 || h > 0.27 || fbm(x * 0.0016, z * 0.0016, 3) < 0.46) continue;
+    list.push({ x: RAINIER.x + x, y: groundHeight(RAINIER.x + x, RAINIER.z + z) - 0.5, z: RAINIER.z + z, s: lerp(1.6, 3.4, Rt()) * (1 - h * 1.8) });
   }
   grp.add(firInstances(list));
   const P = Math.PI;

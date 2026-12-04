@@ -110,7 +110,7 @@ export function createBlocks(placements) {
         mm.compose(v.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.rot), s.set(p.sx, 1, p.sz)); m.setMatrixAt(i, mm);
         if (tint) { const k = BRICKS[p.paint % BRICKS.length]; m.setColorAt(i, c.setRGB(Math.min(1, k[0] * 1.35), Math.min(1, k[1] * 1.35), Math.min(1, k[2] * 1.35))); }
       });
-      m.castShadow = !glass; m.receiveShadow = true; m.frustumCulled = false;
+      m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;     // glass too: the shells are hollow behind it, so without it a low sun shone through whole buildings
       group.add(...splitInstanced(m, 130));
     }
   });

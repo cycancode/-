@@ -64,7 +64,7 @@ export function createHouses(placements, glows) {
         mm.makeRotationY(p.rot).setPosition(p.x, p.y, p.z); m.setMatrixAt(i, mm);
         if (siding) { const k = PAINTS[p.paint % PAINTS.length]; m.setColorAt(i, c.setRGB(Math.min(1, k[0] * 1.2), Math.min(1, k[1] * 1.2), Math.min(1, k[2] * 1.2))); }      // the bake is a little under neutral: lift the paint
       });
-      m.castShadow = !glass; m.receiveShadow = true; m.frustumCulled = false;
+      m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;     // glass too: the shells are hollow behind it, so without it a low sun shone through whole buildings
       group.add(...splitInstanced(m, 200));
     }
   });

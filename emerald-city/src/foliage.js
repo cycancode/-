@@ -5,7 +5,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { MB, rng, lerp, smoothstep, splitInstanced } from './util.js';
 import { suburbFree, eastAt, lotFree } from './suburbs.js';
 import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, addTrunk, PARK, NEEDLE, SHOPS, WORLD_GLSL } from './world.js';
-import { patch } from './atmosphere.js';
+import { patch, U } from './atmosphere.js';
+import { groundMeshH } from './ground.js';
 
 function canvasTex(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -535,6 +536,48 @@ export function createCanopy() {
     const parts = splitInstanced(im, 2000);
     if (near) for (const part of parts) for (let i = 0; i < part.count; i++) { part.getMatrixAt(i, m); const e = byKey.get(keyOf(m.elements[12], m.elements[14])); if (e) { e.part = part; e.idx = i; } }
     g.add(...parts);
+  }
+  // their shadows: the crowns are far too many for the shadow map (which only covers the player's surroundings), so
+  // each casts a soft ellipse on the ground, thrown away from the sun by the crown's height (a ball's shadow
+  // stretches as the sun drops). From the air a suburb then sits under its trees instead of beside them.
+  {
+    const all = [];
+    for (const [list, isCon] of [[dec, false], [con, true], [decE, false], [conE, true]]) for (const [x, , z, sc] of list) all.push(x, groundMeshH(x, z), z, sc * (isCon ? -1 : 1));     // on the ground as drawn
+    const qg = new THREE.InstancedBufferGeometry();
+    qg.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], 3));
+    qg.setIndex([0, 2, 1, 0, 3, 2]);
+    qg.setAttribute('aT', new THREE.InstancedBufferAttribute(new Float32Array(all), 4));
+    qg.instanceCount = all.length / 4;
+    const sm = new THREE.ShaderMaterial({
+      uniforms: U, transparent: true, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+      vertexShader: /* glsl */ `
+        attribute vec4 aT; uniform vec3 uLightDir; varying vec2 vQ; varying float vFade;
+        void main(){
+          float con = step(aT.w, 0.0), s = abs(aT.w);
+          vec3 L = normalize(uLightDir); float ly = max(L.y, 0.16);
+          vec2 a = normalize(-L.xz + 1e-5), b = vec2(-a.y, a.x);
+          float hc = (con > 0.5 ? 5.5 : 5.2) * s, r = (con > 0.5 ? 2.2 : 3.4) * s;
+          // the crown's shadow, plus the trunk's dark foot at the base
+          vec2 c = aT.xz + a * (hc / ly) * length(L.xz);
+          float ext = r / ly + hc * 0.15;
+          vec2 w = c + a * position.x * ext + b * position.z * r;
+          vQ = position.xz * vec2(1.0, 1.0);
+          vec3 wp = vec3(w.x, aT.y + 0.4, w.y);
+          vFade = smoothstep(150.0, 220.0, length(wp - cameraPosition)) * (1.0 - smoothstep(5000.0, 9000.0, length(wp - cameraPosition)));
+          gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uNight, uRain; varying vec2 vQ; varying float vFade;
+        void main(){
+          float e = 1.0 - smoothstep(0.55, 1.0, length(vQ));
+          float a = e * 0.42 * vFade * (1.0 - uNight) * (1.0 - 0.8 * uRain);
+          if (a < 0.003) discard;
+          gl_FragColor = vec4(0.0, 0.01, 0.0, a);
+        }`,
+    });
+    const shm = new THREE.Mesh(qg, sm); shm.frustumCulled = false; shm.renderOrder = 1;
+    g.add(shm);
   }
   // close to the eye (a low flight, a drive out past the grid) the nearest crowns become real trees: the same
   // leaf-card broadleaves and firs as the city's streets, sized to the crown they replace

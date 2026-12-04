@@ -5484,6 +5484,19 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       roughnessFactor = mix(roughnessFactor, 0.15, winA);
       float lit = step(0.55, wid) * uNight * mix(1.0, 1.0 - curt * 0.4, 1.0 - far);
       totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * winA * mix(lit, uNight * 0.45, far) * 1.1;
+      // the street lamps (sublamps.js, on the ground shader's lattice) light the house fronts that face them
+      if (uNight > 0.01) {
+        vec2 p = vWPos.xz;
+        float oD = max(max(-20.0 - p.x, p.x - 815.0), max(-975.0 - p.y, p.y - 1695.0));
+        vec2 off = (vec2(fbm3(p * 0.0016 + 3.0), fbm3(p * 0.0016 + 19.0)) - 0.5) * 150.0 * smoothstep(0.0, 500.0, oD);
+        vec2 pw = p + off;
+        vec3 L1 = vec3(100.0 * floor(pw.x / 100.0 + 0.5) - off.x, vHouse.y + 3.0 + 8.6, 20.0 + 40.0 * floor((p.y - 20.0) / 40.0 + 0.5));
+        vec3 L2 = vec3(20.0 + 40.0 * floor((p.x - 20.0) / 40.0 + 0.5), vHouse.y + 3.0 + 8.6, 120.0 * floor(pw.y / 120.0 + 0.5) - off.y);
+        vec3 d1 = L1 - vWPos, d2 = L2 - vWPos;
+        float e1 = dot(d1, d1), e2 = dot(d2, d2);
+        float ill = max(dot(gn, d1), 0.0) * inversesqrt(e1) * 160.0 / (e1 + 40.0) + max(dot(gn, d2), 0.0) * inversesqrt(e2) * 160.0 / (e2 + 40.0);
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.70, 0.38) * min(ill, 1.5) * uNight;
+      }
       gAmbOcc = 0.85; gEnvOcc = 0.5;`,key:"suburbwall"}),n=Dt(new gt({color:16777215,roughness:.9,side:ue}),{frag:`
       // shingle courses, moss in the shade, sun-bleached on the south face
       vec3 gn = normalize(vWNrm);

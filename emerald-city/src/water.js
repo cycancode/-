@@ -87,7 +87,10 @@ export function createWater() {
         float glit = vnoise(gp) * vnoise(gp * 1.9 + 5.1 - t * 0.9) * vnoise(gp * 0.37 + 2.3);
         glit = smoothstep(0.13, 0.30, glit);
         glit = mix(0.20, glit * 2.6, hg);                     // past where a wavelet is a pixel wide, keep its average
-        col += uLightCol * (pow(sd, gn) * 28.0 * (gn + 2.0) / 902.0 + pow(sd, 70.0) * 0.55 * glit + pow(sd, 18.0) * 0.05) * (1.0 - uRain);
+        // water reflects only a few percent looking straight down: from a plane or a parachute the sun's glitter path is a
+        // silvery sheen on the bay, not a white-out; at a low angle across the water it is the full blaze
+        float sunF = mix(clamp(fres * 6.0, 0.12, 1.0), 1.0, hf);    // (where the wavelets are resolved, their own tilted faces do the glinting)
+        col += uLightCol * ((pow(sd, gn) * 28.0 * (gn + 2.0) / 902.0 + pow(sd, 18.0) * 0.05) * sunF + pow(sd, 70.0) * 0.55 * glit * mix(0.6, 1.0, sunF)) * (1.0 - uRain);   // (the sparkles are steep wavelet faces: more of their light survives)
         // night: the waterfront's lights, mirrored. Follow the reflected ray to the shoreline and ask whether it meets
         // the lit city there (a window in the skyline, or the promenade's lamps at the water's edge): the waves then
         // stretch every light into a column running down the water toward the eye, as real reflections do

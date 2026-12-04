@@ -25,8 +25,8 @@ const LOOK = {
 };
 // skin: fine pebbled scales (a cellular relief in the part's own space, so they ride along with each limb),
 // grooves a shade darker, the bumps fading out before they are small enough on screen to shimmer
-const SKIN_VP = 'varying vec3 vObjP;';
-const SKIN_FP = `varying vec3 vObjP;
+const SKIN_VP = 'varying vec3 vObjP; attribute float aAO; varying float vAO;';
+const SKIN_FP = `varying vec3 vObjP; varying float vAO;
 vec3 skH3(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
 // nearest and second-nearest feature distance, plus the offset from the nearest feature (for an analytic slope)
 vec2 skCell(vec3 p, out vec3 toC){ vec3 i = floor(p), f = fract(p); float d1 = 9.0, d2 = 9.0; toC = vec3(0.0);
@@ -54,6 +54,7 @@ const SKIN_F = (freq, amp) => `{
 // soft-body light: a plush character is not hard plastic, light scatters a little way through it. The terminator
 // glows a warmer, deeper orange instead of going grey, and the side away from the sun stays a saturated yellow
 const SKIN_WARM = `{
+  diffuseColor.rgb *= vAO;
   vec3 Lv = normalize((viewMatrix * vec4(uLightDir, 0.0)).xyz);
   float ndl = dot(normal, Lv);
   float term = smoothstep(-0.35, 0.10, ndl) * (1.0 - smoothstep(0.10, 0.55, ndl));
@@ -106,7 +107,7 @@ function heroMaterial(name, src, hasColor) {
   m.envMapIntensity = 1.0; m.userData.look = name;
   const skin = name === 'dragon_skin' || name === 'dragon_belly';
   if (name === 'dragon_eye') patch(m, { key: 'hero-eye', vertPars: 'attribute vec2 aEye; varying vec2 vEye;', vert: 'vEye = aEye;', fragPars: 'varying vec2 vEye;', frag: EYE_F });
-  else patch(m, skin ? { key: 'hero-' + name, vertPars: SKIN_VP, vert: 'vObjP = position;', fragPars: SKIN_FP, frag: (name === 'dragon_skin' ? SKIN_F(62.0, 1.0) : SKIN_F(40.0, 0.35)) + SKIN_WARM } : { key: 'hero' });
+  else patch(m, skin ? { key: 'hero-' + name, vertPars: SKIN_VP, vert: 'vObjP = position; vAO = aAO;', fragPars: SKIN_FP, frag: (name === 'dragon_skin' ? SKIN_F(62.0, 1.0) : SKIN_F(40.0, 0.35)) + SKIN_WARM } : { key: 'hero' });
   matCache.set(key, m); return m;
 }
 
@@ -156,9 +157,48 @@ function fromGLB() {
   return { P, height: top || 1.15 };
 }
 
+// Contact occlusion baked per vertex: every part is a round occluder for the others, so the creases where the head
+// sits on the body, the arms hang against it and the legs meet the belly darken the way a real soft toy's do
+// (a screen-space pass cannot see into gaps this small). Computed once in the rest pose; the limbs only swing a little.
+function bakeAO(P) {
+  const occ = [], tmp = new THREE.Matrix4();
+  for (const [name, { group }] of Object.entries(P)) {
+    group.updateMatrix();
+    for (const m of group.children) {
+      if (!m.isMesh) continue;
+      m.updateMatrix(); tmp.multiplyMatrices(group.matrix, m.matrix);
+      const box = new THREE.Box3().setFromBufferAttribute(m.geometry.attributes.position).applyMatrix4(tmp);
+      const sz = box.getSize(new THREE.Vector3()), r = (sz.x + sz.y + sz.z) / 6;
+      if (r > 0.05) occ.push({ part: name, c: box.getCenter(new THREE.Vector3()), r: r * 0.92 });
+    }
+  }
+  const pv = new THREE.Vector3(), nv = new THREE.Vector3(), d = new THREE.Vector3(), nm = new THREE.Matrix3();
+  for (const [name, { group }] of Object.entries(P)) {
+    for (const m of group.children) {
+      if (!m.isMesh) continue;
+      m.updateMatrix(); tmp.multiplyMatrices(group.matrix, m.matrix); nm.getNormalMatrix(tmp);
+      const pos = m.geometry.attributes.position, nrm = m.geometry.attributes.normal, n = pos.count, ao = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        pv.fromBufferAttribute(pos, i).applyMatrix4(tmp);
+        if (nrm) nv.fromBufferAttribute(nrm, i).applyMatrix3(nm).normalize(); else nv.set(0, 1, 0);
+        let s = 0;
+        for (const o of occ) {
+          if (o.part === name) continue;
+          d.subVectors(o.c, pv); const L = Math.max(d.length(), 1e-4);
+          const cos = d.dot(nv) / L; if (cos <= 0) continue;
+          const k = Math.min(1, (o.r * o.r) / (L * L)); s += cos * k * k * k;            // concentrated at the contact
+        }
+        ao[i] = Math.max(0.45, 1 - 0.75 * s);
+      }
+      m.geometry.setAttribute('aAO', new THREE.BufferAttribute(ao, 1));
+    }
+  }
+}
+
 /** One animated dragon. `pose(dt, s)` drives every joint from a small state object. */
 export function createHero() {
   const { P, height } = hasHeroAsset() ? fromGLB() : standIn();
+  bakeAO(P);
   if (P.head) eyeCoords(P.head.group);
   const root = new THREE.Group();                       // origin at the feet, facing +Z
   const hip = new THREE.Group(); root.add(hip);         // whole-body bob, lean and tumble happen here

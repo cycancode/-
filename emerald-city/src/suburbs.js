@@ -286,7 +286,7 @@ export function createSuburbs() {
   const wallGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const boxGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   // every house gets a body; some a cross-gabled wing, a chimney, a porch; roofs are gabled or hipped
-  const bodies = [], gables = [], hips = [], chims = [], porchRoofs = [], posts = [];
+  const bodies = [], gables = [], hips = [], chims = [], porchRoofs = [], posts = [], dormers = [], dRoofs = [];
   const rnd = (h, k) => hash21(h.x * 0.173 + k * 7.1, h.z * 0.191 + k * 3.3);
   for (const h of list) {
     const r1 = rnd(h, 1), r2 = rnd(h, 2), r3 = rnd(h, 3), r4 = rnd(h, 4);
@@ -300,6 +300,17 @@ export function createSuburbs() {
     const rx = h.ridgeZ ? 0 : 1, rz = h.ridgeZ ? 1 : 0;           // unit vector along the ridge
     const px = rz, pz = rx;                                        // across the ridge
     const along = h.ridgeZ ? h.d : h.w, across = h.ridgeZ ? h.w : h.d;
+    // a dormer on the street-facing slope of a steep enough gable (a storey and a half: the bedrooms in the roof)
+    if (!hip && h.roofH >= 3.0 && across >= 7.5 && rnd(h, 5) < 0.4) {
+      const sgn = dw && (dw.ax === !!px) ? dw.s : (rnd(h, 6) < 0.5 ? -1 : 1);
+      const fx = px * sgn, fz = pz * sgn, tf = 0.392 * across, hf = 0.3 * h.roofH;
+      const aoff = (r2 < 0.45 ? (r3 < 0.5 ? 1 : -1) * 0.22 : (rnd(h, 7) - 0.5) * 0.2) * along;     // clear of the wing
+      const bx = h.x + rx * aoff, bz = h.z + rz * aoff, by = h.y + h.wallH + hf - 0.5;
+      const th = Math.atan2(-fz, fx), ph = Math.atan2(fx, fz), dWid = 2.5, dH = 1.9;
+      dormers.push({ x: bx + fx * tf, y: by, z: bz + fz * tf, rot: th, sx: tf, sy: dH, sz: dWid, col: h.sid });
+      const rr = { x: bx + fx * tf / 2, y: by + dH, z: bz + fz * tf / 2, rot: ph, sx: dWid, sy: 0.8, sz: tf, col: h.rc, sid: h.sid };
+      dRoofs.push(rr);
+    }
     if (r2 < 0.45) {
       // a wing, gabled across the main ridge, stepping out on one side
       const side = r3 < 0.5 ? -1 : 1, ww = along * 0.42, wd = across * 0.5 + 2.2, wh = Math.max(2.8, h.wallH - (r4 < 0.5 ? 0 : 1.2));
@@ -505,12 +516,39 @@ export function createSuburbs() {
       gAmbOcc = 0.85; gEnvOcc = 0.5;`,
     key: 'suburbgable',
   });
-  const pitched = gables.filter((g) => !g.flat), flatG = gables.filter((g) => g.flat);
+  const pitched = gables.filter((g) => !g.flat).concat(dRoofs), flatG = gables.filter((g) => g.flat);
+  // dormer fronts: a sash window with its trim, curtains or a lamp behind it; clapboard cheeks
+  const dormMat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), {
+    vertPars: 'varying vec3 vDl; varying vec3 vDn; varying vec3 vDo;',
+    vert: 'vDl = position; vDn = normal; vDo = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;',
+    fragPars: 'varying vec3 vDl; varying vec3 vDn; varying vec3 vDo;',
+    frag: /* glsl */ `
+      float sidK = 1.0 - smoothstep(0.25, 0.6, fwidth(vWPos.y * 5.0));
+      vec3 wall = diffuseColor.rgb * mix(0.94, (0.9 + 0.1 * step(0.5, fract(vWPos.y * 5.0))) * (1.0 - 0.12 * smoothstep(0.75, 1.0, fract(vWPos.y * 5.0))), sidK);
+      float front = step(0.5, vDn.x);
+      vec2 q = vec2(vDl.z, vDl.y);
+      float glass = front * step(abs(q.x), 0.28) * step(abs(q.y - 0.6), 0.25);
+      float trim = front * step(abs(q.x), 0.33) * step(abs(q.y - 0.6), 0.30) * (1.0 - glass);
+      float corner = front * step(0.44, abs(q.x));                                     // corner boards
+      float mun = glass * max(1.0 - smoothstep(0.006, 0.014, abs(q.x)), 1.0 - smoothstep(0.01, 0.025, abs(q.y - 0.62)));
+      float hid = hash21(floor(vDo.xz * 0.5));
+      float curt = step(0.5, hid) * step(0.12, abs(q.x));
+      vec3 inside = mix(vec3(0.05, 0.06, 0.07), vec3(0.42, 0.38, 0.32), curt * 0.8);
+      vec3 trimC = vec3(0.86, 0.85, 0.80);
+      vec3 c = mix(wall, trimC, max(trim, corner));
+      c = mix(c, mix(inside, trimC, mun), glass);
+      diffuseColor.rgb = c;
+      roughnessFactor = mix(roughnessFactor, 0.12, glass);
+      totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * glass * (1.0 - mun) * step(0.45, hash21(floor(vDo.xz * 0.5) + 3.0)) * uNight * 1.1;
+      gAmbOcc = 0.85; gEnvOcc = 0.5;`,
+    key: 'suburbdormer',
+  });
+  group.add(...inst(new THREE.BoxGeometry(1, 1, 1).translate(-0.5, 0.5, 0), dormMat, dormers));
   group.add(...inst(gableEndGeometry(), endMat, pitched.map((g) => ({ ...g, col: g.sid }))));
   group.add(...wallParts, ...inst(roofGeometry(false), roofMat, pitched), ...inst(roofGeometry(true), roofMat, flatG), ...inst(hipGeometry(), roofMat, hips),
     ...inst(boxGeo, plainMat, chims), ...inst(boxGeo, roofMat, porchRoofs), ...inst(boxGeo, plainMat, posts));
   group.add(createBellevue());
-  group.userData.parts = { bodies: bodies.length, gables: gables.length, hips: hips.length, chims: chims.length, porches: porchRoofs.length };
+  group.userData.parts = { bodies: bodies.length, gables: gables.length, hips: hips.length, chims: chims.length, porches: porchRoofs.length, dormers: dormers.length };
   return group;
 }
 

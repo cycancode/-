@@ -5515,7 +5515,7 @@ float treeLamp(vec3 w, float gy){
       vec3 covN = nn;
       if (nearK > 0.01) {
         // drifts tens of metres across: only within a kilometre or so; from further they merge into a blue camouflage
-        vec2 dr = qg(p * 0.03 + 11.0, 0.3) * 0.35 * smoothstep(1800.0, 450.0, cd);
+        vec2 dr = qg(p * 0.03 + 11.0, 0.3) * 0.16 * smoothstep(1800.0, 450.0, cd);
         // one prevailing wind; the ridges bend through the noise warp (a position-dependent wind vector dotted with
         // world coordinates kilometres from the origin would spin the phase tens of radians per metre)
         vec2 wdir = vec2(0.80, 0.60), lp = p - vec2(${ue.x.toFixed(1)}, ${ue.z.toFixed(1)});
@@ -5526,8 +5526,20 @@ float treeLamp(vec3 w, float gy){
         float lee = mix(1.25, -4.0, smoothstep(0.74, 0.84, sr) * (1.0 - smoothstep(0.93, 1.0, sr)));
         // only where a ridge spans several pixels: finer than that it would alias into contour-line moire
         float alias = 1.0 - smoothstep(0.12, 0.3, fwidth(ph));
-        vec2 sg = wdir * lee * 0.24 * amp * closeK * alias;
-        leeSh = smoothstep(0.79, 0.82, sr) * (1.0 - smoothstep(0.86, 0.95, sr)) * amp * closeK * alias;   // a crisp shadowed lip, not a band
+        // sastrugi fields read from a kilometre or more off (from a plane, the summit is combed with them); the alias
+        // guard drops them wherever a ridge would be under a few pixels
+        float sasK = smoothstep(1700.0, 300.0, cd);
+        vec2 sg = wdir * lee * 0.24 * amp * sasK * alias;
+        leeSh = smoothstep(0.79, 0.82, sr) * (1.0 - smoothstep(0.86, 0.95, sr)) * amp * sasK * alias;
+        // and the big wind dunes the sastrugi ride on, tens of metres apart: these are what a plane sees combing the dome
+        float ph2 = dot(lp, vec2(0.74, 0.67)) * 0.15 + qf(lp * 0.008 + 2.0) * 7.0 + qf(lp * 0.03 + 9.0) * 3.0;
+        float sr2 = fract(ph2 / 6.28318);
+        float amp2 = smoothstep(0.30, 0.70, qn(lp * 0.006 + 8.0));
+        float alias2 = 1.0 - smoothstep(0.12, 0.3, fwidth(ph2));
+        float dK = smoothstep(3200.0, 600.0, cd) * amp2 * alias2 * smoothstep(0.35, 0.12, slope) * smoothstep(0.35, 0.6, qn(lp * 0.02 + 4.0));   // dunes lie on the gentle dome and benches, in patches
+        float lee2 = mix(0.9, -3.0, smoothstep(0.72, 0.84, sr2) * (1.0 - smoothstep(0.92, 1.0, sr2)));
+        sg += vec2(0.74, 0.67) * lee2 * 0.07 * dK;
+        leeSh = max(leeSh, smoothstep(0.76, 0.82, sr2) * (1.0 - smoothstep(0.86, 0.96, sr2)) * dK * 0.5);   // a crisp shadowed lip, not a band
         // and the surface itself: wind-crust lumps about a metre across and a finer scale of crust and old tracks,
         // each kept only while it spans a few pixels, with snow filling the hollows a shade bluer
         float pxs = length(fwidth(lp));

@@ -281,7 +281,10 @@ const FACADE_FRAG = /* glsl */ `
     totalEmissiveRadiance += vec3(1.0, 0.8, 0.55) * occl * glass * uNight * 0.05 * smoothstep(0.55, 0.7, vnoise(vec2(az * 40.0, R.y * 60.0))) * (1.0 - lod);
 
     // street-level light bounce after dark
-    totalEmissiveRadiance += diffuseColor.rgb * (1.0 - metalnessFactor) * vec3(1.0, 0.74, 0.48) * uNight * (0.14 * exp(-v / 22.0) + 0.025);
+    // it pools near the street and fades within a storey or two (a brick wall is dark higher up, only its windows
+    // lit), brighter where a lamp stands and dimmer between them
+    float lampPool = 0.45 + 1.0 * smoothstep(0.35, 0.8, vnoise(vec2((vWPos.x + vWPos.z) * 0.075, 3.0)));
+    totalEmissiveRadiance += diffuseColor.rgb * (1.0 - metalnessFactor) * vec3(1.0, 0.74, 0.48) * uNight * ((0.13 * exp(-v / 7.0) + 0.06 * exp(-v / 2.2)) * lampPool + 0.006);
     // architectural crown lighting
     float crown = smoothstep(vTop - 5.5, vTop - 4.5, v) * step(0.55, hash11(seed * 3.1)) * step(60.0, vTop);
     vec3 cc = mix(vec3(0.75, 0.9, 1.0), 0.5 + 0.5 * cos(6.2831 * (hash11(seed * 9.0) + vec3(0.0, 0.33, 0.67))), 0.6);

@@ -5853,7 +5853,10 @@ ${or}
           // at night: street lamps and shop windows wash the lower storeys, fading up the facade
           float hyB = vWPos.y - vBaseY;
           float upFace = smoothstep(0.6, 0.2, normalize(vWNrm).y);
-          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.74, 0.48) * uNight * (0.16 * exp(-hyB / 6.0) + 0.10 * exp(-hyB / 1.8) + 0.02) * upFace;`,vertPars:"flat varying float vBaseY;",vert:"vBaseY = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;",fragPars:"flat varying float vBaseY;",key:"blockbody"}),z=new je(v,P,s.length),b=new at,c=new De,p=new D,X=new D,h=new zt,x=new D(0,1,0);s.forEach((V,q)=>{if(b.compose(X.set(V.x,V.y,V.z),c.setFromAxisAngle(x,V.rot),p.set(V.sx,1,V.sz)),z.setMatrixAt(q,b),d){let W=I8[V.paint%I8.length];z.setColorAt(q,h.setRGB(Math.min(1,W[0]*1.35),Math.min(1,W[1]*1.35),Math.min(1,W[2]*1.35)))}}),z.castShadow=!o,z.receiveShadow=!0,z.frustumCulled=!1,t.add(...qn(z,130))}}),t}var el={w:6,h:5.4,names:["base_lobby","base_retail","base_glass","base_stone","base_garage","base_corner"]},Q2=()=>!!kf.base_kit;function C8(r){let t=new Yt;if(!Q2()||!r.length)return t;t.userData.cullDist=140;let e=Mn(kf.base_kit);return el.names.forEach((f,n)=>{let s=r.filter(i=>i.type===n);if(!s.length)return;let a=e.nodes.find(i=>i.name===f);if(a)for(let[i,{geometry:v,material:l}]of Hn(e,o=>e.under(o,a))){let o=/glass/.test(i),d=/tint/.test(i),u=new Ut({color:16777215,roughness:o?.08:.8,metalness:o?.9:0,map:o?null:l.map,normalMap:o?null:l.normalMap});u.normalMap&&u.normalScale.set(1.4,1.4);let P=kt(u,o?{frag:`
+          // only the ground floor or two: higher up a brick wall is dark at night and only its windows are lit; the
+          // wash is brighter where a lamp stands and fades between them
+          float lampPool = 0.45 + 1.0 * smoothstep(0.35, 0.8, vnoise(vec2((vWPos.x + vWPos.z) * 0.075, 3.0)));
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.74, 0.48) * uNight * ((0.14 * exp(-hyB / 3.5) + 0.10 * exp(-hyB / 1.5)) * lampPool + 0.004) * upFace;`,vertPars:"flat varying float vBaseY;",vert:"vBaseY = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;",fragPars:"flat varying float vBaseY;",key:"blockbody"}),z=new je(v,P,s.length),b=new at,c=new De,p=new D,X=new D,h=new zt,x=new D(0,1,0);s.forEach((V,q)=>{if(b.compose(X.set(V.x,V.y,V.z),c.setFromAxisAngle(x,V.rot),p.set(V.sx,1,V.sz)),z.setMatrixAt(q,b),d){let W=I8[V.paint%I8.length];z.setColorAt(q,h.setRGB(Math.min(1,W[0]*1.35),Math.min(1,W[1]*1.35),Math.min(1,W[2]*1.35)))}}),z.castShadow=!o,z.receiveShadow=!0,z.frustumCulled=!1,t.add(...qn(z,130))}}),t}var el={w:6,h:5.4,names:["base_lobby","base_retail","base_glass","base_stone","base_garage","base_corner"]},Q2=()=>!!kf.base_kit;function C8(r){let t=new Yt;if(!Q2()||!r.length)return t;t.userData.cullDist=140;let e=Mn(kf.base_kit);return el.names.forEach((f,n)=>{let s=r.filter(i=>i.type===n);if(!s.length)return;let a=e.nodes.find(i=>i.name===f);if(a)for(let[i,{geometry:v,material:l}]of Hn(e,o=>e.under(o,a))){let o=/glass/.test(i),d=/tint/.test(i),u=new Ut({color:16777215,roughness:o?.08:.8,metalness:o?.9:0,map:o?null:l.map,normalMap:o?null:l.normalMap});u.normalMap&&u.normalScale.set(1.4,1.4);let P=kt(u,o?{frag:`
           diffuseColor.rgb = vec3(0.07, 0.10, 0.13);
           // behind the glass, a shop: one of the painted interiors, picked per bay, lit warm
           vec3 gn = normalize(vWNrm); float along = abs(gn.x) > abs(gn.z) ? vWPos.z * sign(gn.x) : -vWPos.x * sign(gn.z);
@@ -6141,7 +6144,10 @@ float box2(vec2 p, vec2 lo, vec2 hi){ return aaStep(lo.x, p.x) * (1.0 - aaStep(h
     totalEmissiveRadiance += vec3(1.0, 0.8, 0.55) * occl * glass * uNight * 0.05 * smoothstep(0.55, 0.7, vnoise(vec2(az * 40.0, R.y * 60.0))) * (1.0 - lod);
 
     // street-level light bounce after dark
-    totalEmissiveRadiance += diffuseColor.rgb * (1.0 - metalnessFactor) * vec3(1.0, 0.74, 0.48) * uNight * (0.14 * exp(-v / 22.0) + 0.025);
+    // it pools near the street and fades within a storey or two (a brick wall is dark higher up, only its windows
+    // lit), brighter where a lamp stands and dimmer between them
+    float lampPool = 0.45 + 1.0 * smoothstep(0.35, 0.8, vnoise(vec2((vWPos.x + vWPos.z) * 0.075, 3.0)));
+    totalEmissiveRadiance += diffuseColor.rgb * (1.0 - metalnessFactor) * vec3(1.0, 0.74, 0.48) * uNight * ((0.13 * exp(-v / 7.0) + 0.06 * exp(-v / 2.2)) * lampPool + 0.006);
     // architectural crown lighting
     float crown = smoothstep(vTop - 5.5, vTop - 4.5, v) * step(0.55, hash11(seed * 3.1)) * step(60.0, vTop);
     vec3 cc = mix(vec3(0.75, 0.9, 1.0), 0.5 + 0.5 * cos(6.2831 * (hash11(seed * 9.0) + vec3(0.0, 0.33, 0.67))), 0.6);

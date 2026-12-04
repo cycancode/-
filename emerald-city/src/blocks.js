@@ -99,7 +99,10 @@ export function createBlocks(placements) {
           // at night: street lamps and shop windows wash the lower storeys, fading up the facade
           float hyB = vWPos.y - vBaseY;
           float upFace = smoothstep(0.6, 0.2, normalize(vWNrm).y);
-          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.74, 0.48) * uNight * (0.16 * exp(-hyB / 6.0) + 0.10 * exp(-hyB / 1.8) + 0.02) * upFace;`,
+          // only the ground floor or two: higher up a brick wall is dark at night and only its windows are lit; the
+          // wash is brighter where a lamp stands and fades between them
+          float lampPool = 0.45 + 1.0 * smoothstep(0.35, 0.8, vnoise(vec2((vWPos.x + vWPos.z) * 0.075, 3.0)));
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.74, 0.48) * uNight * ((0.14 * exp(-hyB / 3.5) + 0.10 * exp(-hyB / 1.5)) * lampPool + 0.004) * upFace;`,
         vertPars: `flat varying float vBaseY;`, vert: `vBaseY = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;`, fragPars: `flat varying float vBaseY;`,
         key: 'blockbody' });
       const m = new THREE.InstancedMesh(geometry, mat, list.length), mm = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);

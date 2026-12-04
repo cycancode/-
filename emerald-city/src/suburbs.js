@@ -8,6 +8,7 @@ import { patch } from './atmosphere.js';
 import { splitInstanced } from './util.js';
 import { nearBridge } from './bridges.js';
 import { groundMeshH } from './ground.js';
+import { shrubLeafGeometry, treeLeafMaterial } from './foliage.js';
 
 // --- JS twins of the GLSL noise used by the ground shader (util.js NOISE_GLSL) ---
 const fr = (x) => x - Math.floor(x);
@@ -187,9 +188,9 @@ export function createSuburbs() {
   group.userData.count = list.length;
   if (!list.length) return group;
   const wallMat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), {
-    vertPars: `varying vec4 vHouse;`,
-    vert: `vHouse = vec4((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, length(instanceMatrix[1].xyz));`,
-    fragPars: `varying vec4 vHouse;`,
+    vertPars: `attribute vec4 aGar; varying vec4 vHouse; varying vec4 vGar;`,
+    vert: `vHouse = vec4((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz, length(instanceMatrix[1].xyz)); vGar = aGar;`,
+    fragPars: `varying vec4 vHouse; varying vec4 vGar;`,
     frag: /* glsl */ `
       // windows in rows on each storey, a door's worth of gap now and then; lit at night, window by window
       vec3 gn = normalize(vWNrm);
@@ -230,6 +231,25 @@ export function createSuburbs() {
       near = mix(near, trimC, clamp(trimA + doorTrim, 0.0, 1.0));
       near = mix(near, mix(inside, trimC, clamp(mun, 0.0, 1.0)), glassA);
       near = mix(near, doorC * (0.85 + 0.15 * step(0.12, abs(fract(fy * 3.0) - 0.5))), door);
+      // the garage, where the driveway meets the house: a panelled up-and-over door in a trimmed opening
+      float garM = 0.0;
+      if (vGar.w > 0.5) {
+        float lat = dot(vWPos.xz - vHouse.xz, vec2(abs(vGar.y), abs(vGar.x))) - vGar.z;
+        float fac = step(0.9, dot(gn.xz, vGar.xy)) * side;
+        float gy = hy;                                   // height above the slab
+        float open = fac * step(abs(lat), 1.55) * step(gy, 2.35) * step(-0.3, gy);
+        garM = fac * step(abs(lat), 1.85) * step(gy, 2.6);              // the clear zone round it: no window there
+        float pane = fac * step(abs(lat), 1.35) * step(gy, 2.15);
+        float pk = 1.0 - smoothstep(0.08, 0.3, fwidth(gy) / 0.53);
+        float ribs = smoothstep(0.40, 0.47, abs(fract(gy / 0.53) - 0.5)) * pk;
+        float cols = smoothstep(0.44, 0.48, abs(fract((lat + 1.35) / 0.675) - 0.5)) * pk;
+        float bev = smoothstep(0.30, 0.40, abs(fract(gy / 0.53) - 0.5)) * pk;           // each panel's raised field and its bevel
+        vec3 gd = vec3(0.80, 0.79, 0.75) * (1.0 - 0.45 * ribs - 0.25 * cols - 0.1 * bev) * mix(0.8, 1.0, smoothstep(2.15, 1.8, gy));            // in the header's shadow at the top
+        near = mix(near, trimC * 0.95, open * (1.0 - pane));
+        near = mix(near, gd, pane);
+        near = mix(near, wall, garM * (1.0 - open) * (1.0 - step(gy, -0.3)));
+        glassA *= 1.0 - garM; door *= 1.0 - garM;
+      }
       float winA = mix(glassA, 0.16 * side * step(0.0, hy), far);
       diffuseColor.rgb = mix(near, mix(wall, vec3(0.05, 0.06, 0.07), winA * 0.85), far);
       diffuseColor.rgb *= mix(0.55, 1.0, smoothstep(-2.0, 0.6, hy));          // foundation and splash-back
@@ -264,7 +284,8 @@ export function createSuburbs() {
   for (const h of list) {
     const r1 = rnd(h, 1), r2 = rnd(h, 2), r3 = rnd(h, 3), r4 = rnd(h, 4);
     const sx = h.ridgeZ ? h.w : h.d, sz = h.ridgeZ ? h.d : h.w, rot = h.ridgeZ ? 0 : Math.PI / 2;
-    bodies.push({ x: h.x, y: h.y - 3, z: h.z, rot, sx, sy: h.wallH + 3, sz, col: h.sid });
+    const dw = h.drive;
+    bodies.push({ x: h.x, y: h.y - 3, z: h.z, rot, sx, sy: h.wallH + 3, sz, col: h.sid, gar: dw ? [dw.ax ? dw.s : 0, dw.ax ? 0 : dw.s, dw.vc, 1] : null });
     const hip = !h.flat && r1 < 0.32;
     (hip ? hips : gables).push({ x: h.x, y: h.y + h.wallH, z: h.z, rot, sx: sx * (h.flat ? 0.92 : 1), sy: h.roofH, sz: sz * (h.flat ? 0.92 : 1), col: h.rc });
     if (h.flat) continue;
@@ -333,6 +354,7 @@ export function createSuburbs() {
         float k = 1.0 - smoothstep(0.08, 0.4, fwidth(vWPos.x) + fwidth(vWPos.z));
         float shade = mix(0.85, 0.55 + 0.8 * lf, k) * mix(0.45, 1.0, smoothstep(-0.1, 0.7, vSl.y));
         float bl = smoothstep(0.5, 0.68, vnoise(vWPos.xz * 6.0 + vWPos.y * 5.0 + 3.0)) * fl * smoothstep(0.1, 0.6, vSl.y);
+        shade *= mix(0.4, 1.0, smoothstep(70.0, 115.0, length(cameraPosition - vWPos)));   // inside the leafy shell (near) it is the plant's shade
         diffuseColor.rgb = mix(mix(base, vec3(0.04, 0.085, 0.03), fl) * shade, base * (0.8 + 0.4 * lf) * mix(0.6, 1.0, smoothstep(0.1, 0.7, vSl.y)), bl);
         gAmbOcc = mix(0.5, 1.0, smoothstep(0.0, 0.8, vSl.y)); gEnvOcc = 0.35;`,
       key: 'suburbshrub',
@@ -347,6 +369,14 @@ export function createSuburbs() {
     });
     im.castShadow = true; im.receiveShadow = true;
     const sgp = new THREE.Group(); sgp.userData.cullDist = 420; sgp.add(...splitInstanced(im, 160)); group.add(sgp);
+    // near the eye, the leafy shell of the city's yard shrubs over each core (a bare core reads as a mossy stone)
+    const li = new THREE.InstancedMesh(shrubLeafGeometry(), treeLeafMaterial(), shrubs.length);
+    shrubs.forEach((s, i) => {
+      li.setMatrixAt(i, m.compose(v.set(s.x, s.y - 0.1, s.z), q.setFromAxisAngle(up, s.r * 6.28), sv.set(s.s * (1 + 0.4 * s.r) * 0.92, s.s * (0.8 + 0.5 * s.c) * 0.82, s.s * 0.92)));
+      const g = 0.95 + 0.3 * ((s.c * 13) % 1); li.setColorAt(i, c.setRGB(g, g * (0.97 + 0.08 * ((s.r * 29) % 1)), g * 0.9));
+    });
+    li.castShadow = false; li.receiveShadow = true;
+    const lgp = new THREE.Group(); lgp.userData.cullDist = 110; lgp.add(...splitInstanced(li, 70)); group.add(lgp);
   }
   group.userData.shrubs = shrubs.length;
   // the lot lines the ground shader paints from afar, stood up: a cedar board fence or a clipped hedge round each
@@ -436,7 +466,15 @@ export function createSuburbs() {
     return splitInstanced(im, 500);
   };
   const plainMat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), { frag: `diffuseColor.rgb *= 0.85 + 0.3 * vnoise(vWPos.xy * vec2(3.0, 9.0) + vWPos.z); gAmbOcc = 0.85;`, key: 'suburbplain' });
-  group.add(...inst(wallGeo, wallMat, bodies), ...inst(roofGeometry(), roofMat, gables), ...inst(hipGeometry(), roofMat, hips),
+  // the walls carry their garage (an instance attribute, kept per part through the split)
+  const wallParts = inst(wallGeo, wallMat, bodies), garOf = new Map();
+  for (const b of bodies) if (b.gar) garOf.set(Math.round(b.x * 8) * 1e6 + Math.round(b.z * 8), b.gar);
+  for (const part of wallParts) {
+    const a = new Float32Array(part.count * 4);
+    for (let i = 0; i < part.count; i++) { part.getMatrixAt(i, m); const g = garOf.get(Math.round(m.elements[12] * 8) * 1e6 + Math.round(m.elements[14] * 8)); if (g) a.set(g, i * 4); }
+    part.geometry = wallGeo.clone(); part.geometry.setAttribute('aGar', new THREE.InstancedBufferAttribute(a, 4));
+  }
+  group.add(...wallParts, ...inst(roofGeometry(), roofMat, gables), ...inst(hipGeometry(), roofMat, hips),
     ...inst(boxGeo, plainMat, chims), ...inst(boxGeo, roofMat, porchRoofs), ...inst(boxGeo, plainMat, posts));
   group.add(createBellevue());
   group.userData.parts = { bodies: bodies.length, gables: gables.length, hips: hips.length, chims: chims.length, porches: porchRoofs.length };

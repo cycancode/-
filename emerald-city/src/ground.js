@@ -311,7 +311,9 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       float mh = smoothstep(0.48, 0.42, length(p - mp));
       col = mix(col, vec3(0.05, 0.045, 0.04), mh * 0.8); rough = mix(rough, 0.45, mh);
       // puddles gather toward the gutters
-      pud = smoothstep(0.50, 0.60, fbm(p * 0.09 + 12.0) + 0.12 * smoothstep(4.0, 7.8, al)) * (1.0 - paint * 0.5);
+      // (and in the wheel ruts; the crown of the road sheds water, so standing water never spans the carriageway, and
+      // its edges are ragged rather than one smooth outline: a whole-road mirror read as a white sheet at a low angle)
+      pud = smoothstep(0.60, 0.68, fbm(p * 0.09 + 12.0) + 0.22 * smoothstep(4.5, 7.8, al) + 0.10 * track + 0.07 * (vnoise(p * 0.9 + 4.0) - 0.5)) * (1.0 - paint * 0.5);
       wetAmt = 1.0;
     } else {
       // ---------- sidewalk ----------
@@ -873,6 +875,15 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
   // lakes are water: smooth, level, and they mirror the sky
   if (lakeM > 0.0) { rough = mix(rough, 0.05, lakeM); normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), lakeM)); }
   roughnessFactor = rough;
+  // the environment is sky only, but a street's low horizon is houses, trees and parked cars: a wet road or a puddle
+  // at a glancing angle mirrors them, not the bright band of overcast at the horizon (which laid a white sheet down
+  // the road in the rain). Hold the near-horizontal reflections down, raggedly, as a broken roadside skyline would
+  {
+    vec3 rgv = reflect(normalize(vWPos - cameraPosition), wn);
+    float skyl = 0.06 + 0.10 * vnoise(vec2(atan(rgv.z, rgv.x) * 7.0, 5.0)) * vnoise(vec2(atan(rgv.z, rgv.x) * 23.0, 9.0) + p * 0.01);
+    float lowR = smoothstep(skyl + 0.04, skyl - 0.04, rgv.y) * (1.0 - lakeM);
+    gEnvOcc = min(gEnvOcc, mix(1.0, 0.35, lowR * clamp(max(wet, pud) * 1.3, 0.0, 1.0)));
+  }
 
   // ---------- street lamps: light pools + mirror reflections on wet ground ----------
   if (uNight > 0.01 && grid) {

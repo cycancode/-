@@ -644,9 +644,27 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
         bc += vec3(0.05) * step(0.8, vnoise(p * 57.0 + 5.0)) * bgK * (0.4 + 0.6 * bwear);
         float bsn = vnoise(vec2(p.x * 1.7, p.y * 0.09) + vec2(vnoise(p * 2.3) * 0.4, 0.0));
         bc *= 1.0 - 0.5 * (1.0 - smoothstep(0.01, 0.01 + fwidth(bsn) * 1.2, abs(bsn - 0.5))) * smoothstep(0.55, 0.7, vnoise(p * 0.06 + 4.0)) * smoothstep(60.0, 10.0, camD);
+        // tone at the scale of a few metres (resurfaced runs, sun-bleached stretches), grit gathered along both edges,
+        // and rectangular cut-and-patch repairs in newer, darker asphalt with a sealed seam round them
+        bc *= 0.84 + 0.32 * fbm(p * vec2(0.45, 0.12) + 21.0);
+        float bEdge = min(p.x + 15.9, -12.3 - p.x);
+        bc *= 1.0 - 0.22 * exp(-bEdge / 0.22) * (0.6 + 0.4 * vnoise(p * vec2(3.0, 0.7)));
+        float pcell = floor(p.y / 23.0), ph1 = hash11(pcell + 41.0), ph2 = hash11(pcell + 57.0);
+        float pyc = mod(p.y, 23.0) - (5.0 + 13.0 * ph2), plen = 0.8 + 1.6 * hash11(pcell + 63.0);
+        float pxc = p.x + (ph1 > 0.5 ? 13.2 : 15.0), pw2 = ph1 > 0.8 ? 1.75 : 0.85;
+        if (ph1 > 0.5) pxc = p.x + 14.1 + (ph1 > 0.8 ? 0.0 : (ph2 > 0.5 ? 0.85 : -0.85));
+        float pd = max(abs(pyc) - plen, abs(pxc) - pw2);
+        float pIn = step(0.45, hash11(pcell + 71.0)) * (1.0 - smoothstep(-fwP, fwP, pd));
+        bc = mix(bc, bc * vec3(0.62, 0.63, 0.66), pIn);
+        bc *= 1.0 - 0.4 * step(0.45, hash11(pcell + 71.0)) * (1.0 - smoothstep(0.0, 0.035 + fwP, abs(pd))) * smoothstep(80.0, 15.0, camD);
         float gz = step(0.82, hash11(floor(p.y / 40.0) + 7.0)) * step(abs(mod(p.y, 40.0) - 20.0), 4.0);
         bc = mix(bc, vec3(0.06, 0.20, 0.10) * (0.75 + 0.4 * vnoise(p * 3.0)) * (0.8 + 0.4 * concT), gz * 0.9);
         float ln = max(max(lineAA(abs(p.x + 15.65), 0.07, fwP), lineAA(abs(p.x + 12.55), 0.07, fwP)), lineAA(abs(p.x + 14.1), 0.06, fwP) * step(0.55, fract(p.y / 4.5)));
+        // the paint is worn: tyres scuff it through to the asphalt in patches, and up close it flakes
+        float lnW = smoothstep(0.60, 0.70, vnoise(vec2(p.x * 3.0, p.y * 0.35) + 13.0) * 0.75 + vnoise(p * vec2(9.0, 2.2)) * 0.25) * 0.8;
+        lnW = max(lnW, step(0.70, vnoise(p * 18.0 + 3.0)) * 0.7 * bgK * step(0.5, vnoise(vec2(p.x, p.y * 0.3) + 8.0)));
+        ln *= 1.0 - lnW * (1.0 - pIn);
+        ln *= 1.0 - pIn * 0.9;                                                              // and a patch is not repainted
         bc = mix(bc, vec3(0.62, 0.62, 0.60) * (0.8 + 0.3 * concT), ln * smoothstep(400.0, 120.0, camD));
         pv = mix(pv, bc, bl);
       }

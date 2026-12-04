@@ -5011,10 +5011,10 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       // (split by a random line across the stone), with only a little rounding where the faces meet
       vec2 sdir = normalize(hash22(rid + 71.0) - 0.5 + 1e-3);
       float sideF = dot(-rd1, sdir) + 0.12 * (hash21(rid + 73.0) - 0.5);
-      vec2 tiltA = (hash22(rid + 61.0) - 0.5) * 1.3, tiltB = (hash22(rid + 67.0) - 0.5) * 1.3 + sdir * 0.35;
+      vec2 tiltA = (hash22(rid + 61.0) - 0.5) * 0.9, tiltB = (hash22(rid + 67.0) - 0.5) * 0.9 + sdir * 0.25;
       vec2 facet = mix(tiltA, tiltB, smoothstep(-0.03, 0.03, sideF));
       float crease = 1.0 - smoothstep(0.0, 0.05 + rpx, abs(sideF));
-      stone *= mix(1.0, 0.78, crease * rAA);
+      stone *= mix(1.0, 0.84, crease * rAA);
       vec2 fN = dome * 0.4 + facet;
       nOff = (rT * fN.x + rB * fN.y) * (1.0 - gap) * rAA * rk * (1.0 - spill);
       slope *= 1.0 - rk;

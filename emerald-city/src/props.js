@@ -460,19 +460,46 @@ function createWaterfront(glows) {
   for (let i = 0; i < 48; i++) { const a = i / 48 * Math.PI * 2; wb.tube([Math.cos(a) * RW, Math.sin(a) * RW, -1.3], [Math.cos(a + 0.065) * (RW - 2.6), Math.sin(a + 0.065) * (RW - 2.6), 1.3], 0.06, 3); }
   wb.tube([0, 0, -2.4], [0, 0, 2.4], 1.1, 12);
   const wheelMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.3 }), {
-    frag: `totalEmissiveRadiance += diffuseColor.rgb * (0.5 + 0.5 * cos(6.2831 * (uTime * 0.05 + vec3(0.0, 0.33, 0.67)))) * uNight * 1.1;`,
+    frag: `
+      // the boarding station's glazed walls, lit inside after dark
+      vec3 bn = normalize(vWNrm);
+      float stn = step(length(vWPos.xz - vec2(${WHEEL.x.toFixed(1)}, ${WHEEL.z.toFixed(1)})), 11.5) * step(abs(bn.y), 0.5) * smoothstep(3.1, 3.15, vWPos.y) * (1.0 - smoothstep(4.85, 4.9, vWPos.y));
+      stn *= 1.0 - step(0.88, fract((vWPos.x + vWPos.z) / 1.8));
+      if (stn > 0.5) { diffuseColor.rgb = vec3(0.05, 0.07, 0.085); roughnessFactor = 0.05; metalnessFactor = 0.3; totalEmissiveRadiance += vec3(1.0, 0.86, 0.65) * uNight * 0.6; }
+      else totalEmissiveRadiance += diffuseColor.rgb * (0.5 + 0.5 * cos(6.2831 * (uTime * 0.05 + vec3(0.0, 0.33, 0.67)))) * uNight * 1.1 * step(4.0, vWPos.y);`,
   });
   const wheel = new THREE.Mesh(wb.build(), wheelMat); wheel.castShadow = true;
+  // gondolas: rounded glass capsules hung from a pivot arm, a white roof and a dark floor
   const gb = new MB({ color: 3 });
-  gb.set('color', 0.80, 0.82, 0.84); gb.box(0, -1.5, 0, 2.2, 2.2, 2.0);
-  gb.set('color', 0.05, 0.07, 0.09); gb.box(0, -1.3, 0, 2.25, 1.1, 1.7);
+  gb.set('color', 0.88, 0.89, 0.90);
+  gb.matrix(new THREE.Matrix4().makeScale(1.0, 1.0, 0.82).setPosition(0, -2.2, 0));
+  gb.lathe([[0.0, -1.05], [0.75, -1.02], [1.05, -0.85], [1.22, -0.45], [1.25, 0.1], [1.18, 0.6], [0.95, 0.92], [0.5, 1.05], [0.0, 1.08]], 20);
+  gb.matrix(null);
+  gb.tube([0, 0, -0.95], [0, -1.15, -0.95], 0.09, 6); gb.tube([0, 0, 0.95], [0, -1.15, 0.95], 0.09, 6); gb.tube([0, 0, -1.0], [0, 0, 1.0], 0.12, 6);
   const gondGeo = gb.build();
-  const gondMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.5 }), { frag: `totalEmissiveRadiance += vec3(1.0, 0.85, 0.6) * step(diffuseColor.g, 0.08) * uNight * 1.2;` });
+  const gondMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.4 }), {
+    vertPars: `varying vec3 vGL;`, vert: `vGL = position;`, fragPars: `varying vec3 vGL;`,
+    frag: `
+      float gy = vGL.y + 2.2, ga = atan(vGL.z / 0.82, vGL.x);
+      float gpx = fwidth(gy) + 1e-4;
+      float band = smoothstep(-0.55, -0.55 + gpx, gy) * (1.0 - smoothstep(0.62 - gpx, 0.62, gy)) * step(abs(vGL.z), 1.2);
+      float mull = 1.0 - smoothstep(0.03, 0.03 + fwidth(ga) * 1.5, abs(fract(ga / 0.785 + 0.5) - 0.5) * 0.785);
+      float glassG = band * (1.0 - mull);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.07, 0.09), glassG);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.12, 0.13), (1.0 - smoothstep(-0.9, -0.8, gy)) * step(gy, -0.5));
+      roughnessFactor = mix(roughnessFactor, 0.05, glassG); metalnessFactor = mix(metalnessFactor, 0.2, glassG);
+      totalEmissiveRadiance += vec3(1.0, 0.85, 0.6) * glassG * uNight * 0.9;`,
+    key: 'gondola2',
+  });
   const gond = new THREE.InstancedMesh(gondGeo, gondMat, 24); gond.castShadow = true; gond.frustumCulled = false;
   const sb = new MB({ color: 3 });
   sb.set('color', 0.86, 0.86, 0.84);
   for (const dz of [-3.2, 3.2]) for (const dx of [-13, 13]) sb.tube([dx, 0, dz * 1.6], [0, HUB, dz * 0.8], 0.5, 8, 0.4);
   sb.box(0, 1.2, 0, 20, 2.4, 9);
+  // the boarding deck on the station roof (the gondolas come down to it), with a rail round it
+  sb.set('color', 0.30, 0.31, 0.33); sb.box(0, 2.48, 0, 20.4, 0.16, 9.4);
+  sb.set('color', 0.86, 0.86, 0.84);
+  for (const [ax, az, bx, bz] of [[-10, -4.6, 10, -4.6], [-10, 4.6, -3, 4.6], [3, 4.6, 10, 4.6], [-10, -4.6, -10, 4.6], [10, -4.6, 10, 4.6]]) { sb.tube([ax, 3.55, az], [bx, 3.55, bz], 0.05, 5); for (let k = 0; k <= 6; k++) { const t = k / 6; sb.tube([ax + (bx - ax) * t, 2.56, az + (bz - az) * t], [ax + (bx - ax) * t, 3.55, az + (bz - az) * t], 0.035, 4); } }
   const support = new THREE.Mesh(sb.build(), wheelMat); support.castShadow = true;
   const wg = new THREE.Group();
   wg.position.set(WHEEL.x, 2.8, WHEEL.z);

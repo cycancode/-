@@ -63,10 +63,12 @@ export function createWater() {
         vec3 refl = skyColor(R, 0.0);
         // and where the wind has ruffled it, the countless unresolved wavelets blur that reflection: average it over a
         // lobe (spread sideways and up), so the clouds soften into a sheen and the patches read against the slicks
-        float rough = wind * farK;
+        // close in, the chop itself is a few centimetres of slope per pixel: no cloud edge survives it crisp
+        float rough = max(wind * farK, 0.65 * (1.0 - farK));
         if (rough > 0.02) {
           vec3 sd1 = normalize(vec3(-R.z, 0.0, R.x));
-          vec3 rb = skyColor(normalize(R + sd1 * 0.16 + vec3(0.0, 0.05, 0.0)), 0.0) + skyColor(normalize(R - sd1 * 0.16 + vec3(0.0, 0.05, 0.0)), 0.0) + skyColor(normalize(R + vec3(0.0, 0.12, 0.0)), 0.0);
+          float spr = mix(0.05, 0.16, farK);                     // near, a narrower lobe: wide taps there ghost the clouds
+          vec3 rb = skyColor(normalize(R + sd1 * spr + vec3(0.0, spr * 0.3, 0.0)), 0.0) + skyColor(normalize(R - sd1 * spr + vec3(0.0, spr * 0.3, 0.0)), 0.0) + skyColor(normalize(R + vec3(0.0, spr * 0.75, 0.0)), 0.0);
           refl = mix(refl, (refl + rb) * 0.25 * 0.93, rough);
         }
         vec3 deep = vec3(0.012, 0.045, 0.055) * (uAmb * 1.6 + uLightCol * 0.10) ;

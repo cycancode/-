@@ -129,6 +129,10 @@ export function createYards(placements) {
   const mat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide }), {
     vertPars: `attribute vec2 aUv; attribute float aKind; varying vec2 vQ; flat varying float vKind;`,
     vert: `vQ = aUv; vKind = aKind;`,
+    // the whole district is one mesh, so its cull distance never bites: from across town every side fence on the
+    // hill faced the eye and they stacked into a tan wall of boards. Past a couple of hundred metres the fences sink
+    // smoothly into the ground (seen from there they are a pixel tall, hidden among the yards and trees anyway)
+    vertBegin: `if (aKind < 1.5) { vec3 fw0 = (modelMatrix * vec4(transformed, 1.0)).xyz; transformed.y -= smoothstep(200.0, 300.0, length(fw0 - cameraPosition)) * max(aUv.y + 0.08, 0.0); }`,
     fragPars: `varying vec2 vQ; flat varying float vKind;`,
     frag: /* glsl */ `
       float k = floor(vKind + 0.5); vec2 q = vQ; vec3 c = vec3(0.5); float rg = 0.8;

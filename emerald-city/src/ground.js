@@ -779,7 +779,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
   pud = clamp(pud * (0.6 + 0.9 * uWet), 0.0, 1.0);
   col *= 1.0 - 0.38 * wet - 0.22 * pud;
   // pale concrete soaks much darker than asphalt does, so a rain-wet walk is no longer a bright cream ribbon
-  col *= 1.0 - 0.30 * soak * smoothstep(0.5, 0.95, uWet);
+  col *= 1.0 - 0.45 * soak * smoothstep(0.5, 0.95, uWet);
   rough = mix(rough, 0.34, wet * 0.75);
   rough = mix(rough, 0.035, pud);
   bump *= 1.0 - pud;

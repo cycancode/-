@@ -95,8 +95,10 @@ export function createWater() {
           float under = smoothstep(skyline, skyline * 0.75, yy) * step(4.0, yy);
           float win = smoothstep(0.58, 0.86, vnoise(vec2(zz * 0.11, yy * 0.16)));
           float lamps = exp(-max(yy - 4.0, 0.0) / 3.0) * step(0.0, yy) * smoothstep(0.35, 0.8, vnoise(vec2(zz * 0.06, 7.0)));
-          float lights = inCity * (win * under * 0.5 + lamps * 1.2) * exp(-tS / 1200.0);
-          vec3 lc = mix(vec3(1.0, 0.66, 0.34), vec3(0.75, 0.85, 1.0), step(0.6, vnoise(vec2(zz * 0.03, yy * 0.05 + 3.0))));
+          // right under the eye the screen-space pass mirrors the real waterfront, so the traced stand-in fades out there
+          float lights = inCity * (win * under * 0.5 * smoothstep(15.0, 90.0, dist) + lamps * 1.2) * exp(-tS / 1200.0);
+          // mostly warm; a cool office floor here and there (window by window, not whole districts of pale blue)
+          vec3 lc = mix(vec3(1.0, 0.66, 0.34), vec3(0.80, 0.86, 0.95), step(0.82, hash21(floor(vec2(zz * 0.11, yy * 0.16)))) * 0.7);
           col += lc * lights * uNight * (0.12 + fres) * 0.45;
         }
         col = applyFog(col, vW);

@@ -400,25 +400,105 @@ function createWaterfront(glows) {
 
 // ---------- ferry ----------
 function createFerry() {
-  const mb = new MB({ color: 3 });
+  // a double-ended car ferry: green hull, white decks; open car deck below, a band of saloon windows above it, the
+  // upper deck, and a pilot house at each end. Detail lives in object space (vLoc), so it rides with the boat.
+  const mb = new MB({ color: 3, part: 1 });
   const hull = [];
   for (let i = 0; i <= 20; i++) { const t = i / 20, x = (t - 0.5) * 104, w = 11 * Math.pow(Math.sin(Math.PI * Math.min(Math.max(t, 0.02), 0.98)), 0.38); hull.push([x, w]); }
   const outline = [...hull.map(([x, w]) => [x, -w]), ...hull.slice().reverse().map(([x, w]) => [x, w])];
-  mb.set('color', 0.05, 0.16, 0.11); mb.prism(outline, -1, 2.2);
-  mb.set('color', 0.86, 0.86, 0.83); mb.prism(outline, 2.2, 6.2);
   const inset = (k, s) => outline.map(([x, z]) => [x * k, z * s]);
+  mb.set('part', 1).set('color', 0.05, 0.16, 0.11); mb.prism(outline, -1, 2.2);
+  mb.set('part', 0).set('color', 0.86, 0.86, 0.83); mb.prism(outline, 2.2, 6.2);
   mb.set('color', 0.84, 0.84, 0.81); mb.prism(inset(0.86, 0.92), 6.2, 9.4);
   mb.set('color', 0.88, 0.88, 0.85); mb.prism(inset(0.62, 0.8), 9.4, 12.2);
-  mb.set('color', 0.05, 0.16, 0.11); mb.prism(inset(0.63, 0.82), 12.2, 12.6);
-  for (const x of [-28, 28]) { mb.set('color', 0.86, 0.86, 0.83); mb.box(x, 14.6, 0, 7, 4, 7); }
-  for (const x of [-7, 7]) { mb.set('color', 0.07, 0.07, 0.07); mb.tube([x, 12.4, 0], [x, 19, 0], 1.5, 10, 1.3); }
+  mb.set('part', 1).set('color', 0.05, 0.16, 0.11); mb.prism(inset(0.63, 0.82), 12.2, 12.6);
+  // pilot houses spanning the beam, with a sun visor roof, and a radar mast on each
+  for (const x of [-28, 28]) {
+    mb.set('part', 4).set('color', 0.86, 0.86, 0.83); mb.box(x, 14.4, 0, 6, 3.6, 15);
+    mb.set('part', 0).set('color', 0.80, 0.80, 0.78); mb.box(x, 16.35, 0, 6.8, 0.3, 15.8);
+    mb.set('part', 2).set('color', 0.85, 0.85, 0.83);
+    mb.tube([x, 16.5, 0], [x, 20.5, 0], 0.12, 6); mb.tube([x, 19.6, -1.8], [x, 19.6, 1.8], 0.07, 5);
+    mb.set('color', 0.15, 0.15, 0.16); mb.box(x, 20.1, 0, 0.3, 0.2, 2.6);
+  }
+  // stacks: white, a green band, a black cap
+  for (const x of [-7, 7]) {
+    mb.set('part', 3).set('color', 0.86, 0.86, 0.83); mb.tube([x, 12.4, 0], [x, 17.2, 0], 1.5, 14, 1.35);
+    mb.set('color', 0.05, 0.16, 0.11); mb.tube([x, 17.2, 0], [x, 18.2, 0], 1.36, 14, 1.33);
+    mb.set('color', 0.05, 0.05, 0.05); mb.tube([x, 18.2, 0], [x, 19.0, 0], 1.34, 14, 1.3);
+  }
+  // life-raft canisters along the upper deck edges
+  mb.set('part', 2).set('color', 0.92, 0.92, 0.9);
+  for (const sz of [-1, 1]) for (let x = -18; x <= 18; x += 4.5) { const z = sz * 7.3; mb.tube([x - 0.7, 12.95, z], [x + 0.7, 12.95, z], 0.42, 8); }
+  // railings round each open deck edge: top rail, mid rail and posts
+  const rail = (pts, y, k) => {
+    const n = pts.length;
+    for (let i = 0; i < n; i++) {
+      const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n], L = Math.hypot(bx - ax, bz - az); if (L < 0.05) continue;
+      mb.tube([ax * k, y + 1.05, az * k], [bx * k, y + 1.05, bz * k], 0.045, 4);
+      mb.tube([ax * k, y + 0.55, az * k], [bx * k, y + 0.55, bz * k], 0.03, 4);
+      const np = Math.max(1, Math.round(L / 1.6));
+      for (let j = 0; j < np; j++) { const t = j / np, px = (ax + (bx - ax) * t) * k, pz = (az + (bz - az) * t) * k; mb.tube([px, y, pz], [px, y + 1.05, pz], 0.035, 4); }
+    }
+  };
+  mb.set('part', 2).set('color', 0.9, 0.9, 0.88);
+  rail(outline, 6.2, 0.985); rail(inset(0.86, 0.92), 9.4, 0.985); rail(inset(0.63, 0.82), 12.6, 0.97);
   const mat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }), {
+    vertPars: `attribute float part; varying float vPart; varying vec3 vLoc; varying vec3 vLN;`,
+    vert: `vPart = part; vLoc = position; vLN = normal;`,
+    fragPars: `varying float vPart; varying vec3 vLoc; varying vec3 vLN;`,
     frag: /* glsl */ `
-      float band = step(3.0, vWPos.y) * step(vWPos.y, 12.0) * step(0.35, fract(vWPos.y / 3.1)) * step(fract(vWPos.y / 3.1), 0.72) * step(0.5, diffuseColor.g);
-      float win = band * step(0.35, fract((vWPos.x + vWPos.z) * 0.33));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.07, 0.09), win);
-      roughnessFactor = mix(roughnessFactor, 0.1, win);
-      totalEmissiveRadiance += vec3(1.0, 0.86, 0.6) * win * uNight * 1.8;`,
+      vec3 L = vLoc, Nl = normalize(vLN);
+      float side = 1.0 - step(0.6, abs(Nl.y));
+      float px = max(fwidth(L.x), fwidth(L.y));
+      float glass = 0.0, portal = 0.0;
+      if (vPart < 0.5) {
+        // car deck: wide open portals between the frames, the deck's dark interior behind
+        float fx = fract(L.x / 7.4 + 0.5);
+        portal = side * smoothstep(0.10, 0.10 + px / 7.4 * 1.5, fx) * (1.0 - smoothstep(0.90 - px / 7.4 * 1.5, 0.90, fx)) * smoothstep(2.8, 2.8 + px, L.y) * (1.0 - smoothstep(5.4 - px, 5.4, L.y));
+        // the passenger saloon: one long band of big windows; the upper deck a shorter row
+        float wB = smoothstep(6.95, 6.95 + px, L.y) * (1.0 - smoothstep(8.75 - px, 8.75, L.y));
+        float mul = smoothstep(0.05, 0.05 + px / 2.4, fract(L.x / 2.4)) * (1.0 - smoothstep(0.95 - px / 2.4, 0.95, fract(L.x / 2.4)));
+        float wU = smoothstep(10.0, 10.0 + px, L.y) * (1.0 - smoothstep(11.35 - px, 11.35, L.y)) * step(abs(L.x), 26.0);
+        float mulU = smoothstep(0.12, 0.12 + px / 1.9, fract(L.x / 1.9)) * (1.0 - smoothstep(0.88 - px / 1.9, 0.88, fract(L.x / 1.9)));
+        glass = side * max(wB * mul * step(abs(L.x), 40.0), wU * mulU);
+        // plating: faint vertical seams, rust weeping from the portal corners, a shadow line under every deck lip
+        float seam = (1.0 - smoothstep(0.0, 0.02 + px, abs(fract(L.x / 3.0) - 0.5) * 3.0 - 1.47)) * side;
+        diffuseColor.rgb *= 1.0 - 0.06 * seam;
+        float weep = side * smoothstep(0.55, 0.8, vnoise(vec2(L.x * 1.3, 0.0))) * smoothstep(5.4, 3.6, L.y) * step(2.3, L.y) * (1.0 - portal);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.30, 0.20), weep * 0.22 * (0.6 + 0.4 * vnoise(L.xy * vec2(2.0, 0.4))));
+        float lip = side * (smoothstep(5.7, 6.2, L.y) * step(L.y, 6.2) + smoothstep(8.9, 9.4, L.y) * step(L.y, 9.4) + smoothstep(11.7, 12.2, L.y) * step(L.y, 12.2));
+        diffuseColor.rgb *= 1.0 - 0.18 * lip;
+        diffuseColor.rgb *= 0.94 + 0.06 * vnoise(L.xy * vec2(0.5, 2.0));
+      } else if (vPart < 1.5) {
+        // green hull: a dark boot-top at the waterline and a white rub rail along the sheer
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.05, 0.04), (1.0 - smoothstep(0.15, 0.25, L.y)) * step(L.y, 2.3) * side);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.86, 0.83), smoothstep(1.75, 1.8, L.y) * (1.0 - smoothstep(2.0, 2.05, L.y)) * side);
+        diffuseColor.rgb *= 0.9 + 0.1 * vnoise(L.xy * vec2(0.3, 3.0));
+        roughnessFactor = 0.45;
+      } else if (vPart < 2.5) {
+        metalnessFactor = 0.2; roughnessFactor = 0.4;
+      } else if (vPart < 3.5) {
+        roughnessFactor = 0.5;
+      } else {
+        // pilot house: wraparound windows, slightly raked
+        glass = side * smoothstep(15.0, 15.0 + px, L.y) * (1.0 - smoothstep(16.0 - px, 16.0, L.y)) * smoothstep(0.06, 0.12, fract(L.z / 1.6 + L.x / 1.6));
+      }
+      // inside the car deck: rows of parked cars and trucks under strip lights, in the gloom
+      vec3 inside = mix(vec3(0.018, 0.02, 0.022), vec3(0.045, 0.042, 0.04), smoothstep(2.8, 5.4, L.y));
+      float cc = floor(L.x / 4.7 + 0.3), ch = hash21(vec2(cc, sign(L.z) * 3.0));
+      float carTop = mix(4.05, 4.6, step(0.8, ch));
+      float carF = smoothstep(0.08, 0.14, fract(L.x / 4.7 + 0.3)) * (1.0 - smoothstep(0.86, 0.92, fract(L.x / 4.7 + 0.3))) * step(L.y, carTop) * step(0.18, ch);
+      vec3 carC = ch < 0.35 ? vec3(0.42, 0.42, 0.44) : ch < 0.5 ? vec3(0.04, 0.04, 0.045) : ch < 0.62 ? vec3(0.32, 0.05, 0.04) : ch < 0.72 ? vec3(0.06, 0.10, 0.20) : vec3(0.55, 0.55, 0.54);
+      carC = mix(carC, vec3(0.03, 0.035, 0.04), smoothstep(carTop - 0.75, carTop - 0.6, L.y) * (1.0 - smoothstep(carTop - 0.15, carTop - 0.05, L.y)));   // its windows
+      inside = mix(inside, carC * 0.55, carF);
+      float strip = smoothstep(5.12, 5.16, L.y) * (1.0 - smoothstep(5.26, 5.3, L.y)) * step(0.5, fract(L.x / 2.0));
+      diffuseColor.rgb = mix(diffuseColor.rgb, inside, portal);
+      roughnessFactor = mix(roughnessFactor, 0.95, portal);
+      totalEmissiveRadiance += vec3(0.9, 0.95, 1.0) * portal * strip * mix(0.35, 1.2, uNight) + vec3(1.0, 0.9, 0.75) * portal * uNight * 0.10 * (1.0 - 0.8 * carF) * smoothstep(2.6, 5.4, L.y);   // lit from above: the cars stand dark against it
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.045, 0.055), glass);
+      roughnessFactor = mix(roughnessFactor, 0.06, glass); metalnessFactor = mix(metalnessFactor, 0.35, glass);
+      totalEmissiveRadiance += vec3(1.0, 0.86, 0.6) * glass * uNight * 1.6 * (0.6 + 0.4 * step(0.3, hash21(vec2(floor(L.x / 2.4), floor(L.y / 3.0)))));`,
+    key: 'ferry2',
   });
   const m = new THREE.Mesh(mb.build(), mat); m.castShadow = true;
   const lights = makeGlows([{ p: [0, 21, 0], c: [5, 5, 4.5], s: 2.5 }, { p: [-50, 7, 0], c: [0.5, 5, 1], s: 2 }, { p: [50, 7, 0], c: [5, 0.5, 0.4], s: 2 }]);

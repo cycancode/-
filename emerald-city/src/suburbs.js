@@ -349,6 +349,82 @@ export function createSuburbs() {
     const sgp = new THREE.Group(); sgp.userData.cullDist = 420; sgp.add(...splitInstanced(im, 160)); group.add(sgp);
   }
   group.userData.shrubs = shrubs.length;
+  // the lot lines the ground shader paints from afar, stood up: a cedar board fence or a clipped hedge round each
+  // garden (same lots, same choice per side), broken for the driveway, never across the street front or a pavement
+  const fences = [], hedges = [], seen = new Set();
+  for (const h of list) {
+    if (h.flat) continue;
+    const { gx, gz, tx, tz, drive: dw } = h, isHedge = hash21(gx + 37, gz + 37) < 0.5;
+    for (const [ex, side] of [[1, -1], [1, 1], [0, -1], [0, 1]]) {
+      if (hash21(gx + (ex ? 32 : 31), gz + (ex ? 32 : 31)) < 0.35) continue;
+      if (dw && dw.ax === !!ex && side === dw.s) continue;                       // the street front stays open
+      const key = ex ? `x${gx + (side > 0 ? 1 : 0)},${gz}` : `z${gx},${gz + (side > 0 ? 1 : 0)}`;
+      if (seen.has(key)) continue; seen.add(key);
+      // the line in warped space, walked in pieces of about 2 m
+      const len = ex ? 24 : 20, n = Math.round(len / 2);
+      let run = [];
+      const flush = () => {
+        if (!run.length) return;
+        const a = run[0], b = run[run.length - 1], [wx0, wz0] = a, [wx1, wz1] = b;
+        const x0 = h.x + wx0 - tx, z0 = h.z + wz0 - tz, x1 = h.x + wx1 - tx, z1 = h.z + wz1 - tz;
+        // follow the ground: a box per piece, each set to the ground at its middle
+        const pieces = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / 2));
+        for (let k = 0; k < pieces; k++) {
+          const t0 = k / pieces, t1 = (k + 1) / pieces, cx = x0 + (x1 - x0) * (t0 + t1) / 2, cz = z0 + (z1 - z0) * (t0 + t1) / 2;
+          const L = Math.hypot(x1 - x0, z1 - z0) / pieces + (isHedge ? 0.3 : 0.02), y = groundMeshH(cx, cz);
+          const rot = ex ? 0 : Math.PI / 2;
+          if (isHedge) hedges.push({ x: cx, y: y - 0.3, z: cz, rot, sx: 0.85 + 0.2 * hash21(gx * 3 + k, gz + 7), sy: 1.5 + 0.25 * hash21(gx + k, gz * 3), sz: L, col: [0.05, 0.10 + 0.03 * hash21(gx, gz + 9), 0.035] });
+          else fences.push({ x: cx, y: y - 0.3, z: cz, rot, sx: 0.09, sy: 1.95, sz: L, col: [0.30, 0.22, 0.15].map((v) => v * (0.75 + 0.45 * hash21(gx + 61, gz + 61))) });
+        }
+        run = [];
+      };
+      for (let i = 0; i <= n; i++) {
+        const t = i / n - 0.5, wx = ex ? tx + side * 10 : tx + t * 20, wz = ex ? tz + t * 24 : tz + side * 12;
+        const ok = roadD(wx, wz) > 8.6 && !onDrive(wx, wz, 0.4);
+        if (ok) run.push([wx, wz]); else { if (run.length > 1) flush(); run = []; }
+      }
+      if (run.length > 1) flush();
+    }
+  }
+  if (fences.length || hedges.length) {
+    const fenceMat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), {
+      frag: /* glsl */ `
+        // cedar boards on two rails: boards 14 cm wide with dark gaps, each its own weathered shade, the top cut ragged
+        vec3 gn = normalize(vWNrm);
+        float along = abs(gn.x) > 0.5 ? vWPos.z : vWPos.x;
+        float bw = along / 0.14, bid = floor(bw), gp = abs(fract(bw) - 0.5);
+        float k = 1.0 - smoothstep(0.2, 0.6, fwidth(bw));
+        float side = 1.0 - step(0.6, abs(gn.y));
+        float sh = mix(0.92, (0.80 + 0.35 * hash21(vec2(bid, 3.0))) * (1.0 - 0.6 * smoothstep(0.42, 0.48, gp)), k * side);
+        diffuseColor.rgb *= sh * (0.85 + 0.3 * vnoise(vec2(along * 0.3, vWPos.y * 6.0)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.30, 0.29), 0.35 * smoothstep(0.4, 0.9, vnoise(vWPos.xz * 0.2 + 5.0)));   // silvered with age
+        gAmbOcc = 0.85; gEnvOcc = 0.5;`,
+      key: 'suburbfence',
+    });
+    const hedgeMat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), {
+      frag: /* glsl */ `
+        // clipped leaves: fine clumps, lighter on the trimmed top, darker down near the roots
+        vec3 gn = normalize(vWNrm);
+        float lf = vnoise(vWPos.xz * 5.0 + vWPos.y * 4.0) * 0.6 + vnoise(vWPos.xz * 13.0 - vWPos.y * 11.0) * 0.4;
+        float k = 1.0 - smoothstep(0.1, 0.5, length(fwidth(vWPos)));
+        diffuseColor.rgb *= mix(0.9, 0.55 + 0.8 * lf, k) * mix(1.0, 1.25, step(0.6, gn.y));
+        float g0 = vnoise(vWPos.xz * 3.0 + vWPos.y * 3.0);
+        normal = normalize(normal + (viewMatrix * vec4(vnoise(vWPos.zy * 3.0) - 0.5, vnoise(vWPos.xz * 3.0 + 7.0) - 0.5, g0 - 0.5, 0.0)).xyz * 0.9 * k);
+        gAmbOcc = 0.8; gEnvOcc = 0.35;`,
+      key: 'suburbhedge',
+    });
+    const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+    const fg = new THREE.Group(); fg.userData.cullDist = 360;
+    for (const [mat, items] of [[fenceMat, fences], [hedgeMat, hedges]]) {
+      if (!items.length) continue;
+      const im = new THREE.InstancedMesh(box, mat, items.length);
+      items.forEach((it, i) => { im.setMatrixAt(i, m.compose(v.set(it.x, it.y, it.z), q.setFromAxisAngle(up, it.rot), sv.set(it.sx, it.sy, it.sz))); im.setColorAt(i, c.setRGB(...it.col)); });
+      im.castShadow = true; im.receiveShadow = true;
+      fg.add(...splitInstanced(im, 160));
+    }
+    group.add(fg);
+  }
+  group.userData.fences = fences.length; group.userData.hedges = hedges.length;
   const inst = (geo, mat, items, shadow = false) => {
     if (!items.length) return [];
     const im = new THREE.InstancedMesh(geo, mat, items.length);

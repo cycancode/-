@@ -613,7 +613,8 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       vec3 lawn = turf(p, vec3(0.04, 0.09, 0.022), vec3(0.075, 0.13, 0.035), n1, n3, grassT, camD);
       lawn *= mix(vec3(1.0), lt < 0.25 ? vec3(1.25, 1.05, 0.70) : lt > 0.8 ? vec3(0.85, 1.05, 0.9) : vec3(1.0), 0.8);
       vec2 le = (0.5 - abs(lf)) * lotS;                                                     // metres to the lot line
-      float hedge = (1.0 - smoothstep(0.35, 0.35 + mpp, min(le.x, le.y))) * step(0.35, hash21(lc + 31.0 + step(le.x, le.y)));
+      float hedge = (1.0 - smoothstep(0.35, 0.35 + mpp, min(le.x, le.y))) * step(0.35, hash21(lc + 31.0 + step(le.x, le.y)))
+        * smoothstep(260.0, 400.0, camD);          // nearer, suburbs.js stands the real fence or hedge on the line
       vec3 hedgeC = hash21(lc + 37.0) < 0.5 ? vec3(0.018, 0.045, 0.02) * (0.7 + 0.6 * vnoise(p * 2.0)) : vec3(0.20, 0.15, 0.10);
       lawn = mix(lawn, hedgeC, hedge);
       yard = mix(yard, lawn, nearY * (1.0 - indus));

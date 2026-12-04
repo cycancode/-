@@ -517,18 +517,67 @@ export function createCanopy() {
     key: 'canopylod',
   });
   const AUT = [[0.24, 0.13, 0.04], [0.25, 0.08, 0.04], [0.2, 0.19, 0.06]];
-  for (const [geo, list, conifer] of [[ball, dec, false], [cone, con, true], [ballE, decE, false], [coneE, conE, true]]) {
+  const TINT = [[1.9, 1.25, 0.55], [2.2, 0.75, 0.45], [1.7, 1.6, 0.6]];
+  const swap = [], byKey = new Map(), keyOf = (x, z) => Math.round(x * 4) * 131071 + Math.round(z * 4);
+  for (const [geo, list, conifer, near] of [[ball, dec, false, true], [cone, con, true, true], [ballE, decE, false, false], [coneE, conE, true, false]]) {
     if (!list.length) continue;
     const im = new THREE.InstancedMesh(geo, mat, list.length);
     list.forEach(([x, y, z, s], i) => {
-      m.makeRotationY(R() * 6.283).scale(new THREE.Vector3(s, s * (0.85 + R() * 0.35), s)).setPosition(x, y - 0.3, z); im.setMatrixAt(i, m);
+      const ry = R() * 6.283, sy = s * (0.85 + R() * 0.35);
+      m.makeRotationY(ry).scale(new THREE.Vector3(s, sy, s)).setPosition(x, y - 0.3, z); im.setMatrixAt(i, m);
       const v = 0.8 + R() * 0.4, a = R();
-      const base = conifer ? [0.045, 0.08, 0.05] : a < 0.06 ? AUT[0] : a < 0.1 ? AUT[1] : a < 0.15 ? AUT[2] : [0.068, 0.108, 0.038];
+      const au = conifer ? -1 : a < 0.06 ? 0 : a < 0.1 ? 1 : a < 0.15 ? 2 : -1;
+      const base = conifer ? [0.045, 0.08, 0.05] : au >= 0 ? AUT[au] : [0.068, 0.108, 0.038];
       im.setColorAt(i, c.setRGB(base[0] * v, base[1] * v, base[2] * v));
+      if (near) { const e = { x, y, z, s, sy, ry, conifer, tint: au >= 0 ? TINT[au].map((t) => t * v) : [v, v, v], lod: m.clone() }; swap.push(e); byKey.set(keyOf(x, z), e); }
     });
     im.castShadow = false; im.receiveShadow = false; im.frustumCulled = false;
-    g.add(...splitInstanced(im, 2000));
+    const parts = splitInstanced(im, 2000);
+    if (near) for (const part of parts) for (let i = 0; i < part.count; i++) { part.getMatrixAt(i, m); const e = byKey.get(keyOf(m.elements[12], m.elements[14])); if (e) { e.part = part; e.idx = i; } }
+    g.add(...parts);
   }
+  // close to the eye (a low flight, a drive out past the grid) the nearest crowns become real trees: the same
+  // leaf-card broadleaves and firs as the city's streets, sized to the crown they replace
+  const { G, M } = assets();
+  const top = (geo) => { geo.computeBoundingBox(); return geo.boundingBox.max.y; };
+  const tDec = top(G.leaf), tCon = top(G.fir);
+  const NP = 220, zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  const pool = (geos, mats, tinted) => geos.map((geo, k) => {
+    const im = new THREE.InstancedMesh(geo, mats[k], NP); im.count = 0; im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true;
+    if (tinted[k]) im.setColorAt(0, c.setRGB(1, 1, 1));
+    g.add(im); return im;
+  });
+  const pDec = pool([G.bark, G.leaf], [M.bark, M.leaf], [false, true]), pCon = pool([G.fbark, G.fir], [M.bark, M.fir], [false, true]);
+  const cell = new Map(), ck = (x, z) => Math.floor(x / 100) * 4096 + Math.floor(z / 100);
+  for (const e of swap) { if (!e.part) continue; const k = ck(e.x, e.z); let b = cell.get(k); if (!b) cell.set(k, (b = [])); b.push(e); }
+  let shown = new Set(), acc = 1, lastX = 1e9, lastZ = 1e9;
+  const tm = new THREE.Matrix4(), sv = new THREE.Vector3();
+  g.userData.near = (cam, dt = 0.016) => {
+    acc += dt; if (acc < 0.3) return; acc = 0;
+    if (Math.abs(cam.x - lastX) < 4 && Math.abs(cam.z - lastZ) < 4) return;
+    lastX = cam.x; lastZ = cam.z;
+    const near = [], gx = Math.floor(cam.x / 100), gz = Math.floor(cam.z / 100);
+    for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const L = cell.get((gx + a) * 4096 + gz + b); if (L) for (const e of L) { const d = (e.x - cam.x) ** 2 + (e.z - cam.z) ** 2 + (e.y - cam.y) ** 2 * 0.5; if (d < 170 * 170) near.push([d, e]); } }
+    near.sort((u, w) => u[0] - w[0]);
+    const nd = [], nc = [];
+    for (const [, e] of near) { const L = e.conifer ? nc : nd; if (L.length < NP) L.push(e); }
+    const next = new Set([...nd, ...nc]);
+    const dirty = new Set();
+    for (const e of shown) if (!next.has(e)) { e.part.setMatrixAt(e.idx, e.lod); dirty.add(e.part); }
+    for (const e of next) if (!shown.has(e)) { e.part.setMatrixAt(e.idx, zero); dirty.add(e.part); }
+    for (const p of dirty) p.instanceMatrix.needsUpdate = true;
+    for (const [P, L, T] of [[pDec, nd, tDec], [pCon, nc, tCon]]) {
+      L.forEach((e, j) => {
+        // the crown it replaces: broadleaf top at 8.1 m x scale, fir at 12.1 m
+        const k = ((e.conifer ? 12.1 : 8.1) * e.sy) / T, kx = k * (e.s / e.sy) * (e.conifer ? 1.0 : 1.15);
+        tm.makeRotationY(e.ry).scale(sv.set(kx, k, kx)).setPosition(e.x, e.y - 0.15, e.z);
+        for (const im of P) im.setMatrixAt(j, tm);
+        P[1].setColorAt(j, c.setRGB(e.tint[0], e.tint[1], e.tint[2]));
+      });
+      for (const im of P) { im.count = L.length; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; }
+    }
+    shown = next;
+  };
   g.userData.count = dec.length + con.length + decE.length + conE.length; g.userData.east = decE.length + conE.length;
   return g;
 }

@@ -693,6 +693,7 @@ function boot() {
     if (mode === 'dive' && diver.state === 'landed' && !state.landedShown) { state.landedShown = true; landingReport(); sound.thud(clamp(diver.landing.sink / 8, 0.3, 1)); }
     if (mode === 'dive' && diver.aad) { diver.aad = false; hud.say('自动开伞器替你开伞了 · A/D 转向，S 拉平着陆', 6); }
     props.update(t); needle.update(t);
+    if (props.canopy.userData.near) props.canopy.userData.near(camera.position, dt);
     {
       const who = mode === 'drive' ? player : mode === 'walk' ? walker : null;
       const ev = errands.update(sdt, t, who ? who.pos : null, who ? who.speed : 0);

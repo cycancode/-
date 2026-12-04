@@ -4335,7 +4335,17 @@ vec3 skyColor(vec3 dir, float q){
       float dark = smoothstep(0.10, 0.03, uZenith.b);
       col += vec3(0.9, 0.95, 1.0) * step(mix(0.985, 0.996, cityK), h) * tw * (0.25 + (h - 0.985) * 90.0) * pt * dark * smoothstep(0.02, 0.25, dir.y) * (1.0 - cov) * (1.0 - uRain);
       float mm = dot(dir, uMoonDir);
-      col += vec3(0.85, 0.9, 1.0) * (smoothstep(0.99955, 0.99975, mm) * 5.0 + pow(max(mm, 0.0), 300.0) * 0.12) * (1.0 - cov * 0.9) * smoothstep(0.35, 1.0, uNight);
+      // the moon: a little over twice its true size (as films and games draw it), not a lamp three degrees across, and not
+      // a blank disc: the dark maria and a soft limb, so it reads as the moon even small
+      float mDisc = 0.0;
+      if (mm > 0.9998) {
+        vec3 mt1 = normalize(cross(uMoonDir, vec3(0.0, 1.0, 0.0))), mt2 = cross(mt1, uMoonDir);
+        vec2 mq = vec2(dot(dir, mt1), dot(dir, mt2)) / 0.0105;            // unit radius at the limb
+        float mr = length(mq);
+        float maria = smoothstep(0.45, 0.70, vnoise(mq * 2.2 + 3.7) * 0.65 + vnoise(mq * 5.0 + 1.3) * 0.35);
+        mDisc = (1.0 - smoothstep(0.92, 1.0, mr)) * (1.0 - 0.38 * maria) * (1.0 - 0.25 * mr * mr);
+      }
+      col += vec3(0.85, 0.9, 1.0) * (mDisc * 2.2 + pow(max(mm, 0.0), 300.0) * 0.12) * (1.0 - cov * 0.9) * smoothstep(0.35, 1.0, uNight);
     }
     col += uGlow * uSunDisc * smoothstep(0.99986, 0.99996, mu) * 60.0 * (1.0 - cov);
   }

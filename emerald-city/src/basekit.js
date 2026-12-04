@@ -24,7 +24,9 @@ export function createBaseKit(placements) {
       if (base.normalMap) base.normalScale.set(1.4, 1.4);
       const mat = patch(base, glass ? {
         frag: /* glsl */ `
-          diffuseColor.rgb = vec3(0.07, 0.10, 0.13);
+          // plain clear shop glass: no tint, no metal coating, only a dielectric's Fresnel sheen (as a dark tinted mirror
+          // every shopfront under its awning read as a navy panel with the shop barely behind it)
+          diffuseColor.rgb = vec3(0.02); metalnessFactor = 0.0; roughnessFactor = 0.04;
           // behind the glass, a shop: one of the painted interiors, picked per bay, lit warm
           vec3 gn = normalize(vWNrm); float along = abs(gn.x) > abs(gn.z) ? vWPos.z * sign(gn.x) : -vWPos.x * sign(gn.z);
           float bay = floor(along / 6.0), cell = hash21(vec2(bay, floor(vWPos.y / 50.0)) + 3.0), id = floor(cell * 7.999);
@@ -47,7 +49,7 @@ export function createBaseKit(placements) {
                             : avg * 0.55 + vec3(0.55, 0.50, 0.42) * step(0.55, fract(hA / 2.0)) * step(0.5, fract(dep / 1.8));   // ceiling panels
           }
           shop *= 1.0 - 0.3 * smoothstep(0.5, 5.0, dep);                          // light falls off toward the back
-          totalEmissiveRadiance += shop * (0.18 + 0.45 * uNight) * (0.75 + 0.5 * cell);
+          totalEmissiveRadiance += shop * (0.42 + 0.21 * uNight) * (0.75 + 0.5 * cell);
           gEnvOcc = 0.6;`, key: 'baseglass', uniforms: { tShops: { value: shopAtlas() } },
         vertPars: `flat varying float vBase;`, vert: `vBase = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;`, fragPars: `uniform sampler2D tShops; flat varying float vBase;`,
       } : {

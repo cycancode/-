@@ -89,7 +89,10 @@ export function createBlocks(placements) {
           float fres = pow(1.0 - cosI, 5.0);
           // shops glow all evening, some flats above them too
           float lit = shopF ? 1.0 : step(0.45, hash21(vec2(bay, lvl) + floor(vBaseY)));
-          float dayK = shopF ? 0.17 : 0.14 + 0.06 * blind;
+          float dayK = shopF ? 0.30 : 0.14 + 0.06 * blind;
+          // a shop window is plain clear glass: no tint, no metal coating, just the Fresnel sheen of a dielectric. As a
+          // dark tinted mirror every storefront under its awning read as a navy panel with the shop barely behind it
+          if (shopF) { diffuseColor.rgb = vec3(0.02); metalnessFactor = 0.0; roughnessFactor = 0.04; }
           room = clamp(room, 0.0, 2.0) * vert;
           totalEmissiveRadiance += room * (dayK * (1.0 - uNight) + uNight * lit * (shopF ? 0.32 : 0.34)) * (1.0 - 0.85 * fres);
           gEnvOcc = 0.6;`, key: 'blockglass', uniforms: { tShops: { value: shopAtlas() } },

@@ -6221,7 +6221,10 @@ ${cr}
           float fres = pow(1.0 - cosI, 5.0);
           // shops glow all evening, some flats above them too
           float lit = shopF ? 1.0 : step(0.45, hash21(vec2(bay, lvl) + floor(vBaseY)));
-          float dayK = shopF ? 0.17 : 0.14 + 0.06 * blind;
+          float dayK = shopF ? 0.30 : 0.14 + 0.06 * blind;
+          // a shop window is plain clear glass: no tint, no metal coating, just the Fresnel sheen of a dielectric. As a
+          // dark tinted mirror every storefront under its awning read as a navy panel with the shop barely behind it
+          if (shopF) { diffuseColor.rgb = vec3(0.02); metalnessFactor = 0.0; roughnessFactor = 0.04; }
           room = clamp(room, 0.0, 2.0) * vert;
           totalEmissiveRadiance += room * (dayK * (1.0 - uNight) + uNight * lit * (shopF ? 0.32 : 0.34)) * (1.0 - 0.85 * fres);
           gEnvOcc = 0.6;`,key:"blockglass",uniforms:{tShops:{value:Zi()}},vertPars:"flat varying float vBaseY;",vert:"vBaseY = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;",fragPars:"uniform sampler2D tShops; flat varying float vBaseY;"}:{frag:`gAmbOcc = 0.88; gEnvOcc = 0.5; diffuseColor.rgb *= 0.9 + 0.2 * triDetail(vWPos, normalize(vWNrm), 1.1).a;
@@ -6232,7 +6235,9 @@ ${cr}
           // wash is brighter where a lamp stands and fades between them
           float lampPool = 0.45 + 1.0 * smoothstep(0.35, 0.8, vnoise(vec2((vWPos.x + vWPos.z) * 0.075, 3.0)));
           totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.74, 0.48) * uNight * ((0.14 * exp(-hyB / 3.5) + 0.10 * exp(-hyB / 1.5)) * lampPool + 0.004) * upFace;`,vertPars:"flat varying float vBaseY;",vert:"vBaseY = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;",fragPars:"flat varying float vBaseY;",key:"blockbody"}),z=new ze(v,P,s.length),p=new dt,b=new Ne,c=new Z,X=new Z,h=new Vt,x=new Z(0,1,0);s.forEach((H,y)=>{if(p.compose(X.set(H.x,H.y,H.z),b.setFromAxisAngle(x,H.rot),c.set(H.sx,1,H.sz)),z.setMatrixAt(y,p),d){let q=uc[H.paint%uc.length];z.setColorAt(y,h.setRGB(Math.min(1,q[0]*1.35),Math.min(1,q[1]*1.35),Math.min(1,q[2]*1.35)))}}),z.castShadow=!0,z.receiveShadow=!0,z.frustumCulled=!1,t.add(...yn(z,130))}}),t}var Po={w:6,h:5.4,names:["base_lobby","base_retail","base_glass","base_stone","base_garage","base_corner"]},ou=()=>!!Rn.base_kit;function bc(r){let t=new Jt;if(!ou()||!r.length)return t;t.userData.cullDist=140;let e=Ff(Rn.base_kit);return Po.names.forEach((n,f)=>{let s=r.filter(i=>i.type===f);if(!s.length)return;let a=e.nodes.find(i=>i.name===n);if(a)for(let[i,{geometry:v,material:o}]of Of(e,l=>e.under(l,a))){let l=/glass/.test(i),d=/tint/.test(i),u=new gt({color:16777215,roughness:l?.08:.8,metalness:l?.9:0,map:l?null:o.map,normalMap:l?null:o.normalMap});u.normalMap&&u.normalScale.set(1.4,1.4);let P=Dt(u,l?{frag:`
-          diffuseColor.rgb = vec3(0.07, 0.10, 0.13);
+          // plain clear shop glass: no tint, no metal coating, only a dielectric's Fresnel sheen (as a dark tinted mirror
+          // every shopfront under its awning read as a navy panel with the shop barely behind it)
+          diffuseColor.rgb = vec3(0.02); metalnessFactor = 0.0; roughnessFactor = 0.04;
           // behind the glass, a shop: one of the painted interiors, picked per bay, lit warm
           vec3 gn = normalize(vWNrm); float along = abs(gn.x) > abs(gn.z) ? vWPos.z * sign(gn.x) : -vWPos.x * sign(gn.z);
           float bay = floor(along / 6.0), cell = hash21(vec2(bay, floor(vWPos.y / 50.0)) + 3.0), id = floor(cell * 7.999);
@@ -6255,7 +6260,7 @@ ${cr}
                             : avg * 0.55 + vec3(0.55, 0.50, 0.42) * step(0.55, fract(hA / 2.0)) * step(0.5, fract(dep / 1.8));   // ceiling panels
           }
           shop *= 1.0 - 0.3 * smoothstep(0.5, 5.0, dep);                          // light falls off toward the back
-          totalEmissiveRadiance += shop * (0.18 + 0.45 * uNight) * (0.75 + 0.5 * cell);
+          totalEmissiveRadiance += shop * (0.42 + 0.21 * uNight) * (0.75 + 0.5 * cell);
           gEnvOcc = 0.6;`,key:"baseglass",uniforms:{tShops:{value:Zi()}},vertPars:"flat varying float vBase;",vert:"vBase = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;",fragPars:"uniform sampler2D tShops; flat varying float vBase;"}:{frag:`gAmbOcc = 0.8; gEnvOcc = 0.45; diffuseColor.rgb *= 0.9 + 0.2 * triDetail(vWPos, normalize(vWNrm), 1.1).a;
           float hyB = vWPos.y - vBase;
           // the clipped shrubs in the door planters and window boxes (green in the bake) are stacked eight-sided rings:

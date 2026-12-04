@@ -5490,7 +5490,24 @@ float treeLamp(vec3 w, float gy){
       // on the mountain the ice is combed downhill: swap most of the blotchy relief for ridges along the fall line
       vec3 iso = nn - n;
       float comb = (qn(vec2(rr * 16.0, ang * 240.0)) - 0.5) * 0.30 + (qn(vec2(rr * 60.0, ang * 900.0)) - 0.5) * 0.12 * nearK;
-      nn = normalize(mix(nn, n + iso * 0.2 + vec3(tang.x, 0.0, tang.y) * comb, onR * smoothstep(0.04, 0.1, rr)));
+      // the summit dome too is wind-planed snow, not a field of lumps: calm the relief there as well (only the combing,
+      // whose directions all converge on the top, is left out near it)
+      nn = normalize(mix(nn, n + iso * 0.2 + vec3(tang.x, 0.0, tang.y) * comb * smoothstep(0.04, 0.1, rr), onR));
+      // the summit's twin craters: two overlapping snow-filled bowls a few hundred metres across, their rims tilted in
+      // toward the hollow (the rims stand, the floors sag), and the geothermal heat keeps arcs of the rim bare rock
+      vec2 c1 = rq - vec2(-60.0, 40.0), c2 = rq - vec2(230.0, -150.0);
+      float d1c = length(c1) / 230.0, d2c = length(c2) / 150.0;
+      float bowl1 = smoothstep(1.15, 0.6, d1c), bowl2 = smoothstep(1.15, 0.6, d2c) * (1.0 - bowl1);
+      vec2 inw = -normalize(c1 + 1e-3) * bowl1 * smoothstep(0.0, 0.9, d1c) - normalize(c2 + 1e-3) * bowl2 * smoothstep(0.0, 0.9, d2c);
+      nn = normalize(nn + vec3(inw.x, 0.0, inw.y) * 0.45 * onR);
+      float rimA = atan(c1.y, c1.x), rimB = atan(c2.y, c2.x);
+      // the bare arcs are tens of metres wide, ragged on their inner (snow-filled) side, broken into a few long runs
+      float rw1 = 0.16 + 0.10 * qn(vec2(rimA * 4.0, 11.0)), rw2 = 0.18 + 0.10 * qn(vec2(rimB * 4.0, 13.0));
+      float rimRock = smoothstep(rw1, rw1 * 0.4, abs(d1c - 1.02 + (qn(vec2(rimA * 3.0, 1.0)) - 0.5) * 0.14 + (qn(p * 0.05) - 0.5) * 0.08)) * smoothstep(0.42, 0.62, qn(vec2(rimA * 1.3 + 4.0, 3.0)))
+                    + smoothstep(rw2, rw2 * 0.4, abs(d2c - 1.02 + (qn(vec2(rimB * 3.0, 5.0)) - 0.5) * 0.14 + (qn(p * 0.05 + 3.0) - 0.5) * 0.08)) * smoothstep(0.40, 0.60, qn(vec2(rimB * 1.3 + 9.0, 7.0)));
+      // snow drifts over the rim in patches, so the bare rock is a broken chain of outcrops, not a drawn circle
+      rimRock *= smoothstep(0.30, 0.62, qn(p * 0.022 + 5.0) * 0.65 + qn(p * 0.07 + 2.0) * 0.35);
+      rimRock = clamp(rimRock * 1.4, 0.0, 1.0) * onR;
       nn = normalize(nn + vec3(tang.x, 0.0, tang.y) * side * cleaver * 0.45 * macro);
       // wind-packed snow up close: drifts tens of metres across and sastrugi (sharp wind-carved ridges a few metres
       // apart, lying across the prevailing wind), so a snowfield in sun has form, not a flat white glare
@@ -5553,6 +5570,7 @@ float treeLamp(vec3 w, float gy){
       float sEdgeW = clamp(length(fwidth(p)) * 0.02, 0.012, 0.25);
       float sJag = (d3 - 0.5) * 0.35 + (qn(p * 0.21 + 5.0) - 0.5) * 0.25;
       snow = mix(snow, smoothstep(0.5 - sEdgeW, 0.5 + sEdgeW, snow + sJag * (1.0 - snow) * snow * 4.0), nearK * 0.9);
+      snow *= 1.0 - rimRock * 0.9;
       float tree = smoothstep(0.24, 0.11, h + (dn - 0.5) * 0.12 + (d1 - 0.5) * 0.06 + slope * 0.08);
       // rock: andesite strata, rusty bands, talus
       vec3 rock = mix(vec3(0.10, 0.095, 0.105), vec3(0.17, 0.15, 0.14), fine);

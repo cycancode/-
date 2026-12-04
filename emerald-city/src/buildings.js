@@ -746,21 +746,24 @@ export function createCity() {
     if (sp) { sp({ x0, z0, x1, z1 }); continue; }
     const cz = (z0 + z1) / 2;
     if (j <= 4) {
-      // Queen Anne: detached houses with yards
-      const rows = 2, cols = 5;
+      // Queen Anne: detached houses with yards, six to a block face (Seattle lots are narrow, the houses close together).
+      // The main stream is first drawn exactly as the old five-lot layout drew it, so every building placed after
+      // Queen Anne stays where it was; the houses themselves come from their own stream
+      for (let n = 0; n < 10; n++) { if (R() < 0.08) continue; R(); R(); R(); if (j === 3 && i === 1 && R() < 0.5) continue; if (hasHouseAssets()) { R(); R(); } }
+      const QR = rng(9001 + i * 31 + j * 7);
+      const rows = 2, cols = 6;
       for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
         const lw = (x1 - x0) / rows, ld = (z1 - z0) / cols;
         const lx0 = x0 + r * lw, lz0 = z0 + c * ld;
         yards.push({ x0: lx0, z0: lz0, x1: lx0 + lw, z1: lz0 + ld });
-        if (R() < 0.08) continue;
-        const hw = lerp(9, 12.5, R()), hd = lerp(9.5, Math.min(13, ld - 4), R());
-        const hx = r === 0 ? lx0 + 5 : lx0 + lw - 5 - hw, hz = lz0 + (ld - hd) / 2 + (R() - 0.5) * 2;
-        if (j === 3 && i === 1 && R() < 0.5) continue;      // keep the Kerry Park view corridor airy
+        if (QR() < 0.08) continue;
+        const hw = lerp(9, 12.5, QR()), hd = lerp(9.5, Math.min(13, ld - 4), QR());
+        const hx = r === 0 ? lx0 + 5 : lx0 + lw - 5 - hw, hz = lz0 + (ld - hd) / 2 + (QR() - 0.5) * 2;
         if (hasHouseAssets()) {
           // Blender house: centred on the lot, porch toward its avenue
           const face = r === 0 ? -1 : 1, px = r === 0 ? lx0 + 11.5 : lx0 + lw - 11.5, pz = lz0 + ld / 2;
           const gy = (H(px + face * -5, pz - 4) + H(px + face * -5, pz + 4)) / 2;
-          housePlacements.push({ x: px, y: Math.max(gy, H(px, pz) - 0.6), z: pz, rot: face * Math.PI / 2, type: Math.floor(R() * 3), paint: Math.floor(R() * 12), face, lot: { x0: lx0, z0: lz0, x1: lx0 + lw, z1: lz0 + ld } });
+          housePlacements.push({ x: px, y: Math.max(gy, H(px, pz) - 0.6), z: pz, rot: face * Math.PI / 2, type: Math.floor(QR() * 3), paint: Math.floor(QR() * 12), face, lot: { x0: lx0, z0: lz0, x1: lx0 + lw, z1: lz0 + ld } });
           addCollider(px - 6.3, pz - 5.6, px + 6.3, pz + 5.6, gy + 7.5); lots.push({ x0: px - 6.3, z0: pz - 5.6, x1: px + 6.3, z1: pz + 5.6, h: 8, g: gy });
           continue;
         }

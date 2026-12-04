@@ -157,22 +157,34 @@ export function treeGeometries() {
   const TOP = 22.2;
   const firN = (q) => norm([q[0] * 1.0, 1.4 + (q[1] - 12) * 0.03, q[2] * 1.0]);
   for (let k = 0; k < 3; k++) {                                   // whole-tree silhouette cards
-    const a = k / 3 * Math.PI + 0.3, rt = [Math.cos(a) * 4.9, 0, Math.sin(a) * 4.9];
+    const a = k / 3 * Math.PI + 0.3, rt = [Math.cos(a) * 4.3, 0, Math.sin(a) * 4.3];     // a little inside the limbs, so they draw the outline
     fir.set('color', 0.8, 0.8, 0.8);
     cardInto(fir, [0, 2.6 + (TOP - 2.6) / 2, 0], rt, [0, (TOP - 2.6) / 2, 0], [0, 0, 0.5, 1], firN);
   }
-  const tiers = 17;
+  // a Douglas fir is not a stacked Christmas tree: whorls at uneven heights, limbs of very different length (some
+  // broken short, a few reaching well past the rest), gaps where the sky shows through, and every limb sags from the
+  // trunk and then sweeps its tip back up
+  const tiers = 18;
   for (let t = 0; t < tiers; t++) {
-    const f = t / (tiers - 1), y = lerp(3.6, 20.6, f), len = lerp(5.0, 0.8, Math.pow(f, 0.85)), n = f > 0.8 ? 4 : 6;
+    const f = t / (tiers - 1), y = lerp(3.6, 20.6, f) + (R() - 0.5) * 0.7 * (1 - f), len = lerp(5.2, 0.8, Math.pow(f, 0.85)), n = f > 0.8 ? 4 : 6;
+    const tierK = 0.8 + R() * 0.4;                                   // whole whorls longer or shorter: a lumpy profile
     for (let b = 0; b < n; b++) {
-      const a = b / n * 6.283 + t * 1.3 + (R() - 0.5) * 0.4, droop = lerp(0.42, 0.12, f) + R() * 0.12, L = len * (0.8 + R() * 0.35);
-      const dir = norm([Math.cos(a), -droop, Math.sin(a)]);
-      const tilt = (b % 2 ? 1 : -1) * (0.45 + R() * 0.35);
-      let side = norm(cross(dir, [0, 1, 0])); const upv = cross(side, dir);
-      side = [side[0] * Math.cos(tilt) + upv[0] * Math.sin(tilt), side[1] * Math.cos(tilt) + upv[1] * Math.sin(tilt), side[2] * Math.cos(tilt) + upv[2] * Math.sin(tilt)];
-      const c = [dir[0] * L * 0.5, y + dir[1] * L * 0.5, dir[2] * L * 0.5], sh = (0.55 + 0.45 * f) * (0.85 + R() * 0.3);
-      fir.set('color', sh, sh, sh);
-      cardInto(fir, c, side.map((v) => v * L * 0.42), dir.map((v) => v * L * 0.5), [0.5, 0, 1, 1], firN);
+      if (f < 0.85 && R() < 0.14) continue;                          // a gap
+      const a = b / n * 6.283 + t * 1.3 + (R() - 0.5) * 0.9, droop = lerp(0.45, 0.12, f) + R() * 0.14;
+      const r = R(), L = len * tierK * (r < 0.15 ? 0.45 + R() * 0.2 : r > 0.88 ? 1.25 + R() * 0.25 : 0.75 + R() * 0.35);
+      const tilt = (b % 2 ? 1 : -1) * (0.45 + R() * 0.35), sh = (0.55 + 0.45 * f) * (0.85 + R() * 0.3);
+      const card = (c0, dir, L2, wK) => {
+        let side = norm(cross(dir, [0, 1, 0])); const upv = cross(side, dir);
+        side = [side[0] * Math.cos(tilt) + upv[0] * Math.sin(tilt), side[1] * Math.cos(tilt) + upv[1] * Math.sin(tilt), side[2] * Math.cos(tilt) + upv[2] * Math.sin(tilt)];
+        fir.set('color', sh, sh, sh);
+        cardInto(fir, [c0[0] + dir[0] * L2 * 0.5, c0[1] + dir[1] * L2 * 0.5, c0[2] + dir[2] * L2 * 0.5], side.map((v) => v * L * wK), dir.map((v) => v * L2 * 0.5), [0.5, 0, 1, 1], firN);
+      };
+      const d1 = norm([Math.cos(a), -droop, Math.sin(a)]);
+      if (L < 2.2) { card([0, y, 0], d1, L, 0.42); continue; }
+      // inner two thirds sag, the outer third turns up
+      const L1 = L * 0.62, L2 = L * 0.45, mid = [d1[0] * L1 * 0.92, y + d1[1] * L1 * 0.92, d1[2] * L1 * 0.92];
+      card([0, y, 0], d1, L1, 0.40);
+      card(mid, norm([Math.cos(a), 0.10 + R() * 0.18 - droop * 0.2, Math.sin(a)]), L2, 0.26);
     }
   }
   return { bark: bark.build(), leaf: leaf.build(), fbark: fbark.build(), fir: fir.build() };

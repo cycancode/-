@@ -93,11 +93,16 @@ export function suburbPlacements(maxR = 4200) {
         const shops = bh >= 0.17 && bh < 0.24 && !big;
         const h22 = hash22(gx + 5, gz + 5);
         const hsx = big ? 0.42 : 0.24 + 0.12 * h22[0], hsz = big ? 0.40 : 0.22 + 0.12 * h22[1];
-        const w = hsx * 2 * lx, d = hsz * 2 * lz;
-        // the footprint must stay clear of the painted roads and pavements
-        let clear = true;
-        for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) if (roadD(tx + ox * w / 2, tz + oz * d / 2) < 9) { clear = false; break; }
-        if (!clear) continue;
+        // the footprint must stay clear of the painted roads and pavements; a warehouse that would reach the street
+        // is built smaller rather than left out (most of the big lots touch a road, and the flats stood half empty)
+        let w = 0, d = 0;
+        for (const k of big ? [1, 0.8, 0.62] : [1]) {
+          const ww = hsx * 2 * lx * k, dd = hsz * 2 * lz * k;
+          let clear = true;
+          for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) if (roadD(tx + ox * ww / 2, tz + oz * dd / 2) < 9) { clear = false; break; }
+          if (clear) { w = ww; d = dd; break; }
+        }
+        if (!w) continue;
         // ground under the corners (the warp is near-uniform over one lot, so world footprint ~ lot footprint)
         const G = groundMeshH, hs = [G(x - w / 2, z - d / 2), G(x + w / 2, z - d / 2), G(x - w / 2, z + d / 2), G(x + w / 2, z + d / 2), G(x, z)];
         const yMin = Math.min(...hs), yMax = Math.max(...hs); if (yMax - yMin > 6) continue;

@@ -42,6 +42,18 @@ const indusAt = (x, z) => sstep(1740, 1900, z) * (x <= 950 ? 1 : 0) * (x >= -20 
 const SIDING = [[0.78, 0.77, 0.73], [0.62, 0.64, 0.62], [0.70, 0.66, 0.56], [0.46, 0.52, 0.56], [0.52, 0.57, 0.48], [0.80, 0.74, 0.62], [0.42, 0.40, 0.38], [0.66, 0.50, 0.40]];
 
 /** Where a tree may stand in the drawn suburbs: not on a road or pavement, not where a house sits. */
+/** The Eastside's share of town, as the ground shader paints it (ground.js \`east\`). */
+export function eastAt(x, z, H) {
+  const hgt = H(x, z), dx = x - 7000, dz = (z - 700) * 0.5;
+  return sstep(3800, 1500, Math.hypot(dx, dz) + 1400 * (fbm3(x * 0.0007 + 31, z * 0.0007 + 31) - 0.5)) * sstep(300, 160, hgt) * sstep(1.5, 4.5, hgt);
+}
+/** Clear of the painted streets and roofs (same lot rule as the shader), for a far tree. */
+export function lotFree(x, z) {
+  const [wx, wz] = warp(x, z);
+  if (roadD(wx, wz) < 9.5) return false;
+  const fx = fr(wx / 20) - 0.5, fz = fr((wz - 12) / 24) - 0.5;
+  return !(Math.abs(fx) < 0.40 && Math.abs(fz) < 0.38);
+}
 export function suburbFree(x, z, H) {
   const dC = Math.hypot(x - 400, z - 500), hgt = H(x, z);
   const urban = sstep(5600, 2300, dC + 1500 * (fbm3(x * 0.0006 + 5, z * 0.0006 + 5) - 0.5)) * sstep(260, 110, hgt) * sstep(1.5, 4.5, hgt);

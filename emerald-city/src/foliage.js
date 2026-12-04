@@ -2,7 +2,7 @@
 // cards carrying procedurally painted leaf clusters and fir fronds.
 import * as THREE from 'three';
 import { MB, rng, lerp, smoothstep, splitInstanced } from './util.js';
-import { suburbFree } from './suburbs.js';
+import { suburbFree, eastAt, lotFree } from './suburbs.js';
 import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, addTrunk, PARK, NEEDLE, SHOPS, WORLD_GLSL } from './world.js';
 import { patch } from './atmosphere.js';
 
@@ -459,7 +459,22 @@ export function createCanopy() {
     const y = H(px, pz); if (y < 2.5 || y > 330 || !suburbFree(px, pz, H)) continue;
     (R() < 0.4 ? con : dec).push([px, y, pz, 1.0 + R() * 0.7]);
   }
+  // the Eastside across the lake: its neighbourhoods sit under as much canopy as Seattle's, but it is only ever
+  // seen kilometres off, so its crowns are coarser (the same material, fewer facets) and a little sparser
+  const decE = [], conE = [];
+  for (let z = -6900; z < 8300; z += 13) for (let x = 3200; x < 10800; x += 13) {
+    const px = x + (R() - 0.5) * 12, pz = z + (R() - 0.5) * 12;
+    // in groves and along leafy streets, not sprinkled evenly (evenly spread single crowns read as pepper from the air)
+    const dens = 0.03 + 0.9 * smoothstep(0.50, 0.68, vn(px * 0.006 + 9, pz * 0.006 + 9) * 0.55 + vn(px * 0.022, pz * 0.022) * 0.45);
+    if (R() > dens) continue;
+    if (Math.hypot(px - 6150, pz - 1150) < 520) continue;                 // Bellevue's towers stand on paved blocks
+    const e = eastAt(px, pz, H); if (e < 0.35 || R() > e) continue;
+    const y = H(px, pz); if (y < 2.5 || (!lotFree(px, pz) && R() < 0.6)) continue;     // a crown may overhang a roof
+    (R() < 0.45 ? conE : decE).push([px, y, pz, 1.2 + R() * 0.7]);
+  }
   const g = new THREE.Group(), m = new THREE.Matrix4(), c = new THREE.Color();
+  const ballE = new THREE.IcosahedronGeometry(1, 0); ballE.scale(3.6, 2.9, 3.6); ballE.translate(0, 5.2, 0);
+  const coneE = new THREE.ConeGeometry(2.6, 11, 5, 1); coneE.translate(0, 6.6, 0);
   const ball = new THREE.IcosahedronGeometry(1, 1); ball.scale(3.6, 2.9, 3.6); ball.translate(0, 5.2, 0);
   const cone = new THREE.ConeGeometry(2.6, 11, 9, 2); cone.translate(0, 6.6, 0);
   const mat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), {
@@ -476,7 +491,7 @@ export function createCanopy() {
     key: 'canopylod',
   });
   const AUT = [[0.24, 0.13, 0.04], [0.25, 0.08, 0.04], [0.2, 0.19, 0.06]];
-  for (const [geo, list, conifer] of [[ball, dec, false], [cone, con, true]]) {
+  for (const [geo, list, conifer] of [[ball, dec, false], [cone, con, true], [ballE, decE, false], [coneE, conE, true]]) {
     if (!list.length) continue;
     const im = new THREE.InstancedMesh(geo, mat, list.length);
     list.forEach(([x, y, z, s], i) => {
@@ -488,7 +503,7 @@ export function createCanopy() {
     im.castShadow = false; im.receiveShadow = false; im.frustumCulled = false;
     g.add(...splitInstanced(im, 2000));
   }
-  g.userData.count = dec.length + con.length;
+  g.userData.count = dec.length + con.length + decE.length + conE.length; g.userData.east = decE.length + conE.length;
   return g;
 }
 // value noise (JS) for canopy density

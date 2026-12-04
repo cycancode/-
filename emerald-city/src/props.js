@@ -347,8 +347,17 @@ function createWaterfront(glows) {
     const len = kind === 3 ? 132 : lerp(95, 150, R()), x1 = SEA_X - 2, x0 = x1 - len;
     mb.set('color', 0.20, 0.17, 0.14);
     mb.box((x0 + x1) / 2, 2.3, z, len, 1.0, w);
-    mb.set('color', 0.10, 0.085, 0.07);
-    for (let x = x0 + 3; x < x1; x += 9) for (const dz of [-w / 2 + 1.2, 0, w / 2 - 1.2]) mb.tube([x, -6, z + dz], [x, 2, z + dz], 0.35, 6);
+    // a timber pier stands on a forest of creosoted piles: a bent every 4.5 m, a pile every 3 m or so across it, each
+    // bent capped by a beam under the deck. Below the tide line the wood is dark and slimed green-black with weed
+    const nAcross = Math.max(3, Math.round((w - 2.4) / 3.1) + 1);
+    for (let x = x0 + 2; x < x1; x += 4.5) {
+      for (let i = 0; i < nAcross; i++) {
+        const dz = -w / 2 + 1.2 + (w - 2.4) * i / (nAcross - 1), jx = (R() - 0.5) * 0.35, r = 0.26 + R() * 0.06;
+        mb.set('color', 0.045, 0.05, 0.035); mb.tube([x + jx, -6, z + dz], [x + jx, 0.7 + R() * 0.3, z + dz], r, 6);
+        mb.set('color', 0.10, 0.085, 0.07); mb.tube([x + jx, 0.7, z + dz], [x + jx, 1.85, z + dz], r * 0.97, 6);
+      }
+      mb.set('color', 0.085, 0.072, 0.06); mb.box(x, 1.7, z, 0.45, 0.4, w - 1.2);
+    }
     addCollider(x0, z - w / 2, x1, z + w / 2, kind === 3 ? 2.8 : 13.5);
     // deck edge: a timber curb, railing posts and a top rail round the three open sides; iron bollards for mooring
     mb.set('color', 0.15, 0.125, 0.10);

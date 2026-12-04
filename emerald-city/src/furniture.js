@@ -205,7 +205,12 @@ export function createFurniture(city, glows) {
     }
   }
   const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3));
-  group.add(new THREE.LineSegments(wg, patch(new THREE.LineBasicMaterial({ color: 0x0b0b0c }))));
+  // a line is always a whole pixel wide, but a wire is a couple of centimetres: from a few hundred metres up every
+  // span drew as a black stroke across the blocks. Fade it by how much of its pixel the real wire would cover
+  const wm = patch(new THREE.LineBasicMaterial({ color: 0x0b0b0c, transparent: true, depthWrite: false }), {
+    final: `gl_FragColor.a = clamp(45.0 / length(vWPos - cameraPosition), 0.06, 1.0);`, key: 'wires',
+  });
+  group.add(new THREE.LineSegments(wg, wm));
 
   const geos = { hydrant: hydrant(), bin: bin(), bench: bench(), shelter: shelter(), planter: planter(), pay: payStation(), news: newsBoxes(), bollard: bollard(), plamp: parkLamp(), pole: utilityPole() };
   for (const k in sets) {

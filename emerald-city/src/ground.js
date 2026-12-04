@@ -186,6 +186,9 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       float v = 0.058 + 0.022 * n1 + 0.016 * n2 * n3 - 0.014 * patchN;       // weathered asphalt is mid-grey, not black
       v *= 0.50 + 1.0 * agg;
       col = vec3(v * 1.02, v, v * 0.98);
+      // from a height the road is not the near-black binder: its sheen of reflected sky and the pale dust and worn
+      // aggregate it carries all blur into one mid-grey, as streets read in an aerial photo
+      col *= mix(1.0, 1.6, smoothstep(150.0, 800.0, camD));
       slope = vec2(dgx.r, dgz.r) * 1.5;
       // long repair strips
       float strip = smoothstep(0.75, 0.8, vnoise(vec2(p.x * 0.31, p.y * 0.012) + 3.0)) + smoothstep(0.78, 0.82, vnoise(vec2(p.x * 0.012, p.y * 0.31) + 9.0));
@@ -696,7 +699,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       roadC = mix(roadC, asph, nearY);
     }
     sub = mix(sub, walkC, walkM);
-    sub = mix(sub, roadC, roadM);
+    sub = mix(sub, roadC * mix(1.0, 1.6, smoothstep(150.0, 800.0, camD)), roadM);
     sub = mix(sub, vec3(0.5), roadM * (1.0 - smoothstep(0.12, 0.12 + mpp * 0.5, rd2)) * smoothstep(8.0, 2.0, mpp) * 0.5);
     // the lake bridges' approach roads, running inland from each end
     float blz; float brM = bridgeRoad(p, blz);

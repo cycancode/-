@@ -343,6 +343,13 @@ export class Post {
     this.ssr.uniforms.tAO.value = this.ao.texture;
     this.composer.addPass(this.ssr);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.2, 0.55, 1.25);
+    // a single NaN or infinite pixel from the scene would be smeared by the blur chain into a black slab covering
+    // much of the frame: the bloom's input is made finite first
+    const hp = this.bloom.materialHighPassFilter;
+    hp.fragmentShader = hp.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', `vec4 texel = texture2D( tDiffuse, vUv );
+      if (any(isnan(texel)) || any(isinf(texel)) || !(texel.r == texel.r && texel.g == texel.g && texel.b == texel.b)) texel = vec4(0.0);
+      texel.rgb = clamp(texel.rgb, 0.0, 64.0);`);
+    hp.needsUpdate = true;
     this.composer.addPass(this.bloom);
     this.final = new ShaderPass(FinalShader);
     this.composer.addPass(this.final);

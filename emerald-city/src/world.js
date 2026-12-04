@@ -190,8 +190,10 @@ export function rainierHeight(px, pz) {
   h += (ridged(px * 0.00055 + 9, pz * 0.00055 + 3, 5) - 0.5) * 0.085 * flank;
   // cleavers: sharp rock ridges radiating from the summit, with glacier troughs between them
   const wob = (ridged(px * 0.0004 + 70, pz * 0.0004 + 30, 3) - 0.5) * 2.4;
-  const spoke = Math.pow(1 - Math.abs(Math.sin(th * 5.5 + wob + r * 3.0)), 2.4), spoke2 = Math.pow(1 - Math.abs(Math.sin(th * 13 + wob * 2.3 + 1.7)), 2.0);
-  h += ((spoke - 0.33) * 0.085 + (spoke2 - 0.3) * 0.028) * flank * smoothstep(0.04, 0.2, r);
+  const spoke = Math.pow(1 - Math.abs(Math.sin(th * 5.5 + wob + r * 3.0)), 2.4), spoke2 = Math.pow(1 - Math.abs(Math.sin(th * 13 + wob * 2.3 + 1.7 + wob * r * 7.0)), 2.0);
+  // the minor ribs come and go down the slope instead of running as evenly spaced grooves from summit to foot
+  const s2k = 0.25 + 1.5 * smoothstep(0.3, 0.7, ridged(th * 3.1 + 11, r * 7 + 2, 2));
+  h += ((spoke - 0.33) * 0.085 + (spoke2 - 0.3) * 0.028 * s2k) * flank * smoothstep(0.04, 0.2, r);
   h += 0.15 * Math.exp(-((px - 1900) ** 2 + (pz + 400) ** 2) / (520 * 520));
   // crags and cliff bands, then the twin summit craters
   h += (ridged(px * 0.0034 + 3, pz * 0.0034 + 8, 3) - 0.5) * 0.034 * flank;

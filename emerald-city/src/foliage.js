@@ -1,6 +1,7 @@
 // Trees built the way games build them: real trunks and limbs, crowns made of alpha-tested
 // cards carrying procedurally painted leaf clusters and fir fronds.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MB, rng, lerp, smoothstep, splitInstanced } from './util.js';
 import { suburbFree, eastAt, lotFree } from './suburbs.js';
 import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, addTrunk, PARK, NEEDLE, SHOPS, WORLD_GLSL } from './world.js';
@@ -475,16 +476,41 @@ export function createCanopy() {
   const g = new THREE.Group(), m = new THREE.Matrix4(), c = new THREE.Color();
   const ballE = new THREE.IcosahedronGeometry(1, 0); ballE.scale(3.6, 2.9, 3.6); ballE.translate(0, 5.2, 0);
   const coneE = new THREE.ConeGeometry(2.6, 11, 5, 1); coneE.translate(0, 6.6, 0);
-  const ball = new THREE.IcosahedronGeometry(1, 1); ball.scale(3.6, 2.9, 3.6); ball.translate(0, 5.2, 0);
-  const cone = new THREE.ConeGeometry(2.6, 11, 9, 2); cone.translate(0, 6.6, 0);
+  let ball = new THREE.IcosahedronGeometry(1, 1); ball.scale(3.6, 2.9, 3.6); ball.translate(0, 5.2, 0);
+  let cone = new THREE.ConeGeometry(2.6, 11, 9, 2); cone.translate(0, 6.6, 0);
+  // shaded as the round crowns they stand for, not as faceted gems: the normals of the smooth ellipsoid (the lumpy
+  // outline is the vertex jitter's; the clumps of leaves are the shader's)
+  for (const [gg, cy, rx, ry] of [[ball, 5.2, 3.6, 2.9], [ballE, 5.2, 3.6, 2.9]]) {
+    const P = gg.attributes.position, N = gg.attributes.normal, v = new THREE.Vector3();
+    for (let i = 0; i < P.count; i++) { v.set(P.getX(i) / (rx * rx), (P.getY(i) - cy) / (ry * ry), P.getZ(i) / (rx * rx)).normalize(); N.setXYZ(i, v.x, v.y, v.z); }
+  }
+  // the nearer crowns stand on trunks (seen from a low flight a crown with nothing under it floats); the far
+  // Eastside ones are never close enough to need one
+  const withTrunk = (crown, h, r) => {
+    const t = new THREE.CylinderGeometry(r * 0.7, r, h, 6, 1, true).translate(0, h / 2 - 0.3, 0).toNonIndexed();
+    const c = crown.index ? crown.toNonIndexed() : crown;
+    c.setAttribute('aTrunk', new THREE.Float32BufferAttribute(new Float32Array(c.attributes.position.count), 1));
+    t.setAttribute('aTrunk', new THREE.Float32BufferAttribute(new Float32Array(t.attributes.position.count).fill(1), 1));
+    return mergeGeometries([c, t]);
+  };
+  ball = withTrunk(ball, 3.6, 0.26); cone = withTrunk(cone, 1.8, 0.3);
+  for (const gg of [ballE, coneE]) gg.setAttribute('aTrunk', new THREE.Float32BufferAttribute(new Float32Array(gg.attributes.position.count), 1));
   const mat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), {
-    vertBegin: `transformed *= 0.84 + 0.3 * fract(sin(dot(floor(position * 9.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);`,
+    vertPars: 'attribute float aTrunk; varying float vTrunk;', vert: 'vTrunk = aTrunk;', fragPars: 'varying float vTrunk;',
+    vertBegin: `transformed *= mix(0.84 + 0.3 * fract(sin(dot(floor(position * 9.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453), 1.0, aTrunk);`,
     frag: /* glsl */ `
       vec3 q = vWPos * 0.8;
       float ln = vnoise(q.xz + q.y * 1.7) * 0.55 + vnoise(q.xz * 2.6 - q.y * 2.3 + 5.0) * 0.45;
       diffuseColor.rgb *= 0.62 + 0.7 * ln;
       float ny = normalize(vWNrm).y;
       diffuseColor.rgb *= mix(0.55, 1.08, smoothstep(-0.6, 0.8, ny));
+      // clumps of leaves: each catches the light on its own crown and falls into shade at its edges
+      vec3 cq = vWPos * 0.55;
+      float c0 = vnoise(cq.xz + cq.y * 1.3), cxg = vnoise(cq.xz + vec2(0.25, 0.0) + cq.y * 1.3) - c0, czg = vnoise(cq.xz + vec2(0.0, 0.25) + cq.y * 1.3) - c0;
+      float clk = 1.0 - smoothstep(0.5, 2.0, length(fwidth(vWPos)));
+      normal = normalize(normal + (viewMatrix * vec4(cxg, 0.0, czg, 0.0)).xyz * 3.5 * clk);
+      diffuseColor.rgb *= mix(1.0, 0.7 + 0.5 * smoothstep(0.25, 0.75, c0), clk);
+      if (vTrunk > 0.5) diffuseColor.rgb = vec3(0.075, 0.06, 0.045) * (0.7 + 0.5 * vnoise(vWPos.xz * 9.0 + vWPos.y * 4.0));
       vec3 vd = normalize(vWPos - cameraPosition);
       totalEmissiveRadiance += diffuseColor.rgb * uLightCol * pow(max(dot(vd, uLightDir), 0.0), 2.5) * 0.4;
       gAmbOcc = mix(0.5, 0.95, smoothstep(-0.6, 0.8, ny)); gEnvOcc = 0.25;`,

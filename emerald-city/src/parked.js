@@ -6,7 +6,7 @@ import { patch } from './atmosphere.js';
 import { MB } from './util.js';
 import { groundMeshH } from './ground.js';
 import { nearBridge } from './bridges.js';
-import { subWarp, subHash21, subFbm3, subStep, subInGrid } from './suburbs.js';
+import { subWarp, subHash21, subFbm3, subStep, subInGrid, subDrivePt, suburbPlacements } from './suburbs.js';
 import { instancedCarGLB, hasCarAsset } from './car.js';
 
 const ST_Z0 = -960;
@@ -35,10 +35,17 @@ function placements(maxR = 3200) {
           const hgt = H(x, z);
           const urban = subStep(5600, 2300, Math.hypot(x - cx, z - cz) + 1500 * (subFbm3(x * 0.0006 + 5, z * 0.0006 + 5) - 0.5)) * subStep(260, 110, hgt) * subStep(1.5, 4.5, hgt);
           if (urban < 0.65) continue;
-          out.push({ x, z, y: groundMeshH(x, z), flip: subHash21(k + 5, tz) < 0.5, col: PAINT[Math.floor(subHash21(k + 9, tz + 2) * PAINT.length)] });
+          out.push({ x, z, y: groundMeshH(x, z), rot: 0, flip: subHash21(k + 5, tz) < 0.5, col: PAINT[Math.floor(subHash21(k + 9, tz + 2) * PAINT.length)] });
         }
       }
     }
+  }
+  // and one on about half the houses' driveways, pulled up toward the house
+  for (const h of suburbPlacements()) {
+    const dw = h.drive; if (!dw || dw.D - 5.5 - dw.hu < 8.5) continue;
+    const r = subHash21(h.gx + 51, h.gz + 51); if (r > 0.55) continue;
+    const [wx, wz] = subDrivePt(dw, dw.hu + 2.6 + 2.3 + r * 1.5, dw.vc), x = h.x + wx - h.tx, z = h.z + wz - h.tz;
+    out.push({ x, z, y: groundMeshH(x, z), rot: dw.ax ? Math.PI / 2 : 0, flip: r < 0.4, col: PAINT[Math.floor(subHash21(h.gx + 9, h.gz + 2) * PAINT.length)] });
   }
   return out;
 }
@@ -63,7 +70,7 @@ export function createParkedCars() {
   const buckets = new Map();
   list.forEach((c, i) => { const k = Math.floor(c.x / 600) * 4096 + Math.floor(c.z / 600); let b = buckets.get(k); if (!b) buckets.set(k, (b = [])); b.push(i); });
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
-  const boxM = (c) => m.compose(p.set(c.x, c.y, c.z), q.setFromAxisAngle(up, c.flip ? Math.PI : 0), s.set(1.8, 1.45, 4.5));
+  const boxM = (c) => m.compose(p.set(c.x, c.y, c.z), q.setFromAxisAngle(up, c.rot + (c.flip ? Math.PI : 0)), s.set(1.8, 1.45, 4.5));
   const chunks = [];
   for (const idx of buckets.values()) {
     const im = new THREE.InstancedMesh(geo, mat, idx.length);
@@ -103,7 +110,7 @@ export function createParkedCars() {
         const i = next[j];
         const c = list[i];
         c.mesh.setMatrixAt(c.slot, zero); c.mesh.instanceMatrix.needsUpdate = true;
-        m.compose(p.set(c.x, c.y, c.z), q.setFromAxisAngle(up, c.flip ? Math.PI : 0), s.set(1, 1, 1));
+        m.compose(p.set(c.x, c.y, c.z), q.setFromAxisAngle(up, c.rot + (c.flip ? Math.PI : 0)), s.set(1, 1, 1));
         for (const part of pool.parts) part.setMatrixAt(j, m);
         pool.paint.setColorAt(j, col.set(c.col));
       }

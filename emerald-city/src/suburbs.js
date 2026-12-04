@@ -39,6 +39,34 @@ const inGrid = (x, z) => x > -11.5 && x < 811.5 && z > -971.5 && z < 1691.5;
 const roadD = (px, pz) => Math.min(Math.abs(((px + 50) % 100 + 100) % 100 - 50), Math.abs(((pz - ST_Z0 + 60) % 120 + 120) % 120 - 60));
 const indusAt = (x, z) => sstep(1740, 1900, z) * (x <= 950 ? 1 : 0) * (x >= -20 ? 1 : 0);
 
+const md = (a, n) => ((a % n) + n) % n;
+/** The driveway of small lot (gx, gz), exactly as the ground shader paints it (ground.js driveOf), in warped space:
+ *  a 2.9 m concrete strip from one corner of the house out to the nearest street (none for lots in mid-block, or
+ *  where no house stands). u runs from the lot centre toward the street along the axis, v across it. */
+export function drivewayOf(gx, gz) {
+  const tx = (gx + 0.5) * 20, tz = (gz + 0.5) * 24 + 12;
+  if (hash21(gx, gz) < 0.20) return null;
+  const h22 = hash22(gx + 5, gz + 5), hx = (0.24 + 0.12 * h22[0]) * 20, hz = (0.22 + 0.12 * h22[1]) * 24;
+  for (const [cx, cz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) if (roadD(tx + cx * hx, tz + cz * hz) < 9) return null;
+  if (hash21(Math.floor((tx + 50) / 100) + 17, Math.floor((tz - ST_Z0 + 60) / 120) + 17) < 0.24) return null;   // parks, car parks, shops
+  const ox = md(tx + 50, 100) - 50, oz = md(tz - ST_Z0 + 60, 120) - 60, hd = hash21(gx + 41, gz + 41);
+  const ax = Math.abs(ox) < 35 && (Math.abs(oz) > 30 || hd < 0.5);
+  if (!ax && Math.abs(oz) > 30) return null;
+  const hu = ax ? hx : hz, hv = ax ? hz : hx, D = ax ? Math.abs(ox) : Math.abs(oz);
+  return { ax, s: -Math.sign(ax ? ox : oz), tx, tz, hu, hv, D, vc: (hash21(gx + 43, gz + 43) < 0.5 ? -1 : 1) * (hv - 1.6) };
+}
+/** Warped point of a driveway at (u, v). */
+const drivePt = (dw, u, v) => (dw.ax ? [dw.tx + dw.s * u, dw.tz + v] : [dw.tx + v, dw.tz + dw.s * u]);
+function onDrive(wx, wz, pad) {
+  const gx = Math.floor(wx / 20), gz = Math.floor((wz - 12) / 24);
+  for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const dw = drivewayOf(gx + a, gz + b); if (!dw) continue;
+    const qx = wx - dw.tx, qz = wz - dw.tz, u = dw.s * (dw.ax ? qx : qz), v = dw.ax ? qz : qx;
+    if (Math.abs(v - dw.vc) < 1.45 + pad && u > dw.hu - 0.4 - pad && u < dw.D - 5.5 + pad) return true;
+  }
+  return false;
+}
+
 const SIDING = [[0.78, 0.77, 0.73], [0.62, 0.64, 0.62], [0.70, 0.66, 0.56], [0.46, 0.52, 0.56], [0.52, 0.57, 0.48], [0.80, 0.74, 0.62], [0.42, 0.40, 0.38], [0.66, 0.50, 0.40]];
 
 /** Where a tree may stand in the drawn suburbs: not on a road or pavement, not where a house sits. */
@@ -60,12 +88,18 @@ export function suburbFree(x, z, H) {
   if (urban < 0.3) return true;
   const [wx, wz] = warp(x, z);
   if (roadD(wx, wz) < 9.5) return false;
+  if (indusAt(x, z) < 0.5 && onDrive(wx, wz, 1.2)) return false;
   const big = indusAt(x, z) > 0.5, lx = big ? 40 : 20, lz = big ? 48 : 24, oz = big ? 0 : 12;
   const fx = fr(wx / lx) - 0.5, fz = fr((wz - oz) / lz) - 0.5;
   return !(Math.abs(fx) < (big ? 0.46 : 0.40) && Math.abs(fz) < (big ? 0.45 : 0.38));
 }
 
+const placementMemo = new Map();
 export function suburbPlacements(maxR = 4200) {
+  if (!placementMemo.has(maxR)) placementMemo.set(maxR, placeSuburbs(maxR));
+  return placementMemo.get(maxR);
+}
+function placeSuburbs(maxR) {
   const out = [];
   const cx = 400, cz = 500;
   for (const big of [false, true]) {
@@ -117,7 +151,7 @@ export function suburbPlacements(maxR = 4200) {
         const sid = SIDING[Math.floor(hash21(gx + 13, gz + 13) * SIDING.length)];
         const wallH = big ? 7 + 5 * lh : shops ? 4.5 + 2 * lh : (lh > 0.75 ? 5.6 : 3.0) + 0.6 * hash21(gx + 21, gz + 21);
         const ridgeZ = hash21(gx + 1, gz + 1) > 0.5;          // the shader splits the roof tone at lf.x = 0 (ridge along z) or lf.y = 0
-        out.push({ x, z, y: yMin, w, d, wallH, roofH: flat ? 0.35 : Math.min(w, d) * (0.28 + 0.12 * hash21(gx + 31, gz + 31)), ridgeZ, rc, sid: big ? [0.55, 0.54, 0.52] : shops ? [0.62, 0.58, 0.52] : sid, flat });
+        out.push({ x, z, y: yMin, w, d, wallH, roofH: flat ? 0.35 : Math.min(w, d) * (0.28 + 0.12 * hash21(gx + 31, gz + 31)), ridgeZ, rc, sid: big ? [0.55, 0.54, 0.52] : shops ? [0.62, 0.58, 0.52] : sid, flat, tx, tz, gx, gz, drive: flat ? null : drivewayOf(gx, gz) });
       }
     }
   }
@@ -258,7 +292,63 @@ export function createSuburbs() {
       chims.push({ x: h.x + rx * along * off + px * across * 0.18, y: h.y + h.wallH - 0.5, z: h.z + rz * along * off + pz * across * 0.18, rot: 0, sx: 0.75, sy: h.roofH + 1.3, sz: 0.75, col: r3 < 0.5 ? [0.42, 0.22, 0.17] : [0.45, 0.44, 0.42] });
     }
   }
+  // foundation planting: a row of shrubs along the street face of the house (clear of the driveway), one or two
+  // bigger ones out at the lot's corners, so each house sits in its garden instead of on a bare lawn
+  const shrubs = [];
+  for (const h of list) {
+    const dw = h.drive; if (!dw) continue;
+    const rs = (k) => hash21(h.gx * 1.31 + k * 5.7, h.gz * 0.77 + k * 2.9);
+    const put = (u, v, sc, k) => {
+      const [wx, wz] = drivePt(dw, u, v), x = h.x + wx - h.tx, z = h.z + wz - h.tz;
+      shrubs.push({ x, z, y: groundMeshH(x, z), s: sc, c: rs(k + 50), r: rs(k + 70) });
+    };
+    const n = 2 + Math.floor(rs(1) * 4);
+    for (let i = 0; i < n; i++) {
+      const v = (rs(i + 2) * 2 - 1) * (dw.hv - 0.7);
+      if (Math.abs(v - dw.vc) < 2.1) continue;
+      put(dw.hu + 0.6 + rs(i + 9) * 0.4, v, 0.7 + 0.55 * rs(i + 15), i);
+    }
+    // along the sides, toward the back
+    if (rs(30) < 0.6) put(-dw.hu * (0.2 + 0.6 * rs(31)), -Math.sign(dw.vc) * (dw.hv + 0.6), 0.6 + 0.5 * rs(32), 33);
+    if (rs(34) < 0.55) put(dw.hu + 2.5 + rs(35) * 3, -Math.sign(dw.vc) * (dw.hv - 0.5 - rs(36) * 2), 0.9 + 0.7 * rs(37), 38);
+  }
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+  if (shrubs.length) {
+    const sg = new THREE.IcosahedronGeometry(1, 1);
+    const sp = sg.attributes.position;
+    for (let i = 0; i < sp.count; i++) {                                // lumpy, flat-bottomed, wider than tall
+      const x = sp.getX(i), y = sp.getY(i), z = sp.getZ(i), n = 0.85 + 0.3 * hash21(Math.round(x * 50) + 3, Math.round(z * 50) + Math.round(y * 50) * 7);
+      sp.setXYZ(i, x * n, Math.max(y, -0.35) * n * 0.8 + 0.3, z * n);
+    }
+    // round normals (a faceted shrub reads as a cut stone)
+    const sn = sg.attributes.normal, nv = new THREE.Vector3();
+    for (let i = 0; i < sp.count; i++) { nv.set(sp.getX(i), (sp.getY(i) - 0.3) * 1.4, sp.getZ(i)).normalize(); sn.setXYZ(i, nv.x, nv.y, nv.z); }
+    const shrubMat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), {
+      vertPars: 'varying vec3 vSl;', vert: 'vSl = position;', fragPars: 'varying vec3 vSl;',
+      frag: /* glsl */ `
+        // leaf clumps: light on the crowns of the lumps, dark in the gaps and low down inside the plant
+        vec3 base = diffuseColor.rgb;
+        float fl = step(0.03, base.r - base.g);                    // a flowering one (rhododendron, azalea): green leaves, blossom on top
+        float lf = vnoise(vWPos.xz * 4.0 + vWPos.y * 3.0) * 0.6 + vnoise(vWPos.xz * 11.0 - vWPos.y * 7.0) * 0.4;
+        float k = 1.0 - smoothstep(0.08, 0.4, fwidth(vWPos.x) + fwidth(vWPos.z));
+        float shade = mix(0.85, 0.55 + 0.8 * lf, k) * mix(0.45, 1.0, smoothstep(-0.1, 0.7, vSl.y));
+        float bl = smoothstep(0.5, 0.68, vnoise(vWPos.xz * 6.0 + vWPos.y * 5.0 + 3.0)) * fl * smoothstep(0.1, 0.6, vSl.y);
+        diffuseColor.rgb = mix(mix(base, vec3(0.04, 0.085, 0.03), fl) * shade, base * (0.8 + 0.4 * lf) * mix(0.6, 1.0, smoothstep(0.1, 0.7, vSl.y)), bl);
+        gAmbOcc = mix(0.5, 1.0, smoothstep(0.0, 0.8, vSl.y)); gEnvOcc = 0.35;`,
+      key: 'suburbshrub',
+    });
+    const im = new THREE.InstancedMesh(sg, shrubMat, shrubs.length);
+    const GREENS = [[0.06, 0.15, 0.04], [0.04, 0.10, 0.035], [0.09, 0.16, 0.05], [0.05, 0.12, 0.07], [0.12, 0.15, 0.05], [0.10, 0.10, 0.04]];
+    const FLOW = [[0.30, 0.05, 0.16], [0.36, 0.30, 0.32], [0.33, 0.07, 0.06], [0.22, 0.10, 0.26]];
+    shrubs.forEach((s, i) => {
+      im.setMatrixAt(i, m.compose(v.set(s.x, s.y - 0.12, s.z), q.setFromAxisAngle(up, s.r * 6.28), sv.set(s.s * (1 + 0.4 * s.r), s.s * (0.8 + 0.5 * s.c), s.s)));
+      const cc = s.c < 0.16 ? FLOW[Math.floor(s.c / 0.16 * FLOW.length)] : GREENS[Math.floor(s.r * GREENS.length)];
+      im.setColorAt(i, c.setRGB(cc[0], cc[1], cc[2]));
+    });
+    im.castShadow = true; im.receiveShadow = true;
+    const sgp = new THREE.Group(); sgp.userData.cullDist = 420; sgp.add(...splitInstanced(im, 160)); group.add(sgp);
+  }
+  group.userData.shrubs = shrubs.length;
   const inst = (geo, mat, items, shadow = false) => {
     if (!items.length) return [];
     const im = new THREE.InstancedMesh(geo, mat, items.length);
@@ -338,4 +428,4 @@ function createBellevue() {
   return im;
 }
 
-export { warp as subWarp, hash21 as subHash21, fbm3 as subFbm3, sstep as subStep, inGrid as subInGrid };
+export { drivePt as subDrivePt, warp as subWarp, hash21 as subHash21, fbm3 as subFbm3, sstep as subStep, inGrid as subInGrid };

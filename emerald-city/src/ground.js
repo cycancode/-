@@ -100,6 +100,28 @@ vec3 turf(vec2 p, vec3 lo, vec3 hi, float n1, float n3, float gd, float camD){
 // coverage of a thin line: d = distance to its centre, w = half width, px = world units per pixel.
 // Sub-pixel lines fade instead of breaking into dashes.
 float lineAA(float d, float w, float px){ return clamp((w - d) / px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * w / px + 0.25); }
+// the driveway of small suburban lot c (suburbs.js drivewayOf, the same rule): a concrete strip from one corner of the
+// house out to the nearest street. x = coverage, y = metres along it from the house wall, z = metres off its centre line
+vec4 driveOf(vec2 pw, vec2 c, float mpp){
+  if (hash21(c) < 0.20) return vec4(0.0);
+  vec2 cen = (c + 0.5) * vec2(20.0, 24.0) + vec2(0.0, 12.0);
+  vec2 hh = (vec2(0.24, 0.22) + 0.12 * hash22(c + 5.0)) * vec2(20.0, 24.0);
+  vec4 cx4 = vec4(cen.x - hh.x, cen.x + hh.x, cen.x - hh.x, cen.x + hh.x), cz4 = vec4(cen.y - hh.y, cen.y - hh.y, cen.y + hh.y, cen.y + hh.y);
+  vec4 rdc = min(abs(mod(cx4 + 50.0, 100.0) - 50.0), abs(mod(cz4 - ST_Z0 + 60.0, 120.0) - 60.0));
+  if (min(min(rdc.x, rdc.y), min(rdc.z, rdc.w)) < 9.0) return vec4(0.0);
+  if (hash21(floor((cen + vec2(50.0, -ST_Z0 + 60.0)) / vec2(100.0, 120.0)) + 17.0) < 0.24) return vec4(0.0);
+  float ox = mod(cen.x + 50.0, 100.0) - 50.0, oz = mod(cen.y - ST_Z0 + 60.0, 120.0) - 60.0;
+  bool ax = abs(ox) < 35.0 && (abs(oz) > 30.0 || hash21(c + 41.0) < 0.5);
+  if (!ax && abs(oz) > 30.0) return vec4(0.0);
+  vec2 q = pw - cen;
+  float u = ax ? -sign(ox) * q.x : -sign(oz) * q.y, v = ax ? q.y : q.x;
+  float hu = ax ? hh.x : hh.y, hv = ax ? hh.y : hh.x, D = ax ? abs(ox) : abs(oz);
+  float vc = (hash21(c + 43.0) < 0.5 ? -1.0 : 1.0) * (hv - 1.6);
+  float m = (1.0 - smoothstep(1.45, 1.45 + mpp, abs(v - vc))) * smoothstep(hu - 0.4, hu - 0.4 + mpp, u) * (1.0 - smoothstep(D - 5.5, D - 5.5 + mpp, u));
+  // and the planting bed along that face of the house (where suburbs.js sets its shrubs): bark mulch, 1.5 m deep
+  float bed = (1.0 - smoothstep(1.6, 1.6 + mpp, abs(u - hu - 0.6 + 0.2 * sin(v * 1.7)) * 2.0)) * (1.0 - smoothstep(hv, hv + mpp, abs(v))) * smoothstep(1.6, 1.6 + mpp, abs(v - vc)) * step(hu - 0.5, u);
+  return vec4(m, u - hu, v - vc, bed);
+}
 // joints of a square grid of pitch s, measured with a continuous triangle wave (no fract() seam on the line itself)
 float gridJoint(vec2 q, float s, float w){
   vec2 d = abs(fract(q / s + 0.5) - 0.5) * s; vec2 px = fwidth(q) + 1e-5;
@@ -602,6 +624,31 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     vec3 sub = mix(yard, vec3(0.020, 0.048, 0.024) * (0.7 + 0.6 * hash21(floor(tq))), canopy * (1.0 - roofM));
     sub = mix(sub, sub * 0.72 + vec3(0.03), roofM * smoothstep(1.2, 0.3, mpp));                     // a house stands here (suburbs.js): leave only its shade
     sub = mix(sub, roofC, roofM * smoothstep(0.6, 2.5, mpp));                                    // far off, where the houses are sub-pixel, the painted roof stands in
+    // driveways: each house's concrete strip out to the street (it may run on through the empty lot by the road)
+    if (indus < 0.5 && mpp < 3.0 && urban > 0.65) {
+      vec3 dv = vec3(0.0); float bed = 0.0;
+      for (int i = 0; i < 5; i++) {
+        vec4 d = driveOf(pw, lc + vec2(float(i == 1) - float(i == 2), float(i == 3) - float(i == 4)), mpp);
+        if (d.x > dv.x) dv = d.xyz;
+        bed = max(bed, d.w);
+      }
+      sub = mix(sub, vec3(0.075, 0.05, 0.035) * (0.75 + 0.5 * vnoise(pw * 3.0)), bed * (1.0 - smoothstep(0.8, 2.5, mpp)) * 0.9);
+      if (dv.x > 0.0) {
+        vec3 dc = vec3(0.20, 0.195, 0.18) * (0.85 + 0.3 * vnoise(pw * 0.4 + 9.0));
+        if (nearY > 0.01) {
+          vec3 dn = dc * (0.75 + 0.45 * concT);
+          // control joints every three metres and down the middle, tyre tracks, the oil drip where the car stands
+          float jt = lineAA(abs(fract(dv.y / 3.0 + 0.5) - 0.5) * 3.0, 0.02, mpp) + lineAA(abs(dv.z), 0.02, mpp);
+          dn *= 1.0 - 0.35 * clamp(jt, 0.0, 1.0);
+          dn *= 1.0 - 0.14 * smoothstep(0.5, 0.2, abs(abs(dv.z) - 0.78));
+          dn *= 1.0 - 0.35 * smoothstep(1.0, 0.2, length(vec2(dv.z, dv.y - 4.9) / vec2(0.7, 1.5)));
+          // moss and grass creeping in from the lawn along the edges
+          dn = mix(dn, vec3(0.05, 0.08, 0.03), smoothstep(1.2, 1.45, abs(dv.z) + 0.15 * vnoise(pw * 3.0)) * 0.6);
+          dc = mix(dc, dn, nearY);
+        }
+        sub = mix(sub, dc, dv.x);
+      }
+    }
     vec2 bf = fract((pw + vec2(50.0, -ST_Z0 + 60.0)) / vec2(100.0, 120.0)) - 0.5;
     float field = smoothstep(0.30, 0.28, length(bf * vec2(1.0, 1.25))) * step(0.5, hash21(bk + 4.0));
     vec3 parkC = mix(vec3(0.05, 0.11, 0.035), vec3(0.11, 0.17, 0.06), field) * (0.85 + 0.3 * vnoise(p * 0.05));

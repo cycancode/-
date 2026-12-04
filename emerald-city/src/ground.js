@@ -174,7 +174,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       if (other > 12.6) {
         vec2 cq = vec2(lon / 9.0, (lat + 21.0) / 3.5);
         vec2 ch = hash22(floor(cq) + 17.0);
-        if (ch.x > 0.88) {
+        if (ch.x > 0.95) {
           vec2 fq = fract(cq), lo = 0.06 + ch * 0.22, hi = 0.94 - ch.yx * 0.28;
           float e = min(min(fq.x - lo.x, hi.x - fq.x) * 9.0, min(fq.y - lo.y, hi.y - fq.y) * 3.5) + (vnoise(p * 1.7 + 4.0) - 0.5) * 0.05;
           float ew = fwidth(e) + 1e-4;
@@ -203,8 +203,8 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       // the street is resurfaced a block at a time and sun-faded unevenly: broad lighter and darker stretches
       col *= 0.86 + 0.28 * vnoise(p * 0.028 + 50.0);
       // the cut: a shade darker and more even (its binder is fresh, its stones not yet exposed), the sealant black and shiny
-      col = mix(col, mix(col, vec3(dot(col, vec3(0.333))), 0.5) * (0.76 + 0.12 * cutTone), cutIn);
-      col *= 1.0 - 0.7 * cutSeam;
+      col = mix(col, mix(col, vec3(dot(col, vec3(0.333))), 0.35) * (0.86 + 0.10 * cutTone), cutIn);
+      col *= 1.0 - 0.45 * cutSeam;
       rough += 0.05 * cutIn - 0.3 * cutSeam;
       // tar snakes: wandering lines of crack sealant, black and shiny
       // they follow the cracks: mostly running down the lane or straight across it, jagged, in broken runs

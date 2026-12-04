@@ -491,7 +491,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       float edge = F2 - F1;
       // the joints open and close along their length, and where three round boulders fail to meet there is a deep
       // black pocket between them
-      float gw = 0.004 + 0.07 * pow(vnoise(rq * 1.3 + 5.0), 2.0);      // most boulders sit tight; a few joints gape
+      float gw = 0.02 + 0.08 * pow(vnoise(rq * 1.3 + 5.0), 2.0);      // most boulders sit tight; a few joints gape
       float pocket = smoothstep(0.60 + rw, 0.66 + rw + rpx, rD);
       float gap = max(1.0 - smoothstep(gw, gw + 0.025 + rpx, edge), pocket) * rAA;
       float rh = hash21(rid + 17.0), rh2 = hash21(rid + 41.0);
@@ -510,13 +510,18 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       float rmoss = smoothstep(0.62, 0.95, vnoise(rq * 1.7 + 2.0) + 0.45 * joint);
       stone = mix(stone, vec3(0.05, 0.075, 0.03) * (0.8 + 0.4 * n3), rmoss * 0.55);
       // lichen: crusty rosettes made of speckle, not smooth pale blobs
-      stone = mix(stone, vec3(0.26, 0.26, 0.22), smoothstep(0.68, 0.85, vnoise(rq * 3.0 + 7.0)) * smoothstep(0.35, 0.75, vnoise(rq * 21.0 + 3.0)) * 0.35 * rAA * (1.0 - smoothstep(0.1, 0.25, rpx)));   // lichen
+      stone = mix(stone, vec3(0.26, 0.26, 0.22), smoothstep(0.66, 0.86, vnoise(rq * 2.6 + 7.0)) * mix(0.5, step(0.55, hash21(floor(rq * 48.0))), 1.0 - smoothstep(0.012, 0.03, rpx)) * 0.3 * rAA);   // lichen: a fine crust of dots, its average where they are sub-pixel
       // rounded boulders: occluded toward the joints, and (below) a real dome normal lit by the sun
       float rsz = 0.40 + rw + 0.12 * hash21(rid + 29.0);
       stone *= mix(1.0, 0.72 + 0.28 * smoothstep(rsz * 1.15, rsz * 0.45, rD), rAA);       // rounded: the flanks turn away into shade
       // rain runs down the face from the yard above: dark streaks under the joints
       stone *= 1.0 - 0.38 * smoothstep(0.55, 0.85, vnoise(vec2(alongA * 1.7, vWPos.y * 0.10 + 3.0))) * (0.6 + 0.4 * joint);
-      stone *= mix(1.0, 0.62 + 0.38 * smoothstep(0.0, 0.35, edge), rAA);
+      // deep occlusion into the joints: a boulder's flank curls away under its neighbour, so the stone darkens all the way
+      // down into a void rather than meeting a band of grey grout
+      stone *= mix(1.0, 0.18 + 0.82 * pow(smoothstep(0.0, 0.30, edge), 0.7), rAA);
+      // each boulder's underside faces the ground and sits in the shade of the course above it; its crown catches the sky
+      float under = clamp(rd1.y * 1.25 / rsz, -1.0, 1.0);
+      stone *= mix(1.0, 1.0 - 0.38 * smoothstep(0.0, 0.85, under) + 0.10 * smoothstep(0.0, -0.8, under), rAA);
       // a tight joint is only a shaded crease; just the open joints and the pockets go black
       stone = mix(stone, vec3(0.010, 0.011, 0.008), gap * mix(0.7, 0.97, max(pocket, smoothstep(0.03, 0.07, gw))));
       // ivy and long grass spill over the top course only

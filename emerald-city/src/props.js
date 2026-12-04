@@ -265,6 +265,31 @@ const HARBOUR_GLSL = /* glsl */ `
         }
       }`;
 
+
+/** The name boards over the pier sheds' street doors: painted lettering on a cream board, lit after dark. */
+function pierBoards(boards) {
+  const W = 512, Hh = 96, cv = document.createElement('canvas'); cv.width = W; cv.height = Hh * boards.length;
+  const g = cv.getContext('2d');
+  boards.forEach((b, i) => {
+    const y0 = i * Hh;
+    g.fillStyle = '#d9ceaa'; g.fillRect(0, y0, W, Hh);
+    g.strokeStyle = '#25483b'; g.lineWidth = 6; g.strokeRect(8, y0 + 8, W - 16, Hh - 16);
+    g.fillStyle = '#1f3d32'; g.font = 'bold 60px Georgia, "Times New Roman", serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('PIER ' + b.n, W / 2, y0 + Hh / 2 + 3);
+  });
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const mat = patch(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 }), {
+    frag: `totalEmissiveRadiance += diffuseColor.rgb * uNight * 0.55;`, key: 'pierboard',
+  });
+  const grp = new THREE.Group();
+  boards.forEach((b, i) => {
+    const geo = new THREE.PlaneGeometry(b.w, 1.5); const uv = geo.attributes.uv;
+    for (let k = 0; k < uv.count; k++) uv.setY(k, 1 - (i + 1 - uv.getY(k)) / boards.length);
+    const m = new THREE.Mesh(geo, mat); m.position.set(b.x, b.y, b.z); m.rotation.y = Math.PI / 2; grp.add(m);
+  });
+  return grp;
+}
+
 // ---------- waterfront: piers, sheds, the great wheel, cranes ----------
 function createWaterfront(glows) {
   const mb = new MB({ color: 3, part: 1 });
@@ -284,6 +309,8 @@ function createWaterfront(glows) {
   mb.set('color', 0.12, 0.13, 0.14);
   mb.box(SEA_X - 2.6, 3.43, 380, 0.05, 0.05, 2740);
   const piers = [[-640, 34, 0], [-250, 30, 1], [120, 36, 2], [470, 34, 1], [700, 30, 0], [WHEEL.z, 30, 3], [1130, 38, 2], [1380, 34, 0]];
+  // the piers are numbered as on the real waterfront, falling from north to south (the wheel stands on 57)
+  const PIER_NO = { [-640]: 70, [-250]: 69, 120: 66, 470: 62, 700: 59, [WHEEL.z]: 57, 1130: 55, 1380: 54 }, boards = [];
   for (const [z, w, kind] of piers) {
     const len = kind === 3 ? 132 : lerp(95, 150, R()), x1 = SEA_X - 2, x0 = x1 - len;
     mb.set('color', 0.20, 0.17, 0.14);
@@ -350,6 +377,7 @@ function createWaterfront(glows) {
     mb.box(sx1 + 0.55, 2.8 + wallH + 1.4, z, 0.12, 1.5, sw * 0.42);
     mb.set('color', ...doorC);
     mb.box(sx1 + 0.06, 2.8 + 2.7, z, 0.1, 5.4, 7.0);
+    boards.push({ x: sx1 + 0.62, y: 2.8 + wallH + 1.4, z, w: sw * 0.42, n: PIER_NO[z] });
     glows.push({ p: [sx1 + 1.4, 2.8 + wallH + 1.4, z], c: [4, 3.4, 2.2], s: 2.2 });
     for (let x = sx0 + 6; x < sx1; x += 12) glows.push({ p: [x, 2.8 + wallH - 0.6, z + sw / 2 + 0.5], c: [3.5, 2.6, 1.5], s: 1.1 }, { p: [x, 2.8 + wallH - 0.6, z - sw / 2 - 0.5], c: [3.5, 2.6, 1.5], s: 1.1 });
   }
@@ -438,12 +466,26 @@ function createWaterfront(glows) {
         diffuseColor.rgb *= 0.88 + 0.12 * step(0.5, fract(u * 2.2));                 // board-and-batten siding
         float win = step(0.30, fract(u / 4.4)) * step(fract(u / 4.4), 0.70) * step(6.2, vWPos.y) * step(vWPos.y, 8.6);
         float door = step(0.2, fract(u / 13.2)) * step(fract(u / 13.2), 0.42) * step(vWPos.y, 6.0);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.06, 0.07), max(win, door * 0.8));
+        // old industrial sash: small panes in a painted frame, a few panes dull or patched, the door planked
+        float wu = fract(u / 4.4), wpx = fwidth(u) + 1e-4;
+        float paneU = abs(fract((wu - 0.30) / 0.4 * 4.0) - 0.5) * 0.4 * 4.4 / 4.0, paneV = abs(fract((vWPos.y - 6.2) / 2.4 * 3.0) - 0.5) * 0.8;
+        float bar = max(1.0 - smoothstep(0.04, 0.04 + wpx, 0.55 * 0.5 - paneU), 1.0 - smoothstep(0.04, 0.04 + wpx, 0.4 - paneV));
+        float edge = max(1.0 - smoothstep(0.08, 0.08 + wpx, min(wu - 0.30, 0.70 - wu) * 4.4), 1.0 - smoothstep(0.08, 0.08 + wpx, min(vWPos.y - 6.2, 8.6 - vWPos.y)));
+        float frameW = win * max(bar, edge);
+        float pid = hash21(vec2(floor(u / 4.4 * 4.0), floor((vWPos.y - 6.2) / 0.8)) + 3.0);
+        vec3 glassC = mix(vec3(0.05, 0.06, 0.07), vec3(0.16, 0.17, 0.16), step(0.86, pid));
+        vec3 wallBase = diffuseColor.rgb;
+        diffuseColor.rgb = mix(diffuseColor.rgb, glassC, win);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.78, 0.72) * 0.85, frameW);
+        vec3 plank = vec3(0.20, 0.15, 0.11) * (0.8 + 0.3 * step(0.5, fract(u * 4.0))) * (1.0 - 0.3 * (1.0 - smoothstep(0.04, 0.04 + wpx, abs(fract((fract(u / 13.2) - 0.2) / 0.22 * 2.0) - 0.5) * 0.22 * 13.2 / 2.0)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, plank, door * (1.0 - win));
+        win *= 1.0 - frameW;
         roughnessFactor = mix(roughnessFactor, 0.15, win);
         totalEmissiveRadiance += vec3(1.0, 0.8, 0.5) * win * uNight * 0.7 * step(0.4, vnoise(vec2(floor(u / 4.4), 3.0)));
       }`,
   });
   const mesh = new THREE.Mesh(mb.build(), mat); mesh.castShadow = mesh.receiveShadow = true;
+  mesh.add(pierBoards(boards));
 
   // ---- the great wheel ----
   const wb = new MB({ color: 3 });

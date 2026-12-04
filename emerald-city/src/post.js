@@ -57,7 +57,7 @@ const FinalShader = {
         vec4 pp = uPrevVP * wp; vec2 puv = pp.xy / pp.w * 0.5 + 0.5;
         vec2 vel = (uv - puv) * uMB;
         float vl = length(vel * vec2(uAspect, 1.0));
-        vel *= min(1.0, 0.032 / max(vl, 1e-5));
+        vel *= min(1.0, 0.04 / max(vl, 1e-5));
         if (pp.w > 0.0 && vl > 0.0015) {
           float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
           vec3 acc = vec3(0.0);
@@ -317,7 +317,7 @@ export class Post {
     // remember where the scene's depth landed: the final pass needs it for motion blur
     class DepthRenderPass extends RenderPass { render(r, w, readBuffer, dt, m) { super.render(r, w, readBuffer, dt, m); self.sceneDepth = readBuffer.depthTexture; } }
     this.composer.addPass(new DepthRenderPass(scene, camera));
-    this.prevVP = new THREE.Matrix4(); this.curVP = new THREE.Matrix4(); this.hasPrev = false;
+    this.prevVP = new THREE.Matrix4(); this.curVP = new THREE.Matrix4(); this.hasPrev = false; this.prevPos = new THREE.Vector3(); this._m = new THREE.Matrix4();
     // scene depth, for reflections
     for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) { t.depthTexture = new THREE.DepthTexture(size.x, size.y); t.depthTexture.type = THREE.UnsignedIntType; }
     // near rain drops, drawn as screen-space refraction offsets against the scene's depth
@@ -379,11 +379,14 @@ export class Post {
       this.camera.updateMatrixWorld();     // the renderer would refresh the view matrix only inside render: do it now
       this.curVP.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
       u.uInvVP.value.copy(this.curVP).invert();
-      u.uPrevVP.value.copy(this.hasPrev ? this.prevVP : this.curVP);
+      // blur only for where the camera has moved, not for how it has turned: a banking, panning camera would otherwise
+      // smear the far skyline and the mountain, which hardly move against each other and should stay crisp
+      if (this.hasPrev) { this._m.copy(this.camera.matrixWorld).setPosition(this.prevPos).invert(); u.uPrevVP.value.multiplyMatrices(this.camera.projectionMatrix, this._m); }
+      else u.uPrevVP.value.copy(this.curVP);
       u.tDepth.value = this.sceneDepth || null;
     }
     if (!this.rainPass.enabled) u.uRainRef.value = 0;
     this.composer.render(dt);
-    if (u.uMB.value > 0) { this.prevVP.copy(this.curVP); this.hasPrev = true; } else this.hasPrev = false;
+    if (u.uMB.value > 0) { this.prevVP.copy(this.curVP); this.prevPos.setFromMatrixPosition(this.camera.matrixWorld); this.hasPrev = true; } else this.hasPrev = false;
   }
 }

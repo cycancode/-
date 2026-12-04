@@ -1,7 +1,7 @@
 // Cars parked in the suburban car parks (the bays painted by ground.js). Every car is a cheap box car; the few
 // nearest the camera are swapped for the real low-poly model, so a walk past a car park shows proper cars.
 import * as THREE from 'three';
-import { H } from './world.js';
+import { H, insideCollider, inPark } from './world.js';
 import { patch } from './atmosphere.js';
 import { MB } from './util.js';
 import { groundMeshH } from './ground.js';
@@ -37,6 +37,26 @@ function placements(maxR = 3200) {
           if (urban < 0.65) continue;
           out.push({ x, z, y: groundMeshH(x, z), rot: 0, flip: subHash21(k + 5, tz) < 0.5, col: PAINT[Math.floor(subHash21(k + 9, tz + 2) * PAINT.length)] });
         }
+      }
+    }
+  }
+  // downtown: the surface lots either side of each block's alley (the ground shader's `isLot` blocks), about
+  // three stalls in five taken, nose-in to the drive aisle; never inside a building's footprint
+  const fr = (v) => v - Math.floor(v);
+  const h21 = (x, y) => { let a = fr(x * 0.1031), b = fr(y * 0.1031), c = fr(x * 0.1031); const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33); a += d; b += d; c += d; return fr((a + b) * c); };
+  for (let bx = 0; bx < 8; bx++) for (let bj = 0; bj < 22; bj++) {
+    const z0 = ST_Z0 + bj * 120;
+    if (z0 + 120 < -330) continue;                                   // Queen Anne's blocks are yards
+    if (h21(bx + 3, bj + 3) <= 0.35) continue;
+    const ax = bx * 100 + 50;
+    for (const sgn of [-1, 1]) for (const side of [5, 16]) {
+      for (let n = 0; n < 44; n++) {
+        const zl = (n + 0.5) * 2.7; if (zl < 27 || zl > 93) continue;
+        const x = ax + sgn * side, z = z0 + zl;
+        if (inPark(x, z) || insideCollider(x, z, 1.2) || insideCollider(x - 2.3, z, 0.5) || insideCollider(x + 2.3, z, 0.5)) continue;
+        const r = h21(x * 0.37 + 5, z * 0.71 + 9); if (r > 0.6) continue;
+        // nose toward the aisle (outer side of the inner row, inner side of the outer row)
+        out.push({ x, z, y: groundMeshH(x, z), rot: Math.PI / 2, flip: (side === 5) === (sgn > 0), col: PAINT[Math.floor(h21(x + 9, z + 2) * PAINT.length)] });
       }
     }
   }

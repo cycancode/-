@@ -509,6 +509,41 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       vec2 gq = fract(p * 1.8) - 0.5, gc = floor(p * 1.8);
       float gumP = (1.0 - smoothstep(0.035, 0.05, length(gq - (hash22(gc + 9.0) - 0.5) * 0.6))) * step(0.86, hash21(gc + 21.0)) * smoothstep(40.0, 8.0, camD);
       pav = mix(pav, pav * 0.5, gumP);
+      // the middle of a downtown block is not an empty plaza: a Seattle block is split by an alley running with the
+      // avenues, and the land either side of it behind the buildings is mostly surface parking, striped and oil-stained
+      {
+        float midK = smoothstep(26.0, 30.0, ax) * smoothstep(20.0, 24.0, szd) * (1.0 - resid);
+        float alleyK = smoothstep(26.0, 30.0, ax) * step(11.5, szd) * (1.0 - resid);     // the alley runs out to both streets
+        if (alleyK > 0.0) {
+          vec2 blk = vec2(floor(p.x / 100.0), floor((p.y - ST_Z0) / 120.0));
+          float pxw = length(fwidth(p)) + 1e-4;
+          float lineK = 1.0 - smoothstep(0.08, 0.35, pxw);
+          vec3 asph = vec3(0.075, 0.074, 0.072) * (0.70 + 0.6 * aggT) * (0.85 + 0.3 * vnoise(p * 0.06 + 31.0));
+          float zl = mod(p.y - ST_Z0, 120.0);            // 0..120 across the block, streets at either end
+          // alley: 5 m of worn asphalt, a concrete gutter down the middle, patched and stained
+          float alley = 1.0 - smoothstep(2.5 - pxw * 0.5, 2.5 + pxw * 0.5, 50.0 - ax);
+          vec3 al = asph * (0.9 + 0.25 * smoothstep(0.55, 0.8, vnoise(p * vec2(0.3, 0.05) + 3.0)));
+          al = mix(al, vec3(0.16, 0.155, 0.15) * (0.8 + 0.3 * n1), (1.0 - smoothstep(0.30, 0.30 + pxw, 50.0 - ax)) * lineK);
+          al *= 1.0 - 0.35 * smoothstep(0.62, 0.8, vnoise(p * 0.5 + 9.0));              // oil and grime
+          // lots: rows of 2.7 m stalls nose-in to a drive aisle, about half the blocks; the rest keep their paving
+          float isLot = step(0.35, hash21(blk + 3.0));
+          float side = 50.0 - ax;                          // metres from the alley centre
+          float stallD = abs(side - 2.5 - 8.0);            // drive aisle centre 8 m out from the alley edge
+          float inStall = step(3.0, stallD) * step(stallD, 8.0);
+          // box-filtered lines: a painted line thinner than a pixel still shows, as a fainter line, from the air
+          #define COVL(d, hw) (max(0.0, min((d) + pxw * 0.5, hw) - max((d) - pxw * 0.5, -(hw))) / pxw)
+          float tick = mix(COVL(abs(fract(zl / 2.7) - 0.5) * 2.7, 0.06), 0.044, smoothstep(0.9, 1.8, pxw));
+          float stall = inStall * clamp(tick + COVL(abs(stallD - 8.0), 0.06), 0.0, 1.0) * step(8.0, zl) * step(zl, 112.0);
+          vec3 lot = asph * (1.0 - 0.3 * smoothstep(0.6, 0.85, vnoise(p * 0.7 + 1.0)) * inStall);   // drips where cars stand
+          // a darker oil patch in the middle of each stall
+          float oilS = inStall * smoothstep(1.4, 0.4, length(vec2((fract(zl / 2.7) - 0.5) * 2.7, stallD - 5.0) * vec2(1.0, 0.7))) * step(0.3, hash21(floor(vec2(zl / 2.7, side)) + blk));
+          lot *= 1.0 - 0.35 * oilS * lineK;
+          lot = mix(lot, vec3(0.62, 0.61, 0.58) * (0.75 + 0.25 * aggT), stall * 0.9 * (0.55 + 0.45 * smoothstep(0.3, 0.6, vnoise(p * 2.0 + 5.0))));
+          vec3 mid = mix(pav, lot, isLot);
+          pav = mix(pav, mid, midK);
+          pav = mix(pav, al, alley * alleyK);
+        }
+      }
     }
     vec3 grass = turf(p, vec3(0.04, 0.095, 0.02), vec3(0.07, 0.13, 0.03), n1, n3, gd, camD);
     slope = mix(vec2(dgx.g, dgz.g) * 0.9, vec2(dgx.b, dgz.b) * 2.2, resid);

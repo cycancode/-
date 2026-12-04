@@ -4754,11 +4754,51 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       col *= 1.0 + 0.07 * gridJoint(p, 1.6, 0.12) * (1.0 - joint);
       col *= 1.0 + 0.16 * step(0.93, hash21(floor(p / 1.6) + 5.0));
       slope = vec2(dgx.g, dgz.g) * 0.9;
+      // up close every slab is its own pour: exposed aggregate grain, a faint broom texture, a settle tilt that catches
+      // the sky differently from its neighbour, dirt silted along the joints and the odd chipped corner
+      {
+        vec2 sc = floor(p / 1.6), sf = fract(p / 1.6);
+        float sfw = length(fwidth(p));
+        float nearS = smoothstep(40.0, 6.0, camD);
+        float gK = 1.0 - smoothstep(0.006, 0.03, sfw);
+        float grain = vnoise(p * 47.0) * 0.6 + vnoise(p * 113.0) * 0.4;
+        col *= mix(1.0, 0.82 + 0.36 * grain, gK);
+        float spk = smoothstep(0.80, 0.9, vnoise(p * 71.0 + 3.0)) * gK;          // pale quartz flecks
+        col = mix(col, col * 1.35, spk * 0.5);
+        float broomO = step(0.5, hash21(sc + 2.0));
+        float broom = vnoise(vec2(mix(p.x, p.y, broomO) * 60.0, mix(p.y, p.x, broomO) * 2.0 + sc.x * 3.0));
+        col *= mix(1.0, 0.94 + 0.10 * broom, gK * 0.8);
+        // silt and moss-dark dirt in the joints, spreading a hand's width onto the slab
+        vec2 ed = min(sf, 1.0 - sf) * 1.6;
+        float jd = min(ed.x, ed.y);
+        float silt = (1.0 - smoothstep(0.0, 0.09 + 0.06 * vnoise(p * 3.1), jd)) * (0.5 + 0.5 * vnoise(p * 1.7 + 9.0));
+        col *= 1.0 - 0.22 * silt * nearS;
+        // chipped corners where four slabs meet
+        vec2 cd = min(sf, 1.0 - sf) * 1.6;
+        float chip = (1.0 - smoothstep(0.035, 0.05, length(cd) - 0.04 * hash21(sc + floor(sf + 0.5) * 3.7 + 11.0))) * step(0.55, hash21(sc + floor(sf + 0.5) + 17.0));
+        col *= 1.0 - 0.35 * chip * nearS;
+        rough = mix(rough, 0.92, chip);
+        // settlement: each slab tipped a little, so the sheen breaks slab by slab
+        nOff += vec3(hash21(sc + 23.1) - 0.5, 0.0, hash21(sc + 41.3) - 0.5) * 0.035 * (1.0 - curb) * smoothstep(60.0, 10.0, camD);
+      }
       col = mix(col, vec3(0.36, 0.355, 0.34), curb);
       col *= mix(0.45, 1.0, smoothstep(7.95, 8.12, dRoad));            // gutter grime
       col *= mix(1.0, 0.72, smoothstep(10.6, 11.5, dRoad));            // contact shadow at facades
       // gum and stains
-      col *= 1.0 - 0.25 * smoothstep(0.62, 0.75, vnoise(p * 2.3 + 40.0)) * smoothstep(0.5, 0.7, n1);
+      // flattened gum: small dark discs scattered thickest along the walking line, not big smooth stains; and a soft,
+      // broken grime mottle where feet and weather have worked on the concrete
+      {
+        vec2 gc = floor(p * 2.2), gq = fract(p * 2.2);
+        vec2 go = hash22(gc + 40.0) * 0.6 + 0.2;
+        float gr = (0.025 + 0.045 * hash21(gc + 3.0)) * step(0.62, hash21(gc + 9.0));
+        float gfw = fwidth(p.x) * 2.2 + 1e-4;
+        float gum = 1.0 - smoothstep(gr - gfw, gr + gfw, length(gq - go));
+        gum *= smoothstep(70.0, 15.0, camD);
+        col = mix(col, col * vec3(0.52, 0.51, 0.50), gum);
+        rough = mix(rough, 0.5, gum);
+        float grime = fbm(p * 0.45 + 40.0) + (vnoise(p * 6.0) - 0.5) * 0.18;
+        col *= 1.0 - 0.10 * smoothstep(0.45, 0.75, grime);
+      }
       // kerb-ramp tactile paving at every crossing
       float pad = min(aaStripe(ax - 8.75, 0.5), aaStripe(szd - 9.9, 1.0)) + min(aaStripe(szd - 8.75, 0.5), aaStripe(ax - 9.9, 1.0));
       vec2 dq = fract(p / 0.16) - 0.5;
@@ -4772,7 +4812,8 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       float kpx = fwidth(dRoad) + 1e-5, kw = clamp((dRoad - 8.0) / kpx, 0.0, 1.0);
       float gv = 0.040 * (0.5 + aggT) * 0.45;
       col = mix(vec3(gv), col, kw); rough = mix(0.86, rough, kw);
-      pud = smoothstep(0.66, 0.78, fbm(p * 0.13 + 3.0)) * 0.7 * (1.0 - grate);
+      // damp concrete dries unevenly: ragged, mottled edges and a lighter hand, not smooth rounded stains
+      pud = smoothstep(0.68, 0.80, fbm(p * 0.13 + 3.0) + (vnoise(p * 3.7) - 0.5) * 0.10 + (vnoise(p * 11.0) - 0.5) * 0.05) * 0.5 * (1.0 - grate);
       wetAmt = 0.8;
     }
   } else if (grid && park) {

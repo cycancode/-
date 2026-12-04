@@ -1,10 +1,11 @@
 // Street-level dressing: hydrants, bins, benches, bus shelters, planters, pay stations, newspaper boxes,
 // bollards, park lamps, utility poles with sagging wires, street-name blades, and the market sign.
 import * as THREE from 'three';
-import { MB, rng, lerp } from './util.js';
+import { MB, rng, lerp, splitInstanced } from './util.js';
 import { H, aveX, stZ, N_AVE, N_ST, inPark, PARK, NEEDLE, AVE_NAMES, SEA_X, addCollider } from './world.js';
 import { patch } from './atmosphere.js';
 import { ST_NAMES } from './hud.js';
+import { shrubLeafGeometry, treeLeafMaterial } from './foliage.js';
 
 const M4 = () => new THREE.Matrix4();
 function furnitureMaterial() {
@@ -61,13 +62,14 @@ function shelter() {
   C(mb, 0.05, 0.22, 0.36); mb.box(-1.2, 2.82, 0.5, 0.9, 0.3, 0.04);                        // route sign
   return mb.build();
 }
+const PLANTER_SHRUBS = [[-0.5, 0.42], [0.05, 0.5], [0.55, 0.4]];
 function planter() {
   const mb = mk(); C(mb, 0.34, 0.33, 0.31);
   mb.box(0, 0.32, 0, 1.7, 0.64, 0.8);
   C(mb, 0.05, 0.04, 0.03); mb.box(0, 0.63, 0, 1.56, 0.04, 0.66);
-  C(mb, 0.045, 0.10, 0.035, 9);
+  C(mb, 0.022, 0.05, 0.018, 9);                    // the shrubs' dark cores: the leaf shells (createFurniture) are the lit surface
   const sph = new THREE.IcosahedronGeometry(1, 1), R = rng(5);
-  for (const [x, s] of [[-0.5, 0.42], [0.05, 0.5], [0.55, 0.4]]) mb.geo(sph, M4().makeScale(s, s * 0.85, s * 0.8).setPosition(x, 0.86, 0), 0.4, R);
+  for (const [x, s] of PLANTER_SHRUBS) mb.geo(sph, M4().makeScale(s * 0.85, s * 0.72, s * 0.7).setPosition(x, 0.86, 0), 0.4, R);
   C(mb, 0.5, 0.12, 0.2, 9); for (let i = 0; i < 7; i++) mb.geo(sph, M4().makeScale(0.06, 0.06, 0.06).setPosition(-0.7 + R() * 1.4, 1.02 + R() * 0.2, -0.25 + R() * 0.5));
   return mb.build();
 }
@@ -211,6 +213,18 @@ export function createFurniture(city, glows) {
     sets[k].forEach((mm, i) => m.setMatrixAt(i, mm)); m.count = sets[k].length;
     m.instanceMatrix.needsUpdate = true; m.castShadow = k !== 'bollard' && k !== 'pay'; m.receiveShadow = true; m.frustumCulled = false;
     group.add(m);
+  }
+  // the planters' shrubs get the yard shrubs' leafy shell: leaf cards with a ragged outline and holes, not smooth balls
+  if (sets.planter.length) {
+    const li = new THREE.InstancedMesh(shrubLeafGeometry(), treeLeafMaterial(), sets.planter.length * PLANTER_SHRUBS.length), lc = new THREE.Color(), RS = rng(77);
+    let n = 0;
+    for (const pm of sets.planter) for (const [x, s] of PLANTER_SHRUBS) {
+      const k = s * (0.92 + 0.16 * RS());
+      li.setMatrixAt(n, M4().multiplyMatrices(pm, M4().makeRotationY(RS() * 6.283).scale(new THREE.Vector3(k * 1.05, k * 0.9, k * 0.85)).setPosition(x, 0.6, 0)));
+      const g = 0.95 + 0.25 * RS(); li.setColorAt(n++, lc.setRGB(g * 0.92, g, g * 0.82));
+    }
+    li.castShadow = true; li.receiveShadow = true; li.frustumCulled = false;
+    const near = new THREE.Group(); near.userData.cullDist = 110; near.add(...splitInstanced(li, 60)); group.add(near);
   }
 
   // street-name blades on every signal mast arm

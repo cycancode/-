@@ -53,6 +53,20 @@ export function createBaseKit(placements) {
       } : {
         frag: `gAmbOcc = 0.8; gEnvOcc = 0.45; diffuseColor.rgb *= 0.9 + 0.2 * triDetail(vWPos, normalize(vWNrm), 1.1).a;
           float hyB = vWPos.y - vBase;
+          // the clipped shrubs in the door planters and window boxes (green in the bake) are stacked eight-sided rings:
+          // break them into leaf clumps with dark holes and a churned normal, so they read as foliage, not as facets
+          float plantK = smoothstep(1.25, 1.7, diffuseColor.g / max(max(diffuseColor.r, diffuseColor.b), 1e-3)) * (1.0 - smoothstep(0.26, 0.34, diffuseColor.g));   // (not the bright green signal lens)
+          if (plantK > 0.0) {
+            vec3 wn = normalize(vWNrm);
+            vec4 pd = triDetail(vWPos, wn, 2.4), pd2 = triDetail(vWPos, wn, 1.0);
+            float pc = vnoise(vWPos.xz * 23.0 + vWPos.y * 19.0);
+            vec3 leafC = mix(vec3(0.016, 0.045, 0.014), vec3(0.10, 0.20, 0.045), pd.b * (0.55 + 0.6 * pc));
+            leafC *= mix(1.0, 0.3, smoothstep(0.45, 0.22, pd2.a));
+            leafC *= mix(0.6, 1.0, smoothstep(-0.5, 0.6, wn.y));
+            diffuseColor.rgb = mix(diffuseColor.rgb, leafC, plantK);
+            normal = normalize(normal + (vec3(pd.b, pc, pd2.a) - 0.5) * 1.6 * plantK);
+            roughnessFactor = mix(roughnessFactor, 0.85, plantK); gEnvOcc = mix(gEnvOcc, 0.3, plantK);
+          }
           // the foot of the wall: rain splash and street grime darken the bottom hand-span, and where the street slopes
           // the foundation below the bay's base line shows as the same dark plinth instead of a pale sliver of texture
           diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(-0.02, 0.35, hyB)) * mix(0.85, 1.0, smoothstep(0.2, 0.9, hyB + 0.25 * triDetail(vWPos * 0.3, normalize(vWNrm), 1.0).a));

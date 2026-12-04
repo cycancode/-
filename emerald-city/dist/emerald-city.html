@@ -4271,8 +4271,9 @@ vec3 skyColor(vec3 dir, float q){
     cc *= mix(0.80, 1.12, bilSh) * mix(1.0, 0.86, thick * (1.0 - bilSh));
     // looking up into a cumulus we see its flat base, in its own shadow: a soft blue-grey core under the sunlit
     // rims, the way fair-weather clouds look from the street (toward the horizon we see their sunlit flanks instead)
-    float underV = smoothstep(0.22, 0.75, dir.y);
-    float baseK = smoothstep(th + 0.03, th + 0.32, d * 1.15) * underV;
+    // (already from 25-30 degrees up the bases show: only a thin bright rim of sunlit billows is left round a grey core)
+    float underV = smoothstep(0.08, 0.50, dir.y);
+    float baseK = smoothstep(th + 0.02, th + 0.24, d * 1.15) * underV;
     cc = mix(cc, cc * vec3(0.30, 0.33, 0.40) + uZenith * 0.12, baseK * (0.95 - 0.3 * shade));
     cc += vec3(0.10, 0.065, 0.04) * cityK * (0.4 + 0.6 * thick) * (1.0 + uRain);       // cloud bases lit from below by the city
     // thin high cirrus

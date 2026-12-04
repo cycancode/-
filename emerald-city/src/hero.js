@@ -11,7 +11,7 @@ import { blobMaterial } from './car.js';
 
 const PART_NAMES = ['body', 'head', 'arm_L', 'arm_R', 'leg_L', 'leg_R', 'tail', 'wing_L', 'wing_R', 'lid_L', 'lid_R'];
 const LOOK = {
-  dragon_skin: { color: 0xf5cf4e, roughness: 0.46, clearcoat: 0.35, clearcoatRoughness: 0.45, sheen: 0.5 },
+  dragon_skin: { color: 0xf0c440, roughness: 0.46, clearcoat: 0.35, clearcoatRoughness: 0.45, sheen: 0.5 },
   dragon_belly: { color: 0xfbeebf, roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.5, sheen: 0.4 },
   dragon_horn: { color: 0x9c4a17, roughness: 0.38, clearcoat: 0.5, clearcoatRoughness: 0.3 },
   dragon_spine: { color: 0xb5571b, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.4 },
@@ -50,6 +50,15 @@ const SKIN_F = (freq, amp) => `{
     vec3 r1 = cross(sy, normal), r2 = cross(normal, sx); float det = dot(sx, r1);
     normal = normalize(abs(det) * normal - sign(det) * (dh.x * r1 + dh.y * r2));
   }
+}`;
+// soft-body light: a plush character is not hard plastic, light scatters a little way through it. The terminator
+// glows a warmer, deeper orange instead of going grey, and the side away from the sun stays a saturated yellow
+const SKIN_WARM = `{
+  vec3 Lv = normalize((viewMatrix * vec4(uLightDir, 0.0)).xyz);
+  float ndl = dot(normal, Lv);
+  float term = smoothstep(-0.35, 0.10, ndl) * (1.0 - smoothstep(0.10, 0.55, ndl));
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(1.0, 0.78, 0.52), term * 0.55 * (1.0 - uNight));
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.96, 0.84, 0.60), (1.0 - smoothstep(-0.45, 0.15, ndl)) * 0.45);
 }`;
 // eyes: a glossy black disc gets a dark amber iris ring, lighter at the bottom where the street light bounces in,
 // with faint radial fibres; the pupil and rim stay black so it still reads as a cartoon eye
@@ -97,7 +106,7 @@ function heroMaterial(name, src, hasColor) {
   m.envMapIntensity = 1.0; m.userData.look = name;
   const skin = name === 'dragon_skin' || name === 'dragon_belly';
   if (name === 'dragon_eye') patch(m, { key: 'hero-eye', vertPars: 'attribute vec2 aEye; varying vec2 vEye;', vert: 'vEye = aEye;', fragPars: 'varying vec2 vEye;', frag: EYE_F });
-  else patch(m, skin ? { key: 'hero-' + name, vertPars: SKIN_VP, vert: 'vObjP = position;', fragPars: SKIN_FP, frag: name === 'dragon_skin' ? SKIN_F(62.0, 1.0) : SKIN_F(40.0, 0.35) } : { key: 'hero' });
+  else patch(m, skin ? { key: 'hero-' + name, vertPars: SKIN_VP, vert: 'vObjP = position;', fragPars: SKIN_FP, frag: (name === 'dragon_skin' ? SKIN_F(62.0, 1.0) : SKIN_F(40.0, 0.35)) + SKIN_WARM } : { key: 'hero' });
   matCache.set(key, m); return m;
 }
 

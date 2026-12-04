@@ -647,7 +647,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
         // tone at the scale of a few metres (resurfaced runs, sun-bleached stretches), grit gathered along both edges,
         // and rectangular cut-and-patch repairs in newer, darker asphalt with a sealed seam round them
         bc *= 0.84 + 0.32 * fbm(p * vec2(0.45, 0.12) + 21.0);
-        float bEdge = min(p.x + 15.9, -12.3 - p.x);
+        float bEdge = max(min(p.x + 15.9, -12.3 - p.x), 0.0);           // (outside the lane, where a far pixel's footprint reaches, it must not go negative)
         bc *= 1.0 - 0.22 * exp(-bEdge / 0.22) * (0.6 + 0.4 * vnoise(p * vec2(3.0, 0.7)));
         float pcell = floor(p.y / 23.0), ph1 = hash11(pcell + 41.0), ph2 = hash11(pcell + 57.0);
         float pyc = mod(p.y, 23.0) - (5.0 + 13.0 * ph2), plen = 0.8 + 1.6 * hash11(pcell + 63.0);

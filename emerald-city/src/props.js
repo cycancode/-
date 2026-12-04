@@ -531,7 +531,10 @@ export function createRain() {
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   const LO = (LAMP_OFF - 2.6).toFixed(2);
   const mat = new THREE.ShaderMaterial({
-    uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    // additive in colour only (the frame's alpha is the wet road's reflection mask: see the splashes below)
+    uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     vertexShader: /* glsl */ `
       attribute vec2 aCorner; attribute float aSeed; uniform float uTime, uRain, uNight; uniform vec4 uCar;
       varying float vA; varying vec3 vLit; varying vec2 vC;
@@ -576,7 +579,7 @@ export function createRain() {
       void main(){
         float across = exp(-vC.x * vC.x * 3.0), along = (1.0 - vC.y) * (1.0 - vC.y) * 0.85 + 0.15;
         float a = vA * across * along * smoothstep(0.0, 0.08, vC.y + 0.02);
-        gl_FragColor = vec4((uAmb * 1.4 + uLightCol * 0.12 + vec3(0.5, 0.42, 0.3) * uNight * 0.35 + vLit) * a * 0.85, 1.0);
+        gl_FragColor = vec4((uAmb * 1.4 + uLightCol * 0.12 + vec3(0.5, 0.42, 0.3) * uNight * 0.35 + vLit) * a * 0.85, 10.0);
       }`,
   });
   const l = new THREE.Mesh(g, mat); l.frustumCulled = false; l.renderOrder = 6;
@@ -660,8 +663,12 @@ export function createSplashes() {
   g.setAttribute('aSite', siteAttr);
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   const LO = (LAMP_OFF - 2.6).toFixed(2);
+  // additive in colour only: the frame's alpha carries the wet road's reflection mask, and plain additive blending
+  // would write each card's whole quad into it, cutting a rectangle out of the reflection round every splash
   const mat = new THREE.ShaderMaterial({
-    uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
     vertexShader: /* glsl */ `
       attribute vec2 aCorner; attribute float aSeed; attribute vec4 aSite; uniform float uTime, uRain, uNight; uniform vec4 uCar;
       varying float vA, vAge, vSeed; varying vec3 vLit; varying vec2 vC;
@@ -717,7 +724,7 @@ export function createSplashes() {
           beads += exp(-dot(dv, dv) / e2) * (s2 / e2) * step(0.0, by);
         }
         float al = vA * min(base + beads * 0.8, 1.0) * (1.0 - a * a) * 0.5;
-        gl_FragColor = vec4((uAmb * 1.6 + uLightCol * 0.15 + vec3(0.5, 0.42, 0.3) * uNight * 0.35 + vLit) * al * 0.9, 1.0);
+        gl_FragColor = vec4((uAmb * 1.6 + uLightCol * 0.15 + vec3(0.5, 0.42, 0.3) * uNight * 0.35 + vLit) * al * 0.9, 0.0);
       }`,
   });
   const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.renderOrder = 6;

@@ -5657,7 +5657,15 @@ ${or}
           float inCity = smoothstep(-1300.0, -900.0, zz) * smoothstep(2100.0, 1650.0, zz);
           float skyline = 10.0 + 190.0 * exp(-pow((zz - 1010.0) / 420.0, 2.0)) + 60.0 * exp(-pow((zz - 350.0) / 300.0, 2.0));
           float under = smoothstep(skyline, skyline * 0.75, yy) * step(4.0, yy);
-          float win = smoothstep(0.58, 0.86, vnoise(vec2(zz * 0.11, yy * 0.16)));
+          // window by window (a bay wide, a storey tall), each lit one mirrored as a narrow column: the waves smear it
+          // up and down into the streaks a lit window really makes on water, instead of blobs of light
+          vec2 wc = vec2(zz / 3.2, yy / 3.9);
+          float winOn = step(0.6, hash21(floor(wc) + floor(zz / 37.0) * 3.1)) * (0.6 + 0.4 * hash21(floor(wc) + 7.0));
+          float fwc = fwidth(wc.x);
+          // where a storey shrinks under a pixel the on/off pattern can only flicker into dashes: keep its average
+          winOn = mix(winOn, 0.32, smoothstep(0.25, 0.8, max(fwidth(wc.y), fwc)));
+          float wx = smoothstep(0.18, 0.32, fract(wc.x)) * (1.0 - smoothstep(0.68, 0.82, fract(wc.x)));
+          float win = winOn * mix(wx, 0.5, smoothstep(0.12, 0.4, fwc)) * 1.6;
           float lamps = exp(-max(yy - 4.0, 0.0) / 3.0) * step(0.0, yy) * smoothstep(0.35, 0.8, vnoise(vec2(zz * 0.06, 7.0)));
           // right under the eye the screen-space pass mirrors the real waterfront, so the traced stand-in fades out there
           float lights = inCity * (win * under * 0.5 * smoothstep(15.0, 90.0, dist) + lamps * 1.2) * exp(-tS / 1200.0);

@@ -641,6 +641,27 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     subAvg = mix(subAvg, vec3(0.10, 0.10, 0.105), art * 0.7 * smoothstep(120.0, 30.0, mpp));
     sub = mix(sub, subAvg, smoothstep(5.0, 26.0, mpp));
     col = mix(forest, sub, urban);
+    // steep ground is never built on: the bluffs over the Sound (Magnolia, Duwamish Head) are sandy glacial clay,
+    // banded by its layers, bare where it has slumped and scored by runoff down the fall line, with alder and
+    // blackberry holding on wherever it eases off. Without this the street grid was painted up the cliff face.
+    {
+      // (the mesh carries flat up-normals; the true face comes from the screen-space derivatives)
+      vec3 gN = normalize(cross(dFdx(vWPos), dFdy(vWPos))); gN *= sign(gN.y + 1e-6);
+      float steepK = smoothstep(0.88, 0.72, gN.y) * smoothstep(1.5, 5.0, hgt) * smoothstep(110.0, 70.0, hgt);   // shore bluffs, not every forested hillside
+      if (steepK > 0.0) {
+        vec2 fl = normalize(gN.xz + 1e-4), ct = vec2(-fl.y, fl.x);
+        float along = dot(p, ct);
+        float layer = vnoise(vec2(along * 0.004, hgt * 0.32)) * 0.6 + vnoise(vec2(along * 0.02, hgt * 1.1)) * 0.4;
+        vec3 clay = mix(vec3(0.15, 0.125, 0.09), vec3(0.26, 0.225, 0.16), layer);
+        float gully = smoothstep(0.55, 0.85, vnoise(vec2(along * 0.12, hgt * 0.03 + 7.0)));
+        clay *= 1.0 - 0.35 * gully;
+        // scrub: thickest on the gentler benches and in the gullies, patchy everywhere
+        float scrub = smoothstep(0.38, 0.62, fbm(p * 0.03 + 3.0) + (gN.y - 0.6) * 0.9 + gully * 0.25);
+        vec3 brush = mix(vec3(0.030, 0.055, 0.022), vec3(0.06, 0.085, 0.03), vnoise(p * 0.2)) * (0.7 + 0.6 * vnoise(p * 1.3 + 5.0));
+        col = mix(col, mix(clay, brush, scrub), steepK);
+        urban *= 1.0 - steepK;                          // no street lights up a cliff at night either
+      }
+    }
     vec3 shore = mix(vec3(0.16, 0.15, 0.13), vec3(0.08, 0.085, 0.08), n1);
     col = mix(shore, col, smoothstep(1.0, 5.0, hgt));
     col = mix(vec3(0.02, 0.04, 0.045), col, smoothstep(-6.0, 0.5, hgt));

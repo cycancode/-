@@ -505,3 +505,50 @@ export class Atmosphere {
   }
 }
 const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4(), _p = new THREE.Vector3(), _z = new THREE.Vector3(), _t = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+
+/** Flat roofs of the kit buildings: a baked roof is one even colour, but from a helicopter or a tower a roof is torch-on
+ *  membrane laid in metre rolls, ponding stains where it sags, walkway pads to the plant, drains and tar-patched seams.
+ *  `hy` is the fragment's height above the building's base (pavement and planters at street level are left alone). */
+export const roofDetail = (hy) => /* glsl */ `
+  {
+    vec3 rN = normalize(vWNrm);
+    float roofK = smoothstep(0.92, 0.98, rN.y) * smoothstep(3.5, 5.0, ${hy});
+    if (roofK > 0.0) {
+      vec2 rp = vWPos.xz;
+      float rd = length(vWPos - cameraPosition), rfw = length(fwidth(rp)) + 1e-4;
+      // rolls run one way per roof: pick the axis from a coarse cell so neighbouring buildings differ
+      float ax = step(0.5, hash21(floor(rp / 37.0) + 3.0));
+      float ru = mix(rp.x, rp.y, ax), rv = mix(rp.y, rp.x, ax);
+      float rollId = floor(ru / 0.96);
+      float lap = abs(fract(ru / 0.96) - 0.5) * 0.96;
+      // (each lap is a line: what matters is the pixel footprint across it, not the roof's worst-case footprint)
+      float fu = fwidth(ru) + 1e-4, fv = fwidth(rv) + 1e-4;
+      float seam = (1.0 - smoothstep(0.05, 0.05 + fu, lap)) * (1.0 - smoothstep(0.15, 0.4, fu));   // a 10 cm bitumen lap
+      // end laps every few metres, staggered roll to roll
+      float endL = abs(fract(rv / 9.5 + hash11(rollId) ) - 0.5) * 9.5;
+      seam = max(seam, (1.0 - smoothstep(0.05, 0.05 + fv, endL)) * (1.0 - smoothstep(0.15, 0.4, fv)));
+      float rollT = mix(1.0, 0.93 + 0.14 * hash11(rollId * 1.7 + 4.0), 1.0 - smoothstep(0.2, 0.6, rfw));
+      // ponding: water stands in the low spots and leaves rings of silt as it dries
+      float pn = vnoise(rp * 0.11 + 7.0) * 0.7 + vnoise(rp * 0.37 + 2.0) * 0.3;
+      float pond = smoothstep(0.58, 0.70, pn), ring = smoothstep(0.03, 0.0, abs(pn - 0.60)) * (1.0 - smoothstep(0.08, 0.3, rfw));
+      // weathering streaks and grime, and tar patches over old repairs
+      float grime = vnoise(rp * 0.05 + 11.0);
+      float tar = smoothstep(0.80, 0.84, vnoise(rp * 0.45 + 31.0)) * (1.0 - smoothstep(0.1, 0.4, rfw));
+      // pale walkway pads (60 cm squares) in a line to the plant
+      vec2 pc = rp / 0.62; float padLine = abs(fract(rv / 23.0 + 0.3) - 0.5) * 23.0;
+      vec2 pf = abs(fract(pc) - 0.5);
+      float pad = step(padLine, 0.31) * step(max(pf.x, pf.y), 0.45) * (1.0 - smoothstep(0.12, 0.35, rfw));
+      // roof drains: a dark cast-iron dome every ~15 m
+      vec2 dc = floor(rp / 15.0), dq = rp - (dc + 0.3 + 0.4 * vec2(hash21(dc + 1.0), hash21(dc + 2.0))) * 15.0;
+      float drain = (1.0 - smoothstep(0.16, 0.16 + rfw, length(dq))) * (1.0 - smoothstep(0.12, 0.35, rfw));
+      vec3 rc = diffuseColor.rgb * rollT;
+      rc *= 1.0 - 0.24 * seam;
+      rc *= mix(1.0, 0.78, pond) * (1.0 - 0.12 * ring);
+      rc *= 0.86 + 0.28 * grime;
+      rc = mix(rc, vec3(0.025, 0.024, 0.023), tar * 0.85);
+      rc = mix(rc, vec3(0.34, 0.33, 0.31), pad * 0.9);
+      rc = mix(rc, vec3(0.03), drain);
+      diffuseColor.rgb = mix(diffuseColor.rgb, rc, roofK);
+      roughnessFactor = mix(roughnessFactor, mix(0.9, 0.55, max(tar, pond * 0.5)), roofK);
+    }
+  }`;

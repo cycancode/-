@@ -6,7 +6,7 @@ import { hasBlockAssets, BLOCK } from './blocks.js';
 import { hasBaseKit, BASE } from './basekit.js';
 import { MB, rng, rectPts, chamferPts, ellipsePts, roundRectPts, smoothstep, lerp, clamp } from './util.js';
 import { H, aveX, stZ, N_AVE, N_ST, BLOCK_INSET, addCollider } from './world.js';
-import { patch } from './atmosphere.js';
+import { patch, roofDetail } from './atmosphere.js';
 import { hasHouseAssets } from './houses.js';
 
 const FACADE_PARS = /* glsl */ `
@@ -42,6 +42,7 @@ const FACADE_FRAG = /* glsl */ `
       diffuseColor.rgb *= 1.0 - 0.22 * seam * nearR;
       diffuseColor.rgb *= 1.0 - 0.30 * smoothstep(0.62, 0.8, vnoise(vWPos.xz * 0.16 + seed)) ;
       diffuseColor.rgb *= 1.0 + roofT * 0.9 * nearR;
+      ${roofDetail('10.0')}
     }
     roughnessFactor = 0.92; metalnessFactor = 0.0;
     gAmbOcc = 0.9;

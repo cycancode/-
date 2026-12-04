@@ -373,6 +373,26 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     grass = mix(grass, vec3(0.095, 0.075, 0.05) * (0.75 + 0.5 * n3), worn * 0.7 * smoothstep(0.3, 0.7, vnoise(p * 3.0 + 9.0) + 0.35));
     float tile = step(0.5, fract(r / 3.0)) * 0.5 + step(0.5, fract(ang * 9.549)) * 0.5;
     vec3 pav = mix(vec3(0.30, 0.285, 0.26), vec3(0.22, 0.21, 0.20), plaza * tile) * (0.9 + 0.2 * n2) * (0.66 + 0.68 * cd);
+    // the Needle's plaza: granite setts laid in concentric courses, each course broken into stones staggered against
+    // the next, every few courses a darker band; mortar joints, a tone per stone and a hair of tilt, grain up close
+    if (plaza > 0.0) {
+      float cw = 0.6, ci = floor(r / cw), arc = ang * r;
+      float sl = 0.95 + 0.3 * hash11(ci + 3.0), sa = arc / sl + hash11(ci + 11.0);
+      vec2 sid = vec2(ci, floor(sa));
+      float fwJ = pxw;
+      float dR = abs(fract(r / cw + 0.5) - 0.5) * cw, dA = abs(fract(sa + 0.5) - 0.5) * sl;
+      float pj = max(lineAA(dR, 0.009, fwJ), lineAA(dA, 0.009, fwJ)) * smoothstep(140.0, 25.0, camD);
+      float resolved = 1.0 - smoothstep(0.08, 0.35, pxw);                   // stones bigger than a few pixels
+      float bandC = step(mod(ci, 7.0), 0.5) + step(abs(mod(ci, 7.0) - 3.0), 0.5) * 0.5;
+      vec3 gr = mix(vec3(0.325, 0.315, 0.295), vec3(0.205, 0.20, 0.195), clamp(bandC, 0.0, 1.0));
+      float stoneT = mix(1.0, 0.84 + 0.32 * hash21(sid + 5.3), resolved);
+      float grain = (smoothstep(0.62, 0.8, vnoise(p * 47.0)) * 0.20 - smoothstep(0.66, 0.84, vnoise(p * 29.0 + 3.0)) * 0.16) * smoothstep(22.0, 4.0, camD);
+      vec3 sett = gr * stoneT * (1.0 + grain) * (0.9 + 0.2 * n2) * (0.72 + 0.56 * cd) * (1.0 - 0.5 * pj);
+      // people wear a path to the doors: the stones there are polished paler, and grime collects toward the rim
+      sett *= 1.0 + 0.10 * smoothstep(30.0, 8.0, r) - 0.12 * smoothstep(36.0, 46.0, r) * (0.5 + 0.5 * vnoise(p * 0.6));
+      nOff += vec3(hash21(sid + 19.1) - 0.5, 0.0, hash21(sid + 31.7) - 0.5) * 0.04 * (1.0 - pj) * resolved * plaza;
+      pav = mix(pav, sett, plaza);
+    }
     pav = mix(pav, vec3(0.16, 0.18, 0.2), fountain * 0.7);
     // footpaths: poured concrete in 2 m slabs with saw-cut joints, a smoother border band along each edge, every
     // slab its own shade, exposed aggregate up close, gum spots and drip stains

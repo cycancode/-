@@ -29,6 +29,35 @@ export function createHouses(placements, glows) {
           float lit = step(0.52, hash21(floor(vWPos.xz * 0.55) + floor(vWPos.y * 0.4)));
           totalEmissiveRadiance += vec3(1.0, 0.74, 0.42) * lit * uNight * 1.3;
           gEnvOcc = 0.7;`, key: 'houseglass',
+      } : /body/.test(mname) ? {
+        // on a steep lot the downhill side stands on a tall foundation: board-formed concrete (horizontal form lines,
+        // tie holes, run-off stains, splash grime at the foot) with daylight-basement windows. Whatever part of this is
+        // underground the terrain hides, so the windows can be laid out without knowing where the ground is
+        vertPars: `varying vec3 vObj;`, vert: `vObj = position;`, fragPars: `varying vec3 vObj; float lineAA(float d, float w, float px){ return clamp((w - d) / px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * w / px + 0.25); }`,
+        frag: /* glsl */ `
+          gAmbOcc = 0.9; gEnvOcc = 0.5;
+          vec3 on = normalize(vWNrm);
+          if (vObj.y < -0.02 && abs(on.y) < 0.5) {
+            float al = abs(on.x) > abs(on.z) ? vWPos.z : vWPos.x;
+            float yy = vObj.y;
+            float form = lineAA(abs(fract(yy / 0.3 + 0.5) - 0.5) * 0.3, 0.006, fwidth(yy) + 1e-4) * 0.5 + lineAA(abs(fract(al / 2.4 + 0.5) - 0.5) * 2.4, 0.008, fwidth(al) + 1e-4) * 0.35;
+            vec2 tq = vec2(al / 0.6, yy / 0.6); float tie = smoothstep(0.06, 0.03, length(fract(tq) - 0.5)) * step(0.5, fract(tq.y * 0.5));
+            float stain = smoothstep(0.35, 0.8, vnoise(vec2(al * 1.6, yy * 0.18) + 3.0)) * smoothstep(-2.4, 0.0, yy) * 0.35;
+            vec3 cc = vec3(0.50, 0.49, 0.46) * (0.82 + 0.3 * vnoise(vec2(al, yy) * 0.9) + 0.08 * vnoise(vec2(al, yy) * 7.0));
+            cc *= (1.0 - 0.35 * form) * (1.0 - 0.5 * tie) * (1.0 - stain);
+            // basement windows: one bay in three or so, at a fixed band below the floor line
+            float bay = floor(al / 3.2), bx = fract(al / 3.2) * 3.2;
+            float hasW = step(0.55, hash21(vec2(bay, floor(vWPos.y / 40.0)) + floor(on.x * 2.0 + on.z * 5.0) * 3.1));
+            float wx = step(1.0, bx) * step(bx, 2.2), wy = step(-1.55, yy) * step(yy, -0.75);
+            float frame = hasW * wx * wy * (1.0 - step(1.07, bx) * step(bx, 2.13) * step(-1.48, yy) * step(yy, -0.82));
+            float pane = hasW * wx * wy - frame;
+            cc = mix(cc, vec3(0.86, 0.85, 0.80), frame);
+            cc = mix(cc, vec3(0.05, 0.065, 0.08), pane);
+            diffuseColor.rgb = cc;
+            totalEmissiveRadiance += vec3(1.0, 0.74, 0.42) * pane * step(0.6, hash21(vec2(bay, 7.0) + vWPos.xz * 0.01)) * uNight * 0.9;
+            roughnessFactor = mix(roughnessFactor, 0.1, pane);
+          }`,
+        key: 'housefound',
       } : { frag: `gAmbOcc = 0.9; gEnvOcc = 0.5;`, key: 'housebody' });
       const m = new THREE.InstancedMesh(geometry, mat, list.length), mm = new THREE.Matrix4(), c = new THREE.Color();
       list.forEach((p, i) => {

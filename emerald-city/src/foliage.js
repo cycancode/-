@@ -254,6 +254,10 @@ export function treeMaterials() {
           // ...but autumn crowns (orange, red, gold) keep their colour: greyed, they only read as dead
           float warmF = smoothstep(1.0, 1.35, diffuseColor.r / max(diffuseColor.g, 1e-3));
           diffuseColor.rgb = mix(vec3(lumF), diffuseColor.rgb, mix(${tone < 0.4 ? '0.78' : '0.58'}, 1.08, warmF)) * mix(vec3(1.1, 1.0, 1.0), vec3(1.05, 0.98, 0.9), warmF) + vec3(0.0, 0.0, lumF * 0.12 * (1.0 - warmF)); }
+        ${tone < 0.4 ? `
+        // a Douglas fir is dark, but not a black cut-out against a sunlit lawn: its needles are a deep blue-green
+        // that the sun picks out, lighter toward the outer tips of each bough where the new growth is
+        diffuseColor.rgb *= vec3(1.30, 1.40, 1.38) * (1.0 + 0.25 * smoothstep(0.55, 0.95, vMapUv.y) * step(0.5, vMapUv.x));` : ''}
         normal = normalize(vNormal);                       // crown-shaped normals on both faces: soft, volumetric shading
         vec3 vd = normalize(vWPos - cameraPosition);
         float back = pow(max(dot(vd, uLightDir), 0.0), 2.5);
@@ -532,7 +536,7 @@ export function createCanopy() {
       m.makeRotationY(ry).scale(new THREE.Vector3(s, sy, s)).setPosition(x, y - 0.3, z); im.setMatrixAt(i, m);
       const v = 0.8 + R() * 0.4, a = R();
       const au = conifer ? -1 : a < 0.06 ? 0 : a < 0.1 ? 1 : a < 0.15 ? 2 : -1;
-      const base = conifer ? [0.045, 0.08, 0.05] : au >= 0 ? AUT[au] : [0.068, 0.108, 0.038];
+      const base = conifer ? [0.058, 0.108, 0.068] : au >= 0 ? AUT[au] : [0.068, 0.108, 0.038];
       im.setColorAt(i, c.setRGB(base[0] * v, base[1] * v, base[2] * v));
       if (near) { const e = { x, y, z, s, sy, ry, conifer, tint: au >= 0 ? TINT[au].map((t) => t * v) : [v, v, v], lod: m.clone() }; swap.push(e); byKey.set(keyOf(x, z), e); }
     });

@@ -421,9 +421,23 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
   } else if (grid) {
     // ---------- block interior ----------
     float resid = smoothstep(-330.0, -400.0, p.y);       // Queen Anne yards
-    float joint = gridJoint(p, 2.4, 0.03);
+    float joint = gridJoint(p, 2.4, 0.018);
     float gd = grassT, cd = concT;
     vec3 pav = vec3(0.20, 0.195, 0.19) * (0.85 + 0.3 * n1) * (1.0 - 0.3 * joint * smoothstep(150.0, 30.0, camD)) * (0.66 + 0.68 * cd);
+    // downtown forecourts and plazas: not one grey sheet but poured slabs, each its own shade, with finer saw-cut
+    // joints between the 2.4 m bands, the aggregate showing where feet have worn it, broad soft stains, flattened gum
+    if (resid < 0.99) {
+      float nearP = smoothstep(90.0, 10.0, camD);
+      vec2 sc = floor(p / 1.2);
+      pav *= mix(1.0, 0.86 + 0.28 * hash21(sc + 7.0), nearP);
+      pav *= 1.0 - 0.22 * gridJoint(p, 1.2, 0.010) * nearP;
+      float aggP = (smoothstep(0.70, 0.8, vnoise(p * 55.0)) * 0.10 - smoothstep(0.72, 0.85, vnoise(p * 47.0 + 7.0)) * 0.07) * smoothstep(14.0, 3.0, camD);
+      pav *= 1.0 + aggP;
+      pav *= 1.0 - 0.20 * smoothstep(0.5, 0.82, fbm(p * 0.18 + 13.0)) - 0.08 * smoothstep(0.55, 0.8, vnoise(p * 1.3 + 5.0));
+      vec2 gq = fract(p * 1.8) - 0.5, gc = floor(p * 1.8);
+      float gumP = (1.0 - smoothstep(0.035, 0.05, length(gq - (hash22(gc + 9.0) - 0.5) * 0.6))) * step(0.86, hash21(gc + 21.0)) * smoothstep(40.0, 8.0, camD);
+      pav = mix(pav, pav * 0.5, gumP);
+    }
     vec3 grass = turf(p, vec3(0.04, 0.095, 0.02), vec3(0.07, 0.13, 0.03), n1, n3, gd, camD);
     slope = mix(vec2(dgx.g, dgz.g) * 0.9, vec2(dgx.b, dgz.b) * 2.2, resid);
     float kerryLawn = step(111.5, p.x) * step(p.x, 188.5) * step(-708.5, p.y) * step(p.y, -611.5);   // Kerry Park's block is all lawn

@@ -274,8 +274,28 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
         vec3 busC = vec3(0.090, 0.024, 0.020) * (0.75 + 0.5 * n2) * (0.55 + 0.9 * agg);
         col = mix(col, busC, bus * (0.80 - 0.55 * clamp(busWorn, 0.0, 1.0)) * (0.7 + 0.3 * wear));
         float bikeL = step(1.5, kAve) * step(kAve, 2.5) * smoothstep(5.55, 5.65, al) * (1.0 - smoothstep(7.05, 7.15, al)) * step(lat, 0.0);
-        col = mix(col, vec3(0.04, 0.26, 0.11) * (0.7 + 0.5 * n2) * (0.6 + 0.8 * agg), bikeL * (0.5 + 0.4 * wear));
+        // green thermoplastic, as laid and as lived with: worn grey down the line the tyres take, flaking where the
+        // aggregate pokes through it, scuffed in long patches, and darkened by grime from the traffic lane beside it
+        float bikeWorn = smoothstep(0.42, 0.75, vnoise(p * vec2(0.5, 0.06) + 33.0)) * 0.7 + exp(-pow((al - 6.35) / 0.16, 2.0)) * 0.5
+          + smoothstep(0.5, 0.8, agg + 0.6 * (vnoise(p * 2.3 + 9.0) - 0.5)) * 0.8 * smoothstep(80.0, 15.0, camD);
+        vec3 bikeC = vec3(0.04, 0.175, 0.085) * (0.75 + 0.45 * n2) * (0.6 + 0.8 * agg) * mix(0.75, 1.0, smoothstep(5.6, 6.0, al));
+        col = mix(col, bikeC, bikeL * (0.92 - 0.62 * clamp(bikeWorn, 0.0, 1.0)) * (0.7 + 0.3 * wear));
         paint = max(paint, aaStripe(al - 5.5, 0.06) * step(1.5, kAve) * step(kAve, 2.5) * step(lat, 0.0));
+        // and every block or so the white bicycle stencil with an arrow, lying along the lane
+        vec2 bq = vec2(al - 6.35, mod(p.y + 7.0, 48.0) - 24.0);
+        if (bikeL > 0.5 && abs(bq.y) < 1.8) {
+          float bfw = length(fwidth(p)) + 1e-4;
+          vec2 rh = vec2(-0.12, -0.55), fh = vec2(-0.12, 0.45), cr = vec2(-0.08, -0.08), st = vec2(0.30, -0.22), hd = vec2(0.32, 0.32);
+          float bd = min(abs(length(bq - rh) - 0.25), abs(length(bq - fh) - 0.25));
+          vec2 sg[7] = vec2[7](rh, cr, st, rh, st, hd, cr);
+          vec2 sg2[7] = vec2[7](cr, st, rh, rh, hd, fh, hd);
+          for (int i = 0; i < 7; i++) { vec2 a = sg[i], b = sg2[i] - a; float t = clamp(dot(bq - a, b) / max(dot(b, b), 1e-4), 0.0, 1.0); bd = min(bd, length(bq - a - b * t)); }
+          bd = min(bd, length(bq - vec2(0.42, -0.24)) - 0.03);          // saddle
+          vec2 aq = vec2(abs(bq.x), bq.y - 1.15);                         // arrow ahead of it
+          float ar = max(abs(aq.y + aq.x * 1.1) - 0.05, aq.x - 0.3);
+          float sym = max(1.0 - smoothstep(0.035, 0.035 + bfw, bd), 1.0 - smoothstep(0.0, bfw, ar));
+          paint = max(paint, sym * 0.9 * (1.0 - 0.5 * smoothstep(0.6, 0.85, vnoise(bq * 9.0 + p.y))));
+        }
       }
       // parking bay ticks along the cross streets
       if (!onAve && other > 16.0) paint = max(paint, aaStripe(mod(lon, 6.9) - 3.45, 0.05) * smoothstep(4.5, 4.6, al) * (1.0 - smoothstep(7.2, 7.3, al)));

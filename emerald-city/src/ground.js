@@ -446,7 +446,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
         vec2 o = vec2(float(i), float(j));
         vec2 c = o + 0.05 + 0.9 * hash22(ri + o) - rf;
-        float w = 0.32 * hash21(ri + o + 5.0);
+        float w = 0.50 * pow(hash21(ri + o + 5.0), 1.6);      // mostly middling stones, a few big ones
         float dr = length(c * vec2(1.0, 1.25)), d = dr - w;
         if (d < F1) { F2 = F1; F1 = d; rid = ri + o; rd1 = c; rw = w; rD = dr; } else if (d < F2) F2 = d;
       }
@@ -455,26 +455,34 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       float edge = F2 - F1;
       // the joints open and close along their length, and where three round boulders fail to meet there is a deep
       // black pocket between them
-      float gw = 0.015 + 0.08 * vnoise(rq * 1.3 + 5.0);
+      float gw = 0.004 + 0.07 * pow(vnoise(rq * 1.3 + 5.0), 2.0);      // most boulders sit tight; a few joints gape
       float pocket = smoothstep(0.60 + rw, 0.66 + rw + rpx, rD);
       float gap = max(1.0 - smoothstep(gw, gw + 0.025 + rpx, edge), pocket) * rAA;
       float rh = hash21(rid + 17.0), rh2 = hash21(rid + 41.0);
       // dark basalt, each boulder its own shade: blue-grey, brown-grey, a few weathered pale ones
       vec3 stone = mix(mix(vec3(0.120, 0.125, 0.132), vec3(0.165, 0.150, 0.128), rh), vec3(0.23, 0.225, 0.21), step(0.86, rh2) * 0.7);
       stone *= 0.72 + 0.4 * hash21(rid + 3.0);
+      // quarried basalt weathers unevenly: some boulders rust-brown with iron staining, some cold blue-grey, a few
+      // split faces still fresh and dark
+      float rh3 = hash21(rid + 53.0);
+      stone *= rh3 < 0.22 ? vec3(1.10, 0.98, 0.87) : rh3 < 0.42 ? vec3(0.90, 0.96, 1.06) : rh3 > 0.92 ? vec3(0.62) : vec3(1.0);
+      // a hand of soil splash and silt at the foot of the wall, where rain off the face hits the planting strip
+      stone *= mix(0.6, 1.0, smoothstep(11.85, 12.45, dRoad + 0.15 * vnoise(rq * 2.0)));
       float pit = vnoise(rq * 9.0 + rid * 3.1) * 0.6 + vnoise(rq * 23.0) * 0.4;
       stone *= mix(1.0, 0.78 + 0.42 * pit, rAA * (1.0 - smoothstep(0.08, 0.2, rpx)));       // pitted, grainy surface
       float joint = 1.0 - smoothstep(0.0, 0.22, edge);
       float rmoss = smoothstep(0.62, 0.95, vnoise(rq * 1.7 + 2.0) + 0.45 * joint);
       stone = mix(stone, vec3(0.05, 0.075, 0.03) * (0.8 + 0.4 * n3), rmoss * 0.55);
-      stone = mix(stone, vec3(0.26, 0.26, 0.22), smoothstep(0.74, 0.8, vnoise(rq * 4.0 + 7.0)) * 0.3 * rAA);   // lichen
+      // lichen: crusty rosettes made of speckle, not smooth pale blobs
+      stone = mix(stone, vec3(0.26, 0.26, 0.22), smoothstep(0.68, 0.85, vnoise(rq * 3.0 + 7.0)) * smoothstep(0.35, 0.75, vnoise(rq * 21.0 + 3.0)) * 0.35 * rAA * (1.0 - smoothstep(0.1, 0.25, rpx)));   // lichen
       // rounded boulders: occluded toward the joints, and (below) a real dome normal lit by the sun
       float rsz = 0.40 + rw + 0.12 * hash21(rid + 29.0);
       stone *= mix(1.0, 0.55 + 0.45 * smoothstep(rsz * 1.15, rsz * 0.35, rD), rAA);       // rounded: the flanks turn away into shade
       // rain runs down the face from the yard above: dark streaks under the joints
       stone *= 1.0 - 0.38 * smoothstep(0.55, 0.85, vnoise(vec2(alongA * 1.7, vWPos.y * 0.10 + 3.0))) * (0.6 + 0.4 * joint);
-      stone *= mix(1.0, 0.45 + 0.55 * smoothstep(0.0, 0.3, edge), rAA);
-      stone = mix(stone, vec3(0.010, 0.011, 0.008), gap * 0.95);
+      stone *= mix(1.0, 0.62 + 0.38 * smoothstep(0.0, 0.35, edge), rAA);
+      // a tight joint is only a shaded crease; just the open joints and the pockets go black
+      stone = mix(stone, vec3(0.010, 0.011, 0.008), gap * mix(0.7, 0.97, max(pocket, smoothstep(0.03, 0.07, gw))));
       // ivy and long grass spill over the top course only
       // a ragged fringe of blades: the edge gets a fine vertical comb, not a soft blur
       float blades = (vnoise(vec2(alongA * 14.0, vWPos.y * 2.0)) - 0.5) * 0.05 * rAA;

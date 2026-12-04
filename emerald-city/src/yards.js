@@ -7,6 +7,7 @@ import { H, addCollider, insideCollider, inGrid, inPark, AVE_PITCH, ST_PITCH, ST
 import { groundMeshH } from './ground.js';
 import { patch } from './atmosphere.js';
 import { rng, lerp, splitInstanced } from './util.js';
+import { shrubLeafGeometry, treeLeafMaterial } from './foliage.js';
 
 // footprints of everything flat or boxy laid on the lawns (paths, patios, sheds, beds): the grass blades keep off them
 export const YARD_RECTS = [];
@@ -193,7 +194,7 @@ export function createYards(placements) {
     for (let i = 0; i < sp.count; i++) {
       v.fromBufferAttribute(sp, i); const n = v.clone().normalize();
       const d = 1 + 0.16 * Math.sin(n.x * 7.1 + n.y * 3.3) * Math.cos(n.z * 6.3 + n.y * 2.1) + 0.10 * Math.sin(n.x * 13.0 + n.z * 11.0 + n.y * 9.0);
-      v.copy(n).multiplyScalar(d); v.y = v.y * 0.78 + 0.55; if (v.y < 0) v.y = 0; sp.setXYZ(i, v.x, v.y, v.z);
+      v.copy(n).multiplyScalar(d * 0.86); v.y = v.y * 0.78 + 0.55; if (v.y < 0) v.y = 0; sp.setXYZ(i, v.x, v.y, v.z);
     }
     // (the icosahedron comes unindexed: weld it first, or every facet is lit flat and the shrub reads as low-poly)
     const sgW = mergeVertices(sg.deleteAttribute('normal').deleteAttribute('uv') && sg); sgW.computeVertexNormals();
@@ -208,7 +209,15 @@ export function createYards(placements) {
         // flowers: clusters toward the top, in the plant's own colour (green tint means none)
         float bloom = step(0.25, vTint.r + vTint.b - vTint.g) * smoothstep(0.62, 0.74, triDetail(vWPos, wn, 0.9).a * 0.6 + 0.4 * vnoise(vWPos.xz * 9.0 + vWPos.y * 7.0)) * smoothstep(0.2, 0.7, vLp.y);
         c = mix(c, vTint, bloom);
-        c *= mix(0.35, 1.0, smoothstep(0.0, 0.9, vLp.y));                       // dark inside and underneath
+        c *= mix(0.35, 1.0, smoothstep(0.0, 0.9, vLp.y)) * 0.7;                 // dark inside and underneath (the leaf shell is the lit surface)
+        // a shrub is a mass of leaf clumps with dark holes between them, not a smooth dome: clumps catch the light,
+        // the gaps fall into the plant's own shade
+        float camDs = length(cameraPosition - vWPos);
+        float nearS = smoothstep(70.0, 12.0, camDs);
+        vec4 d2 = triDetail(vWPos, wn, 0.20);
+        float gaps = smoothstep(0.42, 0.22, d2.a) * nearS;
+        c *= mix(1.0, 0.32, gaps);
+        c *= mix(1.0, 0.85 + 0.35 * d2.b, nearS);
         normal = normalize(normal + (vec3(lf, cl, d.a) - 0.5) * 0.9);
         diffuseColor.rgb = c; gAmbOcc = mix(0.45, 1.0, smoothstep(0.0, 1.0, vLp.y)); gEnvOcc = 0.3;`,
       key: 'shrub',
@@ -221,6 +230,18 @@ export function createYards(placements) {
     });
     im.castShadow = true; im.receiveShadow = true;
     group.add(...splitInstanced(im, 220));
+    // the leafy shell over each core: the tree crowns' own leaf cards, so the shrubs share their ragged outline and
+    // light (the core underneath fills the holes with the plant's dark interior and carries the flowers)
+    const lg = shrubLeafGeometry(), li = new THREE.InstancedMesh(lg, treeLeafMaterial(), shrubs.length);
+    shrubs.forEach((s, i) => {
+      m.makeRotationY(s.c * 40).scale(new THREE.Vector3(s.s * (0.9 + 0.3 * ((s.c * 7) % 1)), s.s, s.s)).setPosition(s.x, H(s.x, s.z) - 0.08, s.z); li.setMatrixAt(i, m);
+      const g = 0.98 + 0.3 * ((s.c * 13) % 1); li.setColorAt(i, col.setRGB(g, g * (0.97 + 0.08 * ((s.c * 29) % 1)), g * 0.9));
+    });
+    // only near the eye (beyond a hundred metres the leaves are under a pixel and the core alone reads the same),
+    // in small cells so the culling is tight; the core casts the shadow
+    li.castShadow = false; li.receiveShadow = true; li.frustumCulled = false;
+    const near = new THREE.Group(); near.userData.cullDist = 110;
+    near.add(...splitInstanced(li, 70)); group.add(near);
   }
   return group;
 }

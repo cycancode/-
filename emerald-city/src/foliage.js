@@ -302,6 +302,24 @@ export function treeMaterials() {
 
 let _assets = null;
 const assets = () => (_assets ||= { G: treeGeometries(), M: treeMaterials() });
+export const treeLeafMaterial = () => assets().M.leaf;
+/** A shrub's leafy shell: leaf cards scattered over a low dome (unit radius, the same shape as the yard shrubs' core),
+ *  so the plant has a ragged leafy outline and real holes, darker inside and underneath like the tree crowns. */
+export function shrubLeafGeometry() {
+  const R = rng(91), leaf = new MB({ color: 3 });
+  const dome = (q) => norm([q[0], (q[1] - 0.45) * 1.25, q[2]]);
+  for (let i = 0; i < 70; i++) {
+    const th = R() * 6.283, ph = Math.acos(lerp(-0.25, 1, R())), r = lerp(0.72, 1.12, Math.pow(R(), 0.6));
+    const c = [Math.sin(ph) * Math.cos(th) * r, 0.55 + Math.cos(ph) * r * 0.78, Math.sin(ph) * Math.sin(th) * r];
+    if (c[1] < 0.08) continue;
+    const d = norm([c[0] + (R() - 0.5) * 1.2, c[1] - 0.4 + (R() - 0.3) * 1.2, c[2] + (R() - 0.5) * 1.2]);
+    const rt = norm(cross(d, [R() - 0.5, 1, R() - 0.5])), up = cross(rt, d), size = 0.30 + R() * 0.16;
+    const sh = (0.55 + 0.45 * smoothstep(0.0, 1.2, c[1])) * (0.7 + 0.3 * smoothstep(0.75, 1.1, r)) * (0.9 + R() * 0.2);
+    leaf.set('color', sh, sh, sh);
+    cardInto(leaf, c, rt.map((v) => v * size), up.map((v) => v * size), [0, 0, 1, 1], dome);
+  }
+  return leaf.build();
+}
 /** Firs at arbitrary positions: [{x, y, z, s}] (used on the mountain). */
 export function firInstances(list) {
   const { G, M } = assets(), R = rng(31), g = new THREE.Group();

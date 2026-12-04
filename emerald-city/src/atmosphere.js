@@ -114,8 +114,17 @@ vec3 skyColor(vec3 dir, float q){
       bilSh = clamp(0.5 + (bil - fbm(bq + uLightDir.xz * 0.35)) * 3.0, 0.0, 1.0);
       d += (bil - 0.5) * 0.17 * edgeZ;
       d2 += (bil - 0.5) * 0.17 * edgeZ;
+      // overhead the layer is close and magnified, and the octaves above run out: a finer generation of cauliflower
+      // lumps (faded out where it would be under a pixel) keeps the rims crisp instead of a soft cotton blur
+      float wfw = length(fwidth(w));
+      float fineK = (1.0 - smoothstep(0.02, 0.08, wfw)) * edgeZ;
+      if (fineK > 0.001) {
+        float fn = vnoise(bq * 3.1 + 17.0) * 0.6 + vnoise(bq * 6.7 + 5.0) * 0.4;
+        d += (fn - 0.5) * 0.10 * fineK;
+        d2 += (vnoise(bq * 3.1 + 17.0 + uLightDir.xz * 0.3) * 0.6 + vnoise(bq * 6.7 + 5.0 + uLightDir.xz * 0.3) * 0.4 - 0.5) * 0.10 * fineK;
+      }
     }
-    float cw = mix(0.22, 0.075, smoothstep(0.03, 0.35, dir.y));
+    float cw = mix(0.22, 0.065, smoothstep(0.03, 0.45, dir.y));
     cov = smoothstep(th, th + cw, d * 1.15);
     float shade = clamp(0.55 + (d - d2) * 3.5, 0.0, 1.0);
     float thick = smoothstep(th + 0.05, th + 0.45, d * 1.15);

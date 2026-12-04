@@ -57,7 +57,9 @@ function createSaucer() {
     vertexShader: `varying vec3 vP; varying vec3 vN; varying vec3 vW; void main(){ vP = position; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `varying vec3 vP; varying vec3 vN; varying vec3 vW; uniform float uOn, uTime;
       void main(){ vec3 v = normalize(cameraPosition - vW); float rim = pow(abs(dot(vN, v)), 1.6); float band = 0.7 + 0.3 * sin(vP.y * 0.35 + uTime * 9.0);
-        gl_FragColor = vec4(vec3(0.35, 1.0, 0.75) * rim * band * uOn * 0.55 * smoothstep(-${beamH.toFixed(1)}, -20.0, vP.y + 0.0) , 1.0); }`,
+        // a faint glow in hazy night air: from across the city it dims into the murk instead of hanging as a sharp green line
+        float haze = exp(-length(cameraPosition - vW) / 900.0);
+        gl_FragColor = vec4(vec3(0.35, 1.0, 0.75) * rim * band * uOn * 0.55 * haze * smoothstep(-${beamH.toFixed(1)}, -20.0, vP.y + 0.0) , 1.0); }`,
   }));
   beam.renderOrder = 7; g.add(beam);
   const lights = makeGlows([{ p: [0, -1.6, 0], c: [2, 8, 5], s: 5, always: 1 }, { p: [0, 3.6, 0], c: [6, 2, 2], s: 1.6, blink: 4 }]);

@@ -225,6 +225,17 @@ const SSRShader = {
       }
       if (mask > 0.04) {
         vec3 P = viewPos(vUv);
+        // out on the bay at a grazing angle the depth buffer has only a few levels left per hundred metres: the rebuilt
+        // water surface comes back in terraces, and every reflection drawn from it in horizontal slabs. The sea is the
+        // plane y = 0, so where this is the sea, put the point exactly on it along the view ray
+        float seaFw;
+        {
+          vec3 camW = uViewInv[3].xyz, dW = mat3(uViewInv) * normalize(P), Wd = (uViewInv * vec4(P, 1.0)).xyz;
+          float tp = -camW.y / min(dW.y, -1e-4), lp = length(P);
+          seaFw = length(fwidth((camW + dW * tp).xz));          // metres of sea per pixel
+          float onSea = step(dW.y, -1e-4) * step(Wd.x, -36.0) * (1.0 - step(2.0, abs(Wd.y))) * step(abs(tp - lp), 0.06 * lp + 2.0);
+          P = mix(P, normalize(P) * tp, onSea);
+        }
         vec3 N = normalize(cross(dFdx(P), dFdy(P))); if (dot(N, P) > 0.0) N = -N;     // face the camera (N.z alone flips a road seen edge-on)
         // far off, depth is too coarse to rebuild a clean normal; level surfaces (water, streets) are level, so say so
         // and past a few hundred metres the rebuilt normal is mostly depth noise, which scatters a calm bay into dots
@@ -282,8 +293,11 @@ const SSRShader = {
               vec3 Ww = (uViewInv * vec4(P, 1.0)).xyz;
               float wk = smoothstep(0.97, 0.995, nu) * step(Ww.x, -36.0) * (1.0 - smoothstep(1.5, 3.0, abs(Ww.y)));
               if (wk > 0.0) {
-                float sw = sin(Ww.z * 0.31 + Ww.x * 0.11 + uTime * 1.1) * 0.55 + sin(Ww.z * 0.83 - Ww.x * 0.29 + uTime * 1.9) * 0.30 + sin(Ww.z * 2.1 + Ww.x * 0.9 - uTime * 2.7) * 0.15;
-                float lw = sin(Ww.x * 0.47 + Ww.z * 0.13 - uTime * 1.4) * 0.6 + sin(Ww.x * 1.3 - Ww.z * 0.4 + uTime * 2.2) * 0.4;
+                // each swell train only where it spans a few pixels: finer than that it aliases, and every row of the bay
+                // then jumps on its own and the reflected towers come apart into stacked horizontal slabs
+                #define AAW(k) (1.0 - smoothstep(0.12, 0.35, (k) * seaFw / 6.2832))
+                float sw = sin(Ww.z * 0.31 + Ww.x * 0.11 + uTime * 1.1) * 0.55 * AAW(0.33) + sin(Ww.z * 0.83 - Ww.x * 0.29 + uTime * 1.9) * 0.30 * AAW(0.88) + sin(Ww.z * 2.1 + Ww.x * 0.9 - uTime * 2.7) * 0.15 * AAW(2.28);
+                float lw = sin(Ww.x * 0.47 + Ww.z * 0.13 - uTime * 1.4) * 0.6 * AAW(0.49) + sin(Ww.x * 1.3 - Ww.z * 0.4 + uTime * 2.2) * 0.4 * AAW(1.36);
                 float near = 30.0 / max(-P.z, 30.0);
                 hit += vec2(sw * 0.007 * (0.4 + 0.6 * near), lw * 0.012 * (0.5 + 0.5 * near)) * wk;
               }
@@ -307,7 +321,11 @@ const SSRShader = {
             // on rough wet asphalt a lamp head is drawn by the ground's own analytic streaks; here it would only be a
             // hard-edged block where the rays happen to hit the lamp, so very bright hits are held down there
             float cap = mix(0.8, 3.5, smoothstep(0.5, 0.9, mask));
-            col += min(rc, vec3(cap)) * w;
+            // the bay already mirrors the sky in its own shader: where a tower stands in the way, its image replaces that
+            // sky rather than adding to it (added, the skyline came back as pale milky ghosts on the water)
+            vec3 Wq = (uViewInv * vec4(P, 1.0)).xyz;
+            float wat = smoothstep(0.97, 0.995, nu) * step(Wq.x, -36.0) * (1.0 - smoothstep(1.5, 3.0, abs(Wq.y)));
+            col = mix(col + min(rc, vec3(cap)) * w, mix(col, min(rc, vec3(cap)), clamp(w * 1.1, 0.0, 1.0)), wat);
           }
         }
       }

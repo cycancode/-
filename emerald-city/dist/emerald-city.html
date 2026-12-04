@@ -6581,7 +6581,10 @@ float box2(vec2 p, vec2 lo, vec2 hi){ return aaStep(lo.x, p.x) * (1.0 - aaStep(h
     diffuseColor.rgb = mix(wall, gcol, glass);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.58, 0.50), blind);
     diffuseColor.rgb *= 1.0 - recess * glass * 0.5;
-    roughnessFactor = mix(wallRough, 0.13 + 0.07 * h2, glass * (1.0 - blind));
+    // close up every pane sits a hair out of true and breaks the sun's glint into a patchwork (the normal tilt below);
+    // once panes are under a pixel that tilt is gone, and a whole curtain wall flared into one blank white slab at a low
+    // sun. The unresolved tilts widen the glint instead: a broader, dimmer lobe, varying a little from bay to bay
+    roughnessFactor = mix(wallRough, 0.13 + 0.07 * h2 + lod * (0.10 + 0.08 * hash11(floor(u / (bw * 4.0)) + seed * 7.0)), glass * (1.0 - blind));
     metalnessFactor = mix(wallMetal, 0.92, glass * (1.0 - blind));
     // every pane sits at a slightly different angle: breaks reflections up like real glazing
     normal = normalize(normal + (hash32(wid) - 0.5) * 0.045 * glass * (1.0 - lod));

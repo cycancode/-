@@ -156,6 +156,25 @@ const mountainMat = () => new THREE.ShaderMaterial({
       rockN = mix(rockN, vec3(0.07, 0.07, 0.075), smoothstep(0.30, 0.18, strata) * 0.5);
       rockN *= 0.72 + 0.56 * d3;
       rock = mix(rock, rockN, nearK);
+      // alpine rock up close: the lava flows stack into ledges. Each ledge is a crisp lip with a strip of snow lodged on
+      // it and a shadowed overhang beneath, so a cliff reads as layered rock instead of a smeared dark mass (the lines
+      // wander with the noise, break into runs, and fade out where several would share a pixel)
+      // the flows dip gently and unevenly: a slow tilt, not a wiggle, and the spacing varies flow to flow
+      float ly = vW.y * 0.075 + qn(p * 0.004) * 3.0 + qn(p * 0.015 + 2.0) * 0.5;
+      ly += 0.35 * sin(ly * 1.7 + 1.3);
+      float lfw = fwidth(ly);
+      float lAA = 1.0 - smoothstep(0.12, 0.35, lfw);
+      float lf = fract(ly), lid = floor(ly);
+      // each ledge runs only so far before the face breaks it, and is thicker where more snow found a hold
+      float runs = smoothstep(0.50, 0.66, qn(vec2(p.x * 0.11 + p.y * 0.08, lid * 3.7) + 6.0));
+      float lw = 0.04 + 0.22 * qn(vec2(p.x * 0.17 - p.y * 0.13, lid * 1.3) + 1.0) * qn(p * 0.4 + lid);
+      float lrag = (qn(p * 0.9 + lid * 5.0) - 0.5) * 0.08;
+      float ledge = smoothstep(0.0, 0.02 + lfw, lf + lrag) * (1.0 - smoothstep(lw, lw + 0.03 + lfw, lf + lrag)) * lAA * runs;
+      float under = smoothstep(0.86 - lfw, 0.97, lf) * lAA * runs;
+      float rkK = nearK * smoothstep(0.15, 0.35, slope) * (1.0 - tree);
+      rock *= 1.0 - 0.45 * under * rkK;
+      rock *= 1.0 + 0.25 * ledge * rkK;
+      float ledgeSnow = ledge * rkK * smoothstep(0.24, 0.40, h) * smoothstep(0.75, 0.45, slope);
       vec3 forest = mix(vec3(0.022, 0.05, 0.028), vec3(0.042, 0.08, 0.034), dn) * (0.8 + 0.4 * vnoise(p * 0.11));
       vec3 meadow = mix(vec3(0.06, 0.09, 0.035), vec3(0.11, 0.11, 0.05), d2);
       forest = mix(forest, meadow, nearK * smoothstep(0.45, 0.65, vnoise(p * 0.004 + 3.0)));
@@ -195,6 +214,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
       snowC *= mix(vec3(1.0), vec3(0.76, 0.84, 1.0), leeSh);
       snowC *= mix(vec3(1.0), vec3(0.80, 0.87, 1.0), clamp(cavSh * 0.9, 0.0, 1.0));
       snowC *= 1.0 + grainSh * 0.10;                       // blue-grey hollow in each ridge's lee
+      snow = max(snow, ledgeSnow * 0.75);
       alb = mix(alb, snowC, snow);
       float ndl = max(dot(nn, uLightDir), 0.0);
       float wrap = max(dot(nn, uLightDir) * 0.5 + 0.5, 0.0);

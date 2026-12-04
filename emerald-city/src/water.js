@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { U, ATM_GLSL } from './atmosphere.js';
 
 export function createWater() {
-  const g = new THREE.PlaneGeometry(130000, 130000, 1, 1);
+  // tessellated: as two vast triangles the depth interpolated across them was metres off near the camera, and the
+  // sea drew over the seaplane's floats and anything else standing a little above the waterline
+  const g = new THREE.PlaneGeometry(130000, 130000, 256, 256);
   g.rotateX(-Math.PI / 2);
   const mat = new THREE.ShaderMaterial({
     uniforms: U,

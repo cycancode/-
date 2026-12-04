@@ -204,7 +204,11 @@ const AIRFRAME_FRAG = /* glsl */ `
     float ribs = isFin ? PLINE(fract(L.y / 0.45) * 0.45 - 0.22) : PLINE(fract(L.x / 0.45 + 0.5) * 0.45 - 0.22);
     col *= 1.0 - 0.22 * ribs; (void(fin));
   } else if (part == 3.0) {
-    col = vec3(0.50, 0.52, 0.54); metal = 0.85; rough = 0.34;
+    // weathered aluminium floats, satin not mirror (a polished float just showed the bay back at us and vanished
+    // into it), with the deck painted in the livery's dark green so they read against the water
+    col = vec3(0.58, 0.59, 0.60); metal = 0.55; rough = 0.52;
+    float deckP = smoothstep(-2.16, -2.12, L.y);
+    col = mix(col, vec3(0.03, 0.17, 0.16), deckP); metal = mix(metal, 0.0, deckP); rough = mix(rough, 0.45, deckP);
     float frames = PLINE(fract(L.z / 0.62) * 0.62 - 0.31);
     float chine = PLINE(L.y + 2.44) * step(-3.0, L.z) * step(L.z, 2.4);
     col *= 1.0 - 0.38 * frames - 0.3 * chine;

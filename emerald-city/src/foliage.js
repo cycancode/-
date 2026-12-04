@@ -167,12 +167,14 @@ export function treeGeometries() {
   // a Douglas fir is not a stacked Christmas tree: whorls at uneven heights, limbs of very different length (some
   // broken short, a few reaching well past the rest), gaps where the sky shows through, and every limb sags from the
   // trunk and then sweeps its tip back up
-  const tiers = 18;
+  // (dense enough that, from under the tree or beside it once the silhouette cards have faded, it is a crown of
+  // boughs and not a pole hung with a few fronds)
+  const tiers = 26;
   for (let t = 0; t < tiers; t++) {
-    const f = t / (tiers - 1), y = lerp(3.6, 20.6, f) + (R() - 0.5) * 0.7 * (1 - f), len = lerp(5.2, 0.8, Math.pow(f, 0.85)), n = f > 0.8 ? 4 : 6;
+    const f = t / (tiers - 1), y = lerp(3.4, 20.8, f) + (R() - 0.5) * 0.5 * (1 - f), len = lerp(5.2, 0.8, Math.pow(f, 0.85)), n = f > 0.8 ? 5 : 7;
     const tierK = 0.8 + R() * 0.4;                                   // whole whorls longer or shorter: a lumpy profile
     for (let b = 0; b < n; b++) {
-      if (f < 0.85 && R() < 0.14) continue;                          // a gap
+      if (f < 0.85 && R() < 0.08) continue;                          // a gap
       const a = b / n * 6.283 + t * 1.3 + (R() - 0.5) * 0.9, droop = lerp(0.45, 0.12, f) + R() * 0.14;
       const r = R(), L = len * tierK * (r < 0.15 ? 0.45 + R() * 0.2 : r > 0.88 ? 1.25 + R() * 0.25 : 0.75 + R() * 0.35);
       const tilt = (b % 2 ? 1 : -1) * (0.45 + R() * 0.35), sh = (0.55 + 0.45 * f) * (0.85 + R() * 0.3);
@@ -188,6 +190,8 @@ export function treeGeometries() {
       const L1 = L * 0.62, L2 = L * 0.45, mid = [d1[0] * L1 * 0.92, y + d1[1] * L1 * 0.92, d1[2] * L1 * 0.92];
       card([0, y, 0], d1, L1, 0.40);
       card(mid, norm([Math.cos(a), 0.10 + R() * 0.18 - droop * 0.2, Math.sin(a)]), L2, 0.26);
+      // and the sprays that hang off the bough's middle, sideways and down: they fill the crown in from below
+      if (L > 3.0) { const sa = a + (R() < 0.5 ? 0.5 : -0.5); card([d1[0] * L1 * 0.45, y + d1[1] * L1 * 0.45, d1[2] * L1 * 0.45], norm([Math.cos(sa), -0.55 - R() * 0.3, Math.sin(sa)]), L * 0.38, 0.3); }
     }
   }
   return { bark: bark.build(), leaf: leaf.build(), fbark: fbark.build(), fir: fir.build() };

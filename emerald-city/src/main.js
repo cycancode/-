@@ -787,7 +787,7 @@ function boot() {
     u.uSpeed.value = mode === 'drive' ? clamp(player.speed / 60, 0, 1) : mode === 'fly' ? clamp(plane.speed / 110, 0, 1) * 0.6 : mode === 'dive' && diver.state === 'freefall' ? clamp(diver.speed / 60, 0, 1.2) : 0;
     u.uFade.value = SHOT ? 1 : state.fade * (1 - state.flash * 0.85);
     // the drone flight is shot like an FPV film: a wide-open shutter that smears the city past the lens
-    u.uMB.value = mode === 'flyover' ? (CAPTURE ? 0.55 : 0.85) : 0;
+    u.uMB.value = mode === 'flyover' ? (CAPTURE ? 0.4 : 0.5) : 0;      // a light touch: enough to sell the speed, never enough to smear the city
     if (mode === 'flyover') u.uSpeed.value = clamp((state.flySpeed || 0) / 120, 0, 0.8);
     _sun.copy(U.uSunDir.value).multiplyScalar(5000).add(camera.position).project(camera);
     camera.getWorldDirection(_a);

@@ -57,12 +57,12 @@ const FinalShader = {
         vec4 pp = uPrevVP * wp; vec2 puv = pp.xy / pp.w * 0.5 + 0.5;
         vec2 vel = (uv - puv) * uMB;
         float vl = length(vel * vec2(uAspect, 1.0));
-        vel *= min(1.0, 0.07 / max(vl, 1e-5));
+        vel *= min(1.0, 0.032 / max(vl, 1e-5));
         if (pp.w > 0.0 && vl > 0.0015) {
           float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
           vec3 acc = vec3(0.0);
-          for (int i = 0; i < 12; i++) acc += texture2D(tDiffuse, clamp(uv - vel * ((float(i) + j) / 12.0 - 0.5), 0.001, 0.999)).rgb;
-          col = acc / 12.0; cc = col;
+          for (int i = 0; i < 16; i++) acc += texture2D(tDiffuse, clamp(uv - vel * ((float(i) + j) / 16.0 - 0.5), 0.001, 0.999)).rgb;
+          col = acc / 16.0; cc = col;
         }
       }
       // contrast-adaptive sharpening, done in a tone-mapped space so highlights do not ring

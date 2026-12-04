@@ -423,6 +423,16 @@ export function carMaterials(color = 0x7d0f12, uniforms = carU, lod = false, pla
         float dirt = smoothstep(0.55, 0.18, vLocal.y) * (0.35 + 0.65 * vnoise(vLocal.zy * 9.0)) * 0.28;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.09, 0.075), dirt); roughnessFactor = mix(roughnessFactor, 0.55, dirt);
         gEnvOcc = 0.95; gAmbOcc = mix(0.55, 1.0, smoothstep(0.15, 0.65, vLocal.y));`,
+      // the environment is a sky: a door panel would mirror a bright horizon under the car's own waistline and read
+      // as silver. Below the horizon it should mirror the dark street, so the flanks keep their colour low down
+      post: /* glsl */ `{
+        vec3 rW = reflect(normalize(vWPos - cameraPosition), normalize(transpose(mat3(viewMatrix)) * normal));
+        float below = smoothstep(0.06, -0.22, rW.y);
+        radiance *= mix(1.0, 0.3, below);
+        #ifdef USE_CLEARCOAT
+        clearcoatRadiance *= mix(1.0, 0.3, below);
+        #endif
+      }`,
       key: 'glbpaint',
     }),
     glass: lod ? std({ color: 0x06080a, roughness: 0.04, metalness: 0.9 })

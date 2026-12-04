@@ -529,7 +529,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     float urban = smoothstep(5600.0, 2300.0, dC + 1500.0 * (fbm3(p * 0.0006 + 5.0) - 0.5)) * smoothstep(260.0, 110.0, hgt) * smoothstep(1.5, 4.5, hgt);
     // the Eastside: Bellevue and Kirkland spread up the hills beyond the lake
     float east = smoothstep(3800.0, 1500.0, length((p - vec2(7000.0, 700.0)) * vec2(1.0, 0.5)) + 1400.0 * (fbm3(p * 0.0007 + 31.0) - 0.5)) * smoothstep(300.0, 160.0, hgt) * smoothstep(1.5, 4.5, hgt);
-    urban = max(urban, east * 0.7);
+    urban = max(urban, east * 0.9);
     vec3 forest = mix(vec3(0.016, 0.042, 0.022), vec3(0.035, 0.075, 0.028), fbm(p * 0.012)) * (0.7 + 0.6 * vnoise(p * 0.11));
     // country seen from altitude: valleys of pasture, clear-cuts, darker stands, lakes
     float macroN = fbm3(p * 0.00035 + 2.0), patchN = fbm3(p * 0.0013 + 11.0);

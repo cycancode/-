@@ -90,6 +90,11 @@ vec3 turf(vec2 p, vec3 lo, vec3 hi, float n1, float n3, float gd, float camD){
   g = mix(g, vec3(0.13, 0.12, 0.05) * (0.8 + 0.4 * n3), dry * 0.7);                     // sun-bleached patches
   float clov = smoothstep(0.62, 0.78, vnoise(p * 1.9 + 1.0)) * smoothstep(70.0, 20.0, camD);
   g *= mix(vec3(1.0), vec3(0.70, 0.90, 0.78), clov * 0.7);                               // clover drifts
+  // seen low across a lawn the eye meets the blades' sides, not the dark soil between them: grazing views read a
+  // lighter, yellower green (and the sward's texture is the blades, so it holds its tone rather than going flat)
+  vec3 vdT = normalize(cameraPosition - vWPos);
+  float graze = 1.0 - smoothstep(0.08, 0.55, dot(vdT, normalize(vWNrm)));
+  g *= mix(vec3(1.0), vec3(1.30, 1.26, 1.02), graze * smoothstep(4.0, 15.0, camD));
   return mix(g * 0.30, g * vec3(1.75, 1.6, 1.25), gd);
 }
 // coverage of a thin line: d = distance to its centre, w = half width, px = world units per pixel.

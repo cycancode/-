@@ -148,7 +148,10 @@ export function createGrass() {
     }
     if (blocked && blocked.has(x * 100003 + z)) return false;
     const h00 = gh(x, z), h10 = gh(x + 1, z), h01 = gh(x, z + 1), h11 = gh(x + 1, z + 1);
-    return Math.max(Math.abs(h10 - h00), Math.abs(h11 - h01), Math.abs(h01 - h00), Math.abs(h11 - h10)) < 0.42;   // not on a rockery bank
+    // not on a rockery face: the ground shader turns a bank to stone past about 33 degrees (a rise of 0.65 m per metre),
+    // except on Kerry Park's own lawn banks, which stay grass however steep they are
+    const kerryLawn = x > 111.5 && x < 188.5 && z > -708.5 && z < -611.5 && roadD(x + 0.5, z + 0.5) > 16.5;
+    return Math.max(Math.abs(h10 - h00), Math.abs(h11 - h01), Math.abs(h01 - h00), Math.abs(h11 - h10)) < (kerryLawn ? 1.3 : 0.6);
   };
   function rebuild(cx, cz) {
     near.n = 0; far.n = 0;

@@ -4790,7 +4790,9 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       {
         vec2 gc = floor(p * 2.2), gq = fract(p * 2.2);
         vec2 go = hash22(gc + 40.0) * 0.6 + 0.2;
-        float gr = (0.025 + 0.045 * hash21(gc + 3.0)) * step(0.62, hash21(gc + 9.0));
+        // thickest along the walking line down the middle of the walk and in clusters (bus stops, doorways, benches)
+        float gDens = 0.12 + 0.55 * exp(-pow((dRoad - 9.6) / 0.9, 2.0)) * (0.35 + 0.9 * smoothstep(0.4, 0.75, vnoise(p * 0.12 + 7.0)));
+        float gr = (0.025 + 0.045 * hash21(gc + 3.0)) * step(1.0 - gDens, hash21(gc + 9.0));
         float gfw = fwidth(p.x) * 2.2 + 1e-4;
         float gum = 1.0 - smoothstep(gr - gfw, gr + gfw, length(gq - go));
         gum *= smoothstep(70.0, 15.0, camD);
@@ -5797,6 +5799,9 @@ ${or}
           totalEmissiveRadiance += shop * (0.20 + 0.55 * uNight) * (0.75 + 0.5 * cell);
           gEnvOcc = 0.6;`,key:"baseglass",uniforms:{tShops:{value:ji()}},vertPars:"flat varying float vBase;",vert:"vBase = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;",fragPars:"uniform sampler2D tShops; flat varying float vBase;"}:{frag:`gAmbOcc = 0.8; gEnvOcc = 0.45; diffuseColor.rgb *= 0.9 + 0.2 * triDetail(vWPos, normalize(vWNrm), 1.1).a;
           float hyB = vWPos.y - vBase;
+          // the foot of the wall: rain splash and street grime darken the bottom hand-span, and where the street slopes
+          // the foundation below the bay's base line shows as the same dark plinth instead of a pale sliver of texture
+          diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(-0.02, 0.35, hyB)) * mix(0.85, 1.0, smoothstep(0.2, 0.9, hyB + 0.25 * triDetail(vWPos * 0.3, normalize(vWNrm), 1.0).a));
           totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.74, 0.48) * uNight * (0.16 * exp(-hyB / 6.0) + 0.10 * exp(-hyB / 1.8) + 0.02);`,vertPars:"flat varying float vBase;",vert:"vBase = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;",fragPars:"flat varying float vBase;",key:"basebody"}),z=new je(v,P,s.length),b=new at,c=new De,p=new D,X=new D,h=new zt,x=new D(0,1,0);s.forEach((V,q)=>{b.compose(X.set(V.x,V.y,V.z),c.setFromAxisAngle(x,V.rot),p.set(V.sx,V.sy,1)),z.setMatrixAt(q,b),d&&z.setColorAt(q,h.setRGB(Math.min(1,V.tint[0]*1.5+.03),Math.min(1,V.tint[1]*1.5+.03),Math.min(1,V.tint[2]*1.5+.03)))}),z.castShadow=!1,z.receiveShadow=!0,z.frustumCulled=!1,t.add(...qn(z,140))}}),t}var u3=()=>["house_a","house_b","house_c"].filter(r=>kf[r]),Q8=()=>u3().length>0,A8=[[.8,.82,.8],[.36,.47,.52],[.72,.66,.48],[.3,.38,.33],[.86,.8,.68],[.55,.3,.25],[.93,.93,.9],[.42,.44,.5],[.62,.7,.62],[.78,.6,.42],[.25,.3,.4],[.7,.5,.5]];function P3(r,t){let e=new Yt,f=Oe(606),n=u3();n.forEach((s,a)=>{let i=r.filter(l=>l.type%n.length===a);if(!i.length)return;let v=Mn(kf[s]);for(let[l,{geometry:o,material:d}]of Hn(v)){let u=/glass/.test(l),P=/siding/.test(l),z=new Ut({color:16777215,roughness:u?.08:.85,metalness:u?.9:0,map:u?null:d.map,normalMap:u?null:d.normalMap});z.normalMap&&z.normalScale.set(1.6,1.6);let b=kt(z,u?{frag:`
           diffuseColor.rgb = vec3(0.10, 0.13, 0.16);
           // some rooms are lit after dark

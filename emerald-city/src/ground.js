@@ -312,7 +312,9 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       {
         vec2 gc = floor(p * 2.2), gq = fract(p * 2.2);
         vec2 go = hash22(gc + 40.0) * 0.6 + 0.2;
-        float gr = (0.025 + 0.045 * hash21(gc + 3.0)) * step(0.62, hash21(gc + 9.0));
+        // thickest along the walking line down the middle of the walk and in clusters (bus stops, doorways, benches)
+        float gDens = 0.12 + 0.55 * exp(-pow((dRoad - 9.6) / 0.9, 2.0)) * (0.35 + 0.9 * smoothstep(0.4, 0.75, vnoise(p * 0.12 + 7.0)));
+        float gr = (0.025 + 0.045 * hash21(gc + 3.0)) * step(1.0 - gDens, hash21(gc + 9.0));
         float gfw = fwidth(p.x) * 2.2 + 1e-4;
         float gum = 1.0 - smoothstep(gr - gfw, gr + gfw, length(gq - go));
         gum *= smoothstep(70.0, 15.0, camD);

@@ -4235,9 +4235,11 @@ vec3 skyColor(vec3 dir, float q){
   if (dir.y > 0.005) {
     vec2 p = dir.xz / (dir.y + 0.10);
     vec2 w = p * 2.3 + uTime * vec2(0.008, 0.003);
-    float d, d2;
-    if (q > 0.5) { d = fbm(w + fbm3(w * 0.6 + 4.0) * 0.7); d2 = fbm(w + uLightDir.xz * 0.22 + fbm3(w * 0.6 + 4.0) * 0.7); }
-    else { d = fbm3(w * 1.05 + 0.35); d2 = d - 0.05; }
+    float d, d2, dOut;
+    // dOut: the density a step further out toward the horizon, which on screen is just below. Where the cloud ends
+    // there, this is its underside: even a small fair-weather puff has a flat grey base under its bright top
+    if (q > 0.5) { vec2 wq = w + fbm3(w * 0.6 + 4.0) * 0.7; d = fbm(wq); d2 = fbm(wq + uLightDir.xz * 0.22); dOut = fbm(wq + normalize(p + 1e-4) * 0.45); }
+    else { d = fbm3(w * 1.05 + 0.35); d2 = d - 0.05; dOut = d; }
     float th = 1.0 - uCloud;
     // cumulus have crisp, billowed edges, not a soft fade: near the edge the coverage is eroded by a finer layer of
     // billows, and the edge itself is tight overhead (it widens toward the horizon, where the layer is foreshortened)
@@ -4275,6 +4277,8 @@ vec3 skyColor(vec3 dir, float q){
     float underV = smoothstep(0.08, 0.50, dir.y);
     float baseK = smoothstep(th + 0.02, th + 0.24, d * 1.15) * underV;
     cc = mix(cc, cc * vec3(0.30, 0.33, 0.40) + uZenith * 0.12, baseK * (0.95 - 0.3 * shade));
+    float lowEdge = smoothstep(0.0, 0.07, d - dOut) * smoothstep(0.04, 0.20, dir.y) * (1.0 - uRain);
+    cc = mix(cc, dark * 0.95 + uLightCol * 0.04, lowEdge * (0.80 - 0.25 * shade));
     cc += vec3(0.10, 0.065, 0.04) * cityK * (0.4 + 0.6 * thick) * (1.0 + uRain);       // cloud bases lit from below by the city
     // thin high cirrus
     float ci = 0.0;

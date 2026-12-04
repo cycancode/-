@@ -7852,7 +7852,11 @@ vec2 skCell(vec3 p, out vec3 toC){ vec3 i = floor(p), f = fract(p); float d1 = 9
         vec2 rg = vec2(0.0);
         if (uRain > 0.02 && mask > 0.15) {
           vec3 Wp = (uViewInv * vec4(P, 1.0)).xyz;
-          rg = (ripples(Wp.xz, uTime) + vec2(sin(Wp.x * 23.0 + Wp.z * 7.0 + uTime * 6.0), sin(Wp.z * 19.0 - Wp.x * 5.0 + uTime * 5.0)) * 0.3) * uRain * smoothstep(0.15, 0.5, mask);
+          // (the rain-beaten chop is several crossing trains at unrelated angles: one pair of sines alone scalloped every
+          // reflected window edge into a regular row of identical waves)
+          vec2 chopRG = vec2(sin(Wp.x * 23.0 + Wp.z * 7.0 + uTime * 6.0) + 0.7 * sin(Wp.x * 13.7 - Wp.z * 17.3 + uTime * 4.3 + 1.7) + 0.5 * sin(Wp.x * 31.1 + Wp.z * 29.9 - uTime * 7.1),
+                            sin(Wp.z * 19.0 - Wp.x * 5.0 + uTime * 5.0) + 0.7 * sin(Wp.z * 11.3 + Wp.x * 21.7 - uTime * 3.9 + 0.6) + 0.5 * sin(Wp.z * 37.1 - Wp.x * 27.3 + uTime * 6.3)) / 2.2;
+          rg = (ripples(Wp.xz, uTime) + chopRG * 0.22) * uRain * smoothstep(0.15, 0.5, mask);
           vec3 wx = vec3(uViewInv[0][0], uViewInv[1][0], uViewInv[2][0]), wz = vec3(uViewInv[0][2], uViewInv[1][2], uViewInv[2][2]);
           R = reflect(V, normalize(N + (wx * rg.x + wz * rg.y) * 0.035));
         }

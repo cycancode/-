@@ -5295,6 +5295,9 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     // a point source 8.6 m up: irradiance falls as cos^3 over the distance squared, so the pool is bright under the
     // head, still lights the lanes between lamps, and fades on the far kerb
     float hh2 = LAMP.y * LAMP.y, pool = hh2 * LAMP.y / pow(hh2 + d2, 1.5);
+    // a cobra head has a house-side shield: it throws its light along the street and onto the sidewalk, and hardly
+    // anything past the back of the walk, so banks, lawns and yards behind it fall away into the dark
+    pool *= mix(1.0, 0.12, smoothstep(12.5, 19.0, dRoad + 1.5 * (vnoise(p * 0.3) - 0.5)));
     emis += col * lampCol * pool * 4.2 * uNight;
     // storefront spill on the sidewalks
     emis += col * vec3(1.0, 0.78, 0.5) * smoothstep(7.0, 11.5, dRoad) * step(dRoad, 11.6) * 0.55 * uNight * step(-360.0, p.y);

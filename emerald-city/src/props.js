@@ -108,7 +108,18 @@ function createSignals() {
   mb.tube([-9.4, 6.4, 9.4], [-2.6, 6.7, 9.4], 0.08, 6, 0.06);
   for (const x of [-5.6, -2.6]) mb.box(x, 6.15, 9.4, 0.36, 1.05, 0.30);
   mb.box(-9.4, 2.9, 9.15, 0.34, 0.9, 0.26);
-  const lensGeo = (yOff) => { const m = new MB(); for (const x of [-5.6, -2.6]) m.box(x, 6.15 + yOff, 9.23, 0.22, 0.22, 0.06); m.box(-9.4, 2.9 + yOff * 0.8, 8.99, 0.2, 0.2, 0.06); return m.build(); };
+  // a real head: a backplate behind the mast-arm heads so they read against a bright sky, and a hood over every
+  // lamp, open underneath, that shades the lens and throws it into a dark tunnel
+  for (const x of [-5.6, -2.6]) mb.box(x, 6.15, 9.575, 0.66, 1.36, 0.025);
+  const hood = (cx, cy, z0, r, len) => {
+    const c = new THREE.CylinderGeometry(r, r, len, 14, 1, true, Math.PI / 2 - 0.55, Math.PI + 1.1);
+    c.rotateX(Math.PI / 2); c.translate(cx, cy, z0 - len / 2); mb.geo(c);
+  };
+  for (const x of [-5.6, -2.6]) for (const o of [0.33, 0, -0.33]) hood(x, 6.15 + o, 9.25, 0.135, 0.24);
+  for (const o of [0.33, 0, -0.33]) hood(-9.4, 2.9 + o * 0.8, 9.02, 0.12, 0.18);
+  // round lenses, not square tiles
+  const disc = (m, cx, cy, z, r) => { const c = new THREE.CircleGeometry(r, 20); c.rotateY(Math.PI); c.translate(cx, cy, z); m.geo(c); };
+  const lensGeo = (yOff) => { const m = new MB(); for (const x of [-5.6, -2.6]) disc(m, x, 6.15 + yOff, 9.24, 0.105); disc(m, -9.4, 2.9 + yOff * 0.8, 9.01, 0.095); return m.build(); };
   const mats = { A: [], B: [] };
   for (let k = 0; k < N_AVE; k++) for (let j = 0; j < N_ST; j++) {
     const x = aveX(k), z = stZ(j);
@@ -119,7 +130,7 @@ function createSignals() {
     mats.B.push(M4().makeRotationY(Math.PI / 2).setPosition(x, y, z), M4().makeRotationY(-Math.PI / 2).setPosition(x, y, z));
   }
   const g = new THREE.Group();
-  const body = patch(new THREE.MeshStandardMaterial({ color: 0x1c1d1f, roughness: 0.6, metalness: 0.5 }));
+  const body = patch(new THREE.MeshStandardMaterial({ color: 0x1c1d1f, roughness: 0.6, metalness: 0.5, side: THREE.DoubleSide }));   // the hoods are open shells
   g.add(instanced(mb.build(), body, [...mats.A, ...mats.B]));
   const cols = { r: [1, 0.08, 0.04], y: [1, 0.6, 0.05], g: [0.1, 1, 0.45] }, offs = { r: 0.33, y: 0, g: -0.33 };
   for (const grp of ['A', 'B']) for (const c of ['r', 'y', 'g']) {

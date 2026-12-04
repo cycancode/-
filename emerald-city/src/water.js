@@ -123,8 +123,8 @@ export function createWater() {
           float lampL = inCity * lamps * 1.2 * exp(-tS / 1500.0);
           // mostly warm; a cool office floor here and there (window by window, not whole districts of pale blue)
           vec3 lc = mix(vec3(1.0, 0.66, 0.34), vec3(0.80, 0.86, 0.95), step(0.82, hash21(floor(vec2(zz * 0.11, yy * 0.16)))) * 0.7);
-          col += lc * lights * uNight * (0.12 + fres) * 0.45;
-          col += vec3(1.0, 0.70, 0.38) * lampL * uNight * (0.35 + 0.5 * fres) * 0.75;
+          col += lc * lights * uNight * (0.12 + fres) * 0.80;
+          col += vec3(1.0, 0.70, 0.38) * lampL * uNight * (0.35 + 0.5 * fres) * 1.25;
         }
         col = applyFog(col, vW);
         // ask the reflection pass for the skyline, the ferry and the wheel, strongest at grazing angles

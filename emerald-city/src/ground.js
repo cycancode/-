@@ -816,7 +816,8 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     float la = abs(fract(p.y / 40.0) - 0.5) * 40.0, lb = abs(fract(p.x / 40.0) - 0.5) * 40.0;
     float spark = max(exp(-(ax2 * ax2 + la * la) / 16.0), exp(-(sz2 * sz2 + lb * lb) / 16.0));
     // and a lit window or porch on some lots
-    spark = max(spark, 0.8 * step(0.55, hash21(lc + 9.0)) * exp(-dot(lf - 0.18, lf - 0.18) * lotS.x * lotS.x / 14.0) * step(9.0, rd2));
+    spark = max(spark, 0.8 * step(0.55, hash21(lc + 9.0)) * exp(-dot(lf - 0.18, lf - 0.18) * lotS.x * lotS.x / 14.0) * step(9.0, rd2)
+                     * smoothstep(300.0, 700.0, camD));          // a stand-in for far-off houses: near, the real houses' own windows light up
     float lights = mix(spark, 0.042, smoothstep(5.0, 38.0, fw)) * (0.10 + urban * 1.3) * smoothstep(1.0, 6.0, hgt);
     emis += mix(vec3(1.0, 0.64, 0.30), vec3(1.0, 0.82, 0.6), hash21(lc + 3.0) * 0.6) * lights * uNight * 0.55 * smoothstep(0.03, 0.22, -normalize(vWPos - cameraPosition).y);
   }

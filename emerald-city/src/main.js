@@ -8,6 +8,7 @@ import { createCity } from './buildings.js';
 import { createParkedCars } from './parked.js';
 import { createGrass } from './grass.js';
 import { createSuburbs } from './suburbs.js';
+import { createSubLamps } from './sublamps.js';
 import { createBridges, createBridgeTraffic } from './bridges.js';
 import { createNeedle } from './needle.js';
 import { createProps, createRain, createSplashes, glowU } from './props.js';
@@ -85,7 +86,7 @@ function boot() {
   const mtn = createMountains();
   scene.add(createGround(), mtn.group, createWater());
   const city = createCity(); scene.add(city.group);
-  const suburbs = createSuburbs(); const bridgeTraffic = createBridgeTraffic(); const parked = createParkedCars(); const grass = createGrass(); scene.add(suburbs, createBridges(), bridgeTraffic.group, parked.group, grass.mesh);
+  const suburbs = createSuburbs(); const bridgeTraffic = createBridgeTraffic(); const parked = createParkedCars(); const grass = createGrass(); scene.add(suburbs, createSubLamps(), createBridges(), bridgeTraffic.group, parked.group, grass.mesh);
   const needle = createNeedle(); scene.add(needle.group);
   const props = createProps(city, needle); scene.add(props.group);
   const rain = createRain(); scene.add(rain);

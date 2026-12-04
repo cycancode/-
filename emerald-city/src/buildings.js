@@ -460,11 +460,13 @@ export function createCity() {
     const green = r < 0.6, m = 0.9, gap = 0.8, cell = 2.8;
     const out = (x, z, pad) => x < tx0 - pad || x > tx1 + pad || z < tz0 - pad || z > tz1 + pad;
     const SEDUM = [[0.13, 0.19, 0.07], [0.20, 0.20, 0.08], [0.24, 0.15, 0.09], [0.10, 0.17, 0.08]];
-    for (let x = l.x0 + m + cell / 2; x < l.x1 - m - cell / 2 + 0.01; x += cell + 0.35) for (let z = l.z0 + m + cell / 2; z < l.z1 - m - cell / 2 + 0.01; z += cell + 0.35) {
+    const pitch = cell + (green ? 0.04 : 0.35);                            // sedum trays are laid edge to edge
+    for (let x = l.x0 + m + cell / 2; x < l.x1 - m - cell / 2 + 0.01; x += pitch) for (let z = l.z0 + m + cell / 2; z < l.z1 - m - cell / 2 + 0.01; z += pitch) {
       if (!out(x, z, gap + cell / 2)) continue;
       if (green) {
-        // trays of sedum in drifts of colour, a gravel margin left at the parapet and round the tower
-        const k = SEDUM[Math.floor(RD() * SEDUM.length)], v = 0.85 + RD() * 0.3;
+        // trays of sedum, a gravel margin left at the parapet and round the tower; the drifts of colour are painted
+        // across the trays by the shader (a tray-by-tray pick reads as a patchwork quilt from the floors above)
+        RD(); const k = SEDUM[0], v = 0.95 + RD() * 0.1;                     // (two draws, as before: the deck stream must not shift)
         rc(k[0] * v, k[1] * v, k[2] * v, 9); rf.box(x, y + 0.09, z, cell, 0.18, cell);
       } else {
         const t = RD();
@@ -810,7 +812,24 @@ export function createCity() {
       }
       else if (em == 6.0) { diffuseColor.rgb *= 0.65 + 0.35 * step(0.45, fract(vWPos.y * 3.5)); roughnessFactor = 0.55; metalnessFactor = 0.5; }     // louvred screens
       else if (em == 8.0) { totalEmissiveRadiance += diffuseColor.rgb * (0.15 + uNight * 2.6); }
-      else if (em == 9.0) { diffuseColor.rgb *= 0.5 + 1.0 * vnoise(vWPos.xz * 6.0 + vWPos.y * 8.0); roughnessFactor = 0.92; }
+      else if (em == 9.0) {
+        if (Nw.y > 0.7) {
+          // sedum: low clumps in a few species, drifting across the roof in broad patches (green, rust-red, yellow-green),
+          // the odd flowering spot, and the thin aluminium lip of each tray
+          vec2 q = vWPos.xz; float fq = length(fwidth(q));
+          float drift = vnoise(q * 0.13 + 3.0) * 0.65 + vnoise(q * 0.45 + 9.0) * 0.35;
+          vec3 sc = diffuseColor.rgb;
+          sc = mix(sc, sc * vec3(1.75, 0.72, 1.0), smoothstep(0.58, 0.78, drift));
+          sc = mix(sc, sc * vec3(1.35, 1.18, 0.75), smoothstep(0.38, 0.2, drift) * 0.8);
+          float cl = vnoise(q * 3.5) * 0.5 + mix(0.15, vnoise(q * 11.0) * 0.3 + vnoise(q * 29.0) * 0.2, 1.0 - smoothstep(0.03, 0.12, fq));
+          sc *= 0.55 + 0.9 * cl;
+          sc = mix(sc, vec3(0.75, 0.42, 0.55), step(0.82, vnoise(q * 17.0 + 4.0)) * step(0.62, vnoise(q * 0.3 + 1.0)) * 0.6 * (1.0 - smoothstep(0.03, 0.1, fq)));
+          vec2 tr = abs(fract((q - 0.0) / 2.84 + 0.5) - 0.5) * 2.84;
+          float lip = (1.0 - smoothstep(0.0, 0.03 + fq, min(tr.x, tr.y))) * (1.0 - smoothstep(0.1, 0.3, fq));
+          diffuseColor.rgb = mix(sc, vec3(0.30, 0.30, 0.29), lip * 0.6);
+        } else diffuseColor.rgb *= 0.5 + 1.0 * vnoise(vWPos.xz * 6.0 + vWPos.y * 8.0);
+        roughnessFactor = 0.92;
+      }
       // awnings and street-level pieces sit in the canyon's shade
       gAmbOcc = mix(0.55, 1.0, smoothstep(0.0, 30.0, vWPos.y - 20.0));`,
     key: 'roofkit',

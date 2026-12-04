@@ -47,7 +47,7 @@ function placements(maxR = 3200) {
   for (let bx = 0; bx < 8; bx++) for (let bj = 0; bj < 22; bj++) {
     const z0 = ST_Z0 + bj * 120;
     if (z0 + 120 < -330) continue;                                   // Queen Anne's blocks are yards
-    if (h21(bx + 3, bj + 3) <= 0.35) continue;
+    if (h21(bx + 3, bj + 3) <= 0.1) continue;
     const ax = bx * 100 + 50;
     for (const sgn of [-1, 1]) for (const side of [5, 16]) {
       for (let n = 0; n < 44; n++) {

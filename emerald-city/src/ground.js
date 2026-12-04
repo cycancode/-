@@ -525,8 +525,8 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
           vec3 al = asph * (0.9 + 0.25 * smoothstep(0.55, 0.8, vnoise(p * vec2(0.3, 0.05) + 3.0)));
           al = mix(al, vec3(0.16, 0.155, 0.15) * (0.8 + 0.3 * n1), (1.0 - smoothstep(0.30, 0.30 + pxw, 50.0 - ax)) * lineK);
           al *= 1.0 - 0.35 * smoothstep(0.62, 0.8, vnoise(p * 0.5 + 9.0));              // oil and grime
-          // lots: rows of 2.7 m stalls nose-in to a drive aisle, about half the blocks; the rest keep their paving
-          float isLot = step(0.35, hash21(blk + 3.0));
+          // lots: rows of 2.7 m stalls nose-in to a drive aisle, about nine blocks in ten; the rest keep their paving
+          float isLot = step(0.1, hash21(blk + 3.0));
           float side = 50.0 - ax;                          // metres from the alley centre
           float stallD = abs(side - 2.5 - 8.0);            // drive aisle centre 8 m out from the alley edge
           float inStall = step(3.0, stallD) * step(stallD, 8.0);

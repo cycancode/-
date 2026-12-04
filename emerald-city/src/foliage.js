@@ -402,7 +402,7 @@ export function createTrees(yards) {
   for (let i = 0; i < 460; i++) {
     const x = lerp(PARK.x0 + 16, PARK.x1 - 16, R()), z = lerp(PARK.z0 + 16, PARK.z1 - 16, R());
     const nx = x - NEEDLE.x, nz = z - NEEDLE.z, r = Math.hypot(nx, nz);
-    if (r < 52 || Math.abs(r - 96) < 6 || Math.abs(nx) < 7 || Math.abs(nz) < 7 || (Math.abs(Math.abs(nx) - Math.abs(nz)) < 7 && r < 150) || Math.hypot(x - 285, z - 30) < 26) continue;
+    if (r < 52 || Math.abs(r - 96) < 6 || Math.abs(nx) < 7 || Math.abs(nz) < 7 || (Math.abs(Math.abs(nx) - Math.abs(nz)) < 7 && r < 400) || Math.hypot(x - 285, z - 30) < 26) continue;
     if (R() < 0.32) put(con, x, z, lerp(0.6, 1.05, R()), GR); else put(dec, x, z, lerp(0.95, 1.6, R()), leaf());
   }
   // Seattle's residential streets sit under their trees: seen from the air, a lot with one sapling reads as bare lawn

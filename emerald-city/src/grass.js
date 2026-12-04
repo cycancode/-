@@ -26,7 +26,7 @@ function pavedJS(x, z, m) {
   if (r < 47.5 - m) return true;
   if (Math.abs(r - 96) < 3.4 - m) return true;
   if (Math.abs(nx) < 4.5 - m || Math.abs(nz) < 4.5 - m) return true;
-  if (r < 150 && Math.abs(Math.abs(nx) - Math.abs(nz)) < 4.2 - m) return true;
+  if (r < 400 && Math.abs(Math.abs(nx) - Math.abs(nz)) < 4.2 - m) return true;
   return Math.hypot(x - FOUNT.x, z - FOUNT.z) < 18 - m;
 }
 
@@ -55,7 +55,7 @@ varying vec2 vRoot; varying float vT, vYard, vFar;
 bool gPaved(vec2 p){
   vec2 np = p - vec2(${N.x.toFixed(1)}, ${N.z.toFixed(1)}); float r = length(np);
   if (r < 47.5 || abs(r - 96.0) < 3.4 || abs(np.x) < 4.5 || abs(np.y) < 4.5) return true;
-  if (r < 150.0 && abs(abs(np.x) - abs(np.y)) < 4.2) return true;
+  if (r < 400.0 && abs(abs(np.x) - abs(np.y)) < 4.2) return true;
   return length(p - vec2(${FOUNT.x.toFixed(1)}, ${FOUNT.z.toFixed(1)})) < 18.0;
 }
 `;

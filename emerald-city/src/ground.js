@@ -424,7 +424,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     float r = length(np);
     float plaza = 1.0 - smoothstep(46.0, 47.5, r);
     float ring = aaStripe(r - 96.0, 3.4);
-    float pathA = aaStripe(np.x, 4.5) + aaStripe(np.y, 4.5) + aaStripe(abs(np.x) - abs(np.y), 4.2) * step(r, 150.0);
+    float pathA = aaStripe(np.x, 4.5) + aaStripe(np.y, 4.5) + aaStripe(abs(np.x) - abs(np.y), 4.2) * step(r, 400.0);
     float fountain = 1.0 - smoothstep(17.0, 18.0, length(p - vec2(285.0, 30.0)));
     float paved = clamp(max(max(plaza, ring), max(clamp(pathA, 0.0, 1.0), fountain)), 0.0, 1.0);
     // lawn with mowing stripes
@@ -437,7 +437,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     vec3 pq = vec3(ax, np.y, 4.5);
     if (ay * pq.z < pq.x * 4.5) pq = vec3(ay, np.x, 4.5);
     float dgn = abs(ax - ay) * 0.7071;
-    if (r < 150.0 && dgn * pq.z < pq.x * 2.97) pq = vec3(dgn, (ax + ay) * 0.7071, 2.97);
+    if (r < 400.0 && dgn * pq.z < pq.x * 2.97) pq = vec3(dgn, (ax + ay) * 0.7071, 2.97);
     if (abs(r - 96.0) * pq.z < pq.x * 3.4) pq = vec3(abs(r - 96.0), ang * 96.0, 3.4);
     float pxw = length(fwidth(p)) + 1e-5;
     // the lawn either side is trodden to bare soil along the path edge, raggedly

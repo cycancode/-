@@ -157,15 +157,36 @@ function createMonorail(glows) {
   const frames = [];
   for (let z = Z0; z <= Z1; z += 10) frames.push({ p: [X, H(X, z) + RISE, z], r: [1, 0, 0], u: [0, 1, 0], w: 1.5, h: 1.5 });
   mb.sweep(frames);
+  // the steel conductor rail along the east flank, on brackets
+  mb.set('color', 0.16, 0.16, 0.17);
+  mb.sweep(frames.map((f) => ({ ...f, p: [f.p[0] + 0.86, f.p[1] + 0.15, f.p[2]], w: 0.12, h: 0.22 })));
+  for (let z = Z0; z <= Z1; z += 3) mb.box(X + 0.8, H(X, z) + RISE + 0.15, z, 0.14, 0.08, 0.08);
+  mb.set('color', 0.52, 0.51, 0.49);
   for (let z = Z0; z <= Z1; z += 30) {
     const y = H(X, z);
-    mb.box(X, y + (RISE - 0.7) / 2 - 0.5, z, 1.2, RISE + 0.3, 1.8);
-    mb.box(X, y + RISE - 1.0, z, 3.4, 0.9, 2.0);
+    // a round column, slightly tapered, under a flared cap with bearing pads
+    mb.tube([X, y - 0.5, z], [X, y + RISE - 1.6, z], 0.78, 14, 0.66);
+    mb.box(X, y - 0.35, z, 2.2, 0.4, 2.2);
+    mb.box(X, y + RISE - 1.35, z, 1.9, 0.5, 1.9);
+    mb.box(X, y + RISE - 0.95, z, 2.8, 0.35, 2.0);
+    mb.set('color', 0.18, 0.18, 0.19); mb.box(X, y + RISE - 0.72, z, 1.2, 0.1, 1.4);
+    mb.set('color', 0.52, 0.51, 0.49);
     addCollider(X - 0.75, z - 1.0, X + 0.75, z + 1.0, y + RISE + 0.8);
   }
   // station platforms
   for (const z of [Z0 + 12, Z1 - 12]) { mb.box(X + 3.6, H(X, z) + RISE - 0.1, z, 4.5, 0.5, 30); mb.box(X + 3.6, H(X, z) + RISE + 3.4, z, 5.2, 0.3, 32); for (const dz of [-13, 0, 13]) mb.box(X + 5.4, H(X, z) + RISE / 2 + 1.6, z + dz, 0.5, RISE + 3.4, 0.5); }
-  const mat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), { frag: `diffuseColor.rgb *= 0.8 + 0.3 * vnoise(vWPos.xz * 0.9 + vWPos.y);` });
+  const mat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), { frag: `
+    diffuseColor.rgb *= 0.86 + 0.2 * vnoise(vWPos.xz * 0.9 + vWPos.y);
+    // the guideway beam: precast spans with an expansion joint at every column, faint formwork lines, and rain
+    // streaks weeping down its flanks
+    vec3 Nm = normalize(vWNrm);
+    if (abs(vWPos.x - ${X.toFixed(1)}) < 0.8 && abs(Nm.x) > 0.6) {
+      float zq = vWPos.z - ${Z0.toFixed(1)}, zpx = fwidth(zq) + 1e-4;
+      float joint = 1.0 - smoothstep(0.03, 0.03 + zpx, abs(fract(zq / 30.0 + 0.5) - 0.5) * 30.0);
+      float form = 1.0 - smoothstep(0.015, 0.015 + zpx, abs(fract(zq / 2.4 + 0.5) - 0.5) * 2.4);
+      float streak = smoothstep(0.55, 0.85, vnoise(vec2(zq * 1.6, 3.0))) * 0.5;
+      diffuseColor.rgb *= (1.0 - 0.55 * joint) * (1.0 - 0.06 * form) * (1.0 - 0.18 * streak);
+    }`, key: 'monobeam' });
   const beam = new THREE.Mesh(mb.build(), mat); beam.castShadow = beam.receiveShadow = true;
 
   const tb = new MB({ color: 3 });

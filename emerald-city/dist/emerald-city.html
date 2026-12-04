@@ -5626,13 +5626,14 @@ float treeLamp(vec3 w, float gy){
       // it and a shadowed overhang beneath, so a cliff reads as layered rock instead of a smeared dark mass (the lines
       // wander with the noise, break into runs, and fade out where several would share a pixel)
       // the flows dip gently and unevenly: a slow tilt, not a wiggle, and the spacing varies flow to flow
-      float ly = vW.y * 0.075 + qn(p * 0.004) * 3.0 + qn(p * 0.015 + 2.0) * 0.5;
+      float ly = vW.y * 0.075 + qn(p * 0.0025) * 6.0 + qn(p * 0.012 + 2.0) * 1.2;
       ly += 0.35 * sin(ly * 1.7 + 1.3);
       float lfw = fwidth(ly);
-      float lAA = 1.0 - smoothstep(0.12, 0.35, lfw);
+      float lAA = 1.0 - smoothstep(0.06, 0.20, lfw);
       float lf = fract(ly), lid = floor(ly);
       // each ledge runs only so far before the face breaks it, and is thicker where more snow found a hold
-      float runs = smoothstep(0.50, 0.66, qn(vec2(p.x * 0.11 + p.y * 0.08, lid * 3.7) + 6.0));
+      // and only some flows end in a ledge at all: a face of evenly stacked lines reads as ruled paper
+      float runs = smoothstep(0.58, 0.72, qn(vec2(p.x * 0.11 + p.y * 0.08, lid * 3.7) + 6.0)) * step(0.5, fract(sin(lid * 12.9898) * 43758.5453));
       float lw = 0.04 + 0.22 * qn(vec2(p.x * 0.17 - p.y * 0.13, lid * 1.3) + 1.0) * qn(p * 0.4 + lid);
       float lrag = (qn(p * 0.9 + lid * 5.0) - 0.5) * 0.08;
       float ledge = smoothstep(0.0, 0.02 + lfw, lf + lrag) * (1.0 - smoothstep(lw, lw + 0.03 + lfw, lf + lrag)) * lAA * runs;
@@ -5680,7 +5681,7 @@ float treeLamp(vec3 w, float gy){
       snowC *= mix(vec3(1.0), vec3(0.76, 0.84, 1.0), leeSh);
       snowC *= mix(vec3(1.0), vec3(0.80, 0.87, 1.0), clamp(cavSh * 0.9, 0.0, 1.0));
       snowC *= 1.0 + grainSh * 0.10;                       // blue-grey hollow in each ridge's lee
-      snow = max(snow, ledgeSnow * 0.75);
+      snow = max(snow, ledgeSnow * 0.55);
       alb = mix(alb, snowC, snow);
       float ndl = max(dot(nn, uLightDir), 0.0);
       float wrap = max(dot(nn, uLightDir) * 0.5 + 0.5, 0.0);

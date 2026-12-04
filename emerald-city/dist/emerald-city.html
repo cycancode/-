@@ -4841,6 +4841,15 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       // parking bay ticks along the cross streets
       if (!onAve && other > 16.0) paint = max(paint, aaStripe(mod(lon, 6.9) - 3.45, 0.05) * smoothstep(4.5, 4.6, al) * (1.0 - smoothstep(7.2, 7.3, al)));
       paint *= wear * smoothstep(900.0, 250.0, camD);
+      // thermoplastic lines do not wear evenly: up close they flake away in chips and ragged-edged gaps, and the
+      // traffic leaves them a dirty cream rather than freshly painted white
+      {
+        float pfw = length(fwidth(p));
+        float fl = vnoise(p * 5.0 + 13.0) * 0.55 + vnoise(p * 19.0 + 5.0) * 0.30 + vnoise(p * 61.0 + 2.0) * 0.15;
+        float flake = smoothstep(0.26 + 0.18 * (1.0 - wear), 0.42 + 0.18 * (1.0 - wear), fl);
+        paint *= mix(1.0, flake, 0.85 * (1.0 - smoothstep(0.02, 0.08, pfw)));
+        pc *= mix(0.74, 0.96, vnoise(p * vec2(0.6, 0.25) + 70.0));
+      }
       paint *= mix(1.0, smoothstep(0.80, 0.42, agg), 0.25 + 0.5 * (1.0 - wear));      // paint wears off the tops of the stones first
       col = mix(col, pc * (0.8 + 0.2 * n2), paint * 0.92);
       // storm drains at the kerb

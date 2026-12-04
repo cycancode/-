@@ -159,14 +159,21 @@ function placeSuburbs(maxR) {
   return out;
 }
 
-function roofGeometry() {
-  // unit gable: footprint [-0.5,0.5]^2, ridge along z at y=1, with a little overhang
+function roofGeometry(ends = true) {
+  // unit gable: footprint [-0.5,0.5]^2, ridge along z at y=1, with a little overhang (the end walls of a pitched
+  // house are its own siding, gableEndGeometry; only the flat roofs' shallow ends are closed here)
   const o = 0.56, P = [
-    -o, 0, -o, o, 0, -o, 0, 1, -o,                  // gable ends
-    o, 0, o, -o, 0, o, 0, 1, o,
+    ...(ends ? [-o, 0, -o, o, 0, -o, 0, 1, -o, o, 0, o, -o, 0, o, 0, 1, o] : []),
     -o, 0, -o, 0, 1, -o, 0, 1, o, -o, 0, -o, 0, 1, o, -o, 0, o,     // slopes
     o, 0, -o, o, 0, o, 0, 1, o, o, 0, -o, 0, 1, o, 0, 1, -o,
   ];
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals();
+  return g;
+}
+
+function gableEndGeometry() {
+  // the two triangular end walls under a gable, flush with the walls below (unit space, ridge along z)
+  const P = [-0.5, 0, -0.5, 0, 0.98, -0.5, 0.5, 0, -0.5, 0.5, 0, 0.5, 0, 0.98, 0.5, -0.5, 0, 0.5];
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals();
   return g;
 }
@@ -287,7 +294,7 @@ export function createSuburbs() {
     const dw = h.drive;
     bodies.push({ x: h.x, y: h.y - 3, z: h.z, rot, sx, sy: h.wallH + 3, sz, col: h.sid, gar: dw ? [dw.ax ? dw.s : 0, dw.ax ? 0 : dw.s, dw.vc, 1] : null });
     const hip = !h.flat && r1 < 0.32;
-    (hip ? hips : gables).push({ x: h.x, y: h.y + h.wallH, z: h.z, rot, sx: sx * (h.flat ? 0.92 : 1), sy: h.roofH, sz: sz * (h.flat ? 0.92 : 1), col: h.rc });
+    (hip ? hips : gables).push({ x: h.x, y: h.y + h.wallH, z: h.z, rot, sx: sx * (h.flat ? 0.92 : 1), sy: h.roofH, sz: sz * (h.flat ? 0.92 : 1), col: h.rc, flat: h.flat, sid: h.sid });
     if (h.flat) continue;
     // ridge direction in world space
     const rx = h.ridgeZ ? 0 : 1, rz = h.ridgeZ ? 1 : 0;           // unit vector along the ridge
@@ -300,7 +307,7 @@ export function createSuburbs() {
       const cz = h.z + rz * (along * 0.24) * side + pz * (across * 0.5 + 2.2 - wd / 2) * (r4 < 0.5 ? 1 : -1) * 1.0;
       const wrot = rot + Math.PI / 2;
       bodies.push({ x: cx, y: h.y - 3, z: cz, rot: wrot, sx: ww, sy: wh + 3, sz: wd, col: h.sid });
-      gables.push({ x: cx, y: h.y + wh, z: cz, rot: wrot, sx: ww, sy: Math.min(h.roofH, ww * 0.42), sz: wd, col: h.rc });
+      gables.push({ x: cx, y: h.y + wh, z: cz, rot: wrot, sx: ww, sy: Math.min(h.roofH, ww * 0.42), sz: wd, col: h.rc, sid: h.sid });
     } else if (r2 < 0.75) {
       // a porch along the long side: a low roof on two posts
       const side = r3 < 0.5 ? -1 : 1, pw = along * 0.55, pd = 2.0;
@@ -474,7 +481,33 @@ export function createSuburbs() {
     for (let i = 0; i < part.count; i++) { part.getMatrixAt(i, m); const g = garOf.get(Math.round(m.elements[12] * 8) * 1e6 + Math.round(m.elements[14] * 8)); if (g) a.set(g, i * 4); }
     part.geometry = wallGeo.clone(); part.geometry.setAttribute('aGar', new THREE.InstancedBufferAttribute(a, 4));
   }
-  group.add(...wallParts, ...inst(roofGeometry(), roofMat, gables), ...inst(hipGeometry(), roofMat, hips),
+  // the gable ends: clapboard in the house's colour, a white rake board under the roof edge, a louvred attic vent
+  const endMat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, side: THREE.DoubleSide }), {
+    vertPars: 'varying vec3 vGl; varying float vGh;', vert: 'vGl = position; vGh = length(instanceMatrix[1].xyz);',
+    fragPars: 'varying vec3 vGl; varying float vGh;',
+    frag: /* glsl */ `
+      float hm = vGl.y * vGh;                                                     // metres above the eaves
+      float sidK = 1.0 - smoothstep(0.25, 0.6, fwidth(hm * 5.0));
+      vec3 wall = diffuseColor.rgb * mix(0.94, (0.9 + 0.1 * step(0.5, fract(hm * 5.0))) * (1.0 - 0.12 * smoothstep(0.75, 1.0, fract(hm * 5.0))), sidK);
+      // distance under the roof line, in metres (the slope runs from the eave corner up to the ridge)
+      float under = ((0.5 - abs(vGl.x)) * 2.0 - vGl.y) * vGh * 0.85;
+      float rake = 1.0 - smoothstep(0.20, 0.20 + fwidth(under) * 1.5, under);
+      vec3 trimC = vec3(0.86, 0.85, 0.80);
+      // the vent: a little louvred square high in the gable, where there is room for one
+      vec2 vq = vec2(abs(vGl.x) * 9.0, hm - vGh * 0.52);
+      float room = step(1.6, vGh);
+      float ventF = step(vq.x, 0.42) * step(abs(vq.y), 0.42) * room;
+      float vent = step(vq.x, 0.34) * step(abs(vq.y), 0.34) * room;
+      float lou = smoothstep(0.3, 0.5, fract(vq.y * 6.0)) * (1.0 - smoothstep(0.08, 0.2, fwidth(vq.y * 6.0)));
+      vec3 c = mix(wall, trimC, max(rake, ventF));
+      c = mix(c, mix(vec3(0.10, 0.10, 0.10), trimC * 0.8, lou * 0.6), vent);
+      diffuseColor.rgb = c * mix(0.8, 1.0, smoothstep(0.0, 0.5, under + 0.3));      // shade right under the overhang
+      gAmbOcc = 0.85; gEnvOcc = 0.5;`,
+    key: 'suburbgable',
+  });
+  const pitched = gables.filter((g) => !g.flat), flatG = gables.filter((g) => g.flat);
+  group.add(...inst(gableEndGeometry(), endMat, pitched.map((g) => ({ ...g, col: g.sid }))));
+  group.add(...wallParts, ...inst(roofGeometry(false), roofMat, pitched), ...inst(roofGeometry(true), roofMat, flatG), ...inst(hipGeometry(), roofMat, hips),
     ...inst(boxGeo, plainMat, chims), ...inst(boxGeo, roofMat, porchRoofs), ...inst(boxGeo, plainMat, posts));
   group.add(createBellevue());
   group.userData.parts = { bodies: bodies.length, gables: gables.length, hips: hips.length, chims: chims.length, porches: porchRoofs.length };

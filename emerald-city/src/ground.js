@@ -48,7 +48,7 @@ export function groundMeshH(x, z) {
 export function createGround() {
   const { xs, zs } = groundAxes();
   const nx = xs.length, nz = zs.length;
-  const pos = new Float32Array(nx * nz * 3), nrm = new Float32Array(nx * nz * 3);
+  const pos = new Float32Array(nx * nz * 3), nrm = new Float32Array(nx * nz * 3), snm = new Float32Array(nx * nz * 3);
   let k = 0;
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const x = xs[i], z = zs[j];
@@ -57,6 +57,10 @@ export function createGround() {
     const l = Math.hypot(hx, 2 * e, hz);
     pos[k] = x; pos[k + 1] = h; pos[k + 2] = z;
     nrm[k] = -hx / l; nrm[k + 1] = 2 * e / l; nrm[k + 2] = -hz / l;
+    // the lie of the land over the mesh's own scale: the bluffs read their steepness and fall line from this, not from
+    // the facets (which flipped clay and scrub triangle by triangle) nor the 1.5 m normal (which sees every bump)
+    const E = 22, sx = H(x + E, z) - H(x - E, z), sz = H(x, z + E) - H(x, z - E), sl = Math.hypot(sx, 2 * E, sz);
+    snm[k] = -sx / sl; snm[k + 1] = 2 * E / sl; snm[k + 2] = -sz / sl;
     k += 3;
   }
   const idx = new Uint32Array((nx - 1) * (nz - 1) * 6);
@@ -68,13 +72,15 @@ export function createGround() {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  g.setAttribute('aSN', new THREE.BufferAttribute(snm, 3));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.computeBoundingSphere();
 
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
   patch(mat, {
     uniforms: { uBrake: carU.uBrake },
-    fragPars: WORLD_GLSL + approachGLSL() + /* glsl */ `
+    vertPars: `attribute vec3 aSN; varying vec3 vSN;`, vert: `vSN = aSN;`,
+    fragPars: `varying vec3 vSN;\n` + WORLD_GLSL + approachGLSL() + /* glsl */ `
 uniform float uBrake;
 float aaStripe(float d, float w){ float fw = fwidth(d) * 0.75 + 1e-4; return 1.0 - smoothstep(w - fw, w + fw, abs(d)); }
 // turf: lush and thin clumps, sun-bleached patches, clover drifts. base = (dark, light) grass colours, k = how much of the variation to use
@@ -806,18 +812,20 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     // banded by its layers, bare where it has slumped and scored by runoff down the fall line, with alder and
     // blackberry holding on wherever it eases off. Without this the street grid was painted up the cliff face.
     {
-      // (the mesh carries flat up-normals; the true face comes from the screen-space derivatives)
-      vec3 gN = normalize(cross(dFdx(vWPos), dFdy(vWPos))); gN *= sign(gN.y + 1e-6);
-      float steepK = smoothstep(0.88, 0.72, gN.y) * smoothstep(1.5, 5.0, hgt) * smoothstep(110.0, 70.0, hgt);   // shore bluffs, not every forested hillside
+      // (the facet normal says how steep this triangle is; the smoothed slope says which way the land falls and how
+      // steep the bluff is as a whole, so clay, scrub and the fall-line gullies run on across the facet edges)
+      vec3 gF = normalize(cross(dFdx(vWPos), dFdy(vWPos))); gF *= sign(gF.y + 1e-6);
+      vec3 gN = normalize(vSN);
+      float steepK = max(smoothstep(0.95, 0.84, gN.y), smoothstep(0.86, 0.74, gF.y)) * smoothstep(1.5, 5.0, hgt) * smoothstep(110.0, 70.0, hgt);   // shore bluffs, not every forested hillside
       if (steepK > 0.0) {
         vec2 fl = normalize(gN.xz + 1e-4), ct = vec2(-fl.y, fl.x);
         float along = dot(p, ct);
-        float layer = vnoise(vec2(along * 0.004, hgt * 0.32)) * 0.6 + vnoise(vec2(along * 0.02, hgt * 1.1)) * 0.4;
+        float layer = vnoise(vec2(along * 0.004, hgt * 0.32)) * 0.6 + vnoise(vec2(along * 0.02, hgt * 0.45)) * 0.4;
         vec3 clay = mix(vec3(0.15, 0.125, 0.09), vec3(0.26, 0.225, 0.16), layer);
         float gully = smoothstep(0.55, 0.85, vnoise(vec2(along * 0.12, hgt * 0.03 + 7.0)));
         clay *= 1.0 - 0.35 * gully;
         // scrub: thickest on the gentler benches and in the gullies, patchy everywhere
-        float scrub = smoothstep(0.38, 0.62, fbm(p * 0.03 + 3.0) + (gN.y - 0.6) * 0.9 + gully * 0.25);
+        float scrub = smoothstep(0.38, 0.62, fbm(p * 0.03 + 3.0) + (gN.y - 0.66) * 0.9 + gully * 0.25);
         vec3 brush = mix(vec3(0.030, 0.055, 0.022), vec3(0.06, 0.085, 0.03), vnoise(p * 0.2)) * (0.7 + 0.6 * vnoise(p * 1.3 + 5.0));
         col = mix(col, mix(clay, brush, scrub), steepK);
         urban *= 1.0 - steepK;                          // no street lights up a cliff at night either

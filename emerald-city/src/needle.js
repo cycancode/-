@@ -23,9 +23,34 @@ function createNeedleGLB(base) {
       float aim = mix(0.35 + 0.65 * pow(abs(cos(az * 1.5)), 6.0), 1.0, smoothstep(110.0, 140.0, hh));
       totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.90, 0.74) * (fl * aim * 1.25 + 0.06) * uNight * 0.78 * (0.6 + 0.4 * max(-normalize(vWNrm).y, 0.0) + 0.4 * abs(normalize(vWNrm).x));`;
   // COLOR_0 carries baked ambient occlusion (rgb) and an opacity hint for the clear deck glass (a)
-  const painted = (color, rough, key) => patch(new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0, side: THREE.DoubleSide, vertexColors: true }), { uniforms: U2, fragPars: 'uniform float uBaseY;', frag: flood, key });
+  const painted = (color, rough, key, pre = '') => patch(new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0, side: THREE.DoubleSide, vertexColors: true }), { uniforms: U2, fragPars: 'uniform float uBaseY;', frag: pre + flood, key });
+  // the leg footings and the pavilion plinth are board-formed concrete: the imprint of each 30 cm form board, a tone
+  // per board, tie holes in a grid, rain streaks run down from the top edge and a band of grime where it meets the plaza
+  const boardForm = /* glsl */ `
+      {
+        vec3 cn = normalize(vWNrm);
+        float side = 1.0 - smoothstep(0.4, 0.7, abs(cn.y));
+        vec2 tg = normalize(vec2(-cn.z, cn.x) + 1e-5);
+        float u = dot(vWPos.xz, tg), v = vWPos.y - uBaseY;
+        float bi = floor(v / 0.3), bf = fract(v / 0.3);
+        float seg = floor(u / 2.4 + fract(bi * 0.37));
+        float bh = fract(sin(dot(vec2(bi, seg), vec2(12.9898, 78.233))) * 43758.5453);
+        float fwB = fwidth(v / 0.3);
+        float seam = (1.0 - smoothstep(0.0, 0.04 + fwB, bf)) * (1.0 - smoothstep(0.25, 0.6, fwB));
+        float grain = vnoise(vec2(u * 9.0, v * 1.2 + bi * 3.1));
+        vec2 th = fract(vec2(u / 0.6, v / 0.9) + 0.5) - 0.5;
+        float tie = (1.0 - smoothstep(0.03, 0.045, length(th * vec2(0.6, 0.9)))) * (1.0 - smoothstep(0.02, 0.05, fwidth(u)));
+        float streak = smoothstep(0.45, 0.8, vnoise(vec2(u * 3.5, 0.0))) * smoothstep(0.0, 1.2, v) * (0.6 + 0.4 * vnoise(vec2(u * 3.5, v * 0.8)));
+        float grime = 1.0 - smoothstep(0.0, 0.35, v);
+        float lip = smoothstep(0.04, 0.1, bf) * (1.0 - smoothstep(0.1, 0.18, bf)) * (1.0 - smoothstep(0.25, 0.6, fwB));
+        float tone = (0.86 + 0.22 * bh) * (0.92 + 0.14 * grain) * (1.0 - 0.45 * seam) * (1.0 + 0.10 * lip) * (1.0 - 0.7 * tie) * (1.0 - 0.18 * streak) * (1.0 - 0.3 * grime);
+        float top = 1.0 - side;
+        float agg = smoothstep(0.62, 0.8, vnoise(vWPos.xz * 23.0)) * (1.0 - smoothstep(0.01, 0.04, fwidth(vWPos.x)));
+        diffuseColor.rgb *= mix(tone, 0.9 + 0.12 * vnoise(vWPos.xz * 1.7) - 0.12 * agg, top);
+        roughnessFactor = min(1.0, roughnessFactor + 0.08 * seam);
+      }`;
   const M = {
-    needle_white: painted(0xe9e7e0, 0.46, 'nwhite'), needle_core: painted(0xcfd0cc, 0.55, 'ncore'), needle_roof: painted(0xe4e1d8, 0.5, 'nroof'), needle_concrete: painted(0x8d8b86, 0.85, 'nconc'),
+    needle_white: painted(0xe9e7e0, 0.46, 'nwhite'), needle_core: painted(0xcfd0cc, 0.55, 'ncore'), needle_roof: painted(0xe4e1d8, 0.5, 'nroof'), needle_concrete: painted(0x8d8b86, 0.85, 'nconc2', boardForm),
     needle_dark: patch(new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide, vertexColors: true })),
     needle_glass: patch(new THREE.MeshStandardMaterial({ color: 0x4a5c66, roughness: 0.07, metalness: 0.9, side: THREE.DoubleSide, vertexColors: true, transparent: true }), {
       uniforms: U2, fragPars: 'uniform float uBaseY;', key: 'nglass2',

@@ -147,28 +147,61 @@ export function createWildwood(crownMaterial, geos) {
     }
     return new Float32Array(out);
   }
-  let acc = 1, lastKey = null, dirty = false;
-  function rebuild(cam) {
-    const n = [0, 0, 0, 0];
+  let acc = 1, lastKey = null, dirty = false, frames = 0;
+  // one tree's matrix and colour into typed arrays at slot q
+  function put(e, col, q, a, o, grow) {
+    const c = Math.cos(a[o + 5]), s = Math.sin(a[o + 5]), sx = a[o + 3] * grow, sy = a[o + 4] * Math.sqrt(grow), m = q * 16, k = q * 3;
+    e[m] = c * sx; e[m + 1] = 0; e[m + 2] = -s * sx; e[m + 3] = 0;
+    e[m + 4] = 0; e[m + 5] = sy; e[m + 6] = 0; e[m + 7] = 0;
+    e[m + 8] = s * sx; e[m + 9] = 0; e[m + 10] = c * sx; e[m + 11] = 0;
+    e[m + 12] = a[o]; e[m + 13] = a[o + 1]; e[m + 14] = a[o + 2]; e[m + 15] = 1;
+    col[k] = a[o + 6]; col[k + 1] = a[o + 7]; col[k + 2] = a[o + 8];
+  }
+  // far off, every second or third tree, its crown spread to cover for the ones left out. A tile's far instances are
+  // worked out once per thinning level and kept, so re-laying the far forest is a copy of ready-made blocks
+  const thin = (d) => (d < 1000 ? 1 : d < 1700 ? 2 : 3);
+  function farChunk(t, every) {
+    t.far = t.far || {};
+    if (t.far[every]) return t.far[every];
+    const a = t.data, grow = [1, 1.3, 1.55][every - 1], out = [];
+    for (let kind = 0; kind < 2; kind++) {
+      let n = 0;
+      for (let o = 0, idx = 0; o < a.length; o += 10, idx++) if (idx % every === 0 && a[o + 9] === kind) n++;
+      const m = new Float32Array(n * 16), c = new Float32Array(n * 3);
+      let q = 0;
+      for (let o = 0, idx = 0; o < a.length; o += 10, idx++) if (idx % every === 0 && a[o + 9] === kind) put(m, c, q++, a, o, grow);
+      out.push({ m, c, n });
+    }
+    return (t.far[every] = out);
+  }
+  function rebuildFar() {
+    const n = [0, 0];
     for (const t of tiles.values()) {
-      if (!t.live) continue;
-      // far off, every second or third tree, its crown spread to cover for the ones left out
-      const a = t.data, near = t.d < 430 ? 0 : 2, every = t.d < 1000 ? 1 : t.d < 1700 ? 2 : 3, grow = [1, 1.3, 1.55][every - 1];
-      for (let o = 0, idx = 0; o < a.length; o += 10, idx++) {
-        if (idx % every || (t.hid && t.hid[idx])) continue;
-        const which = near + a[o + 9];
-        const im = meshes[which]; if (n[which] >= CAP[which]) continue;
-        const e = im.instanceMatrix.array, q = n[which] * 16, c = Math.cos(a[o + 5]), s = Math.sin(a[o + 5]), sx = a[o + 3] * grow, sy = a[o + 4] * Math.sqrt(grow);
-        e[q] = c * sx; e[q + 1] = 0; e[q + 2] = -s * sx; e[q + 3] = 0;
-        e[q + 4] = 0; e[q + 5] = sy; e[q + 6] = 0; e[q + 7] = 0;
-        e[q + 8] = s * sx; e[q + 9] = 0; e[q + 10] = c * sx; e[q + 11] = 0;
-        e[q + 12] = a[o]; e[q + 13] = a[o + 1]; e[q + 14] = a[o + 2]; e[q + 15] = 1;
-        const col = im.instanceColor.array, cq = n[which] * 3;
-        col[cq] = a[o + 6]; col[cq + 1] = a[o + 7]; col[cq + 2] = a[o + 8];
-        n[which]++;
+      if (!t.live || t.d < 430) continue;
+      const ch = farChunk(t, thin(t.d));
+      for (let kind = 0; kind < 2; kind++) {
+        const im = meshes[2 + kind], b = ch[kind];
+        if (!b.n || n[kind] + b.n > CAP[2 + kind]) continue;
+        im.instanceMatrix.array.set(b.m, n[kind] * 16); im.instanceColor.array.set(b.c, n[kind] * 3);
+        n[kind] += b.n;
       }
     }
-    meshes.forEach((im, i) => { im.count = n[i]; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; });
+    for (let kind = 0; kind < 2; kind++) { const im = meshes[2 + kind]; im.count = n[kind]; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; }
+  }
+  // the near ring (crowns with trunks) is small, and changes whenever a crown is swapped for a real tree
+  function rebuildNear() {
+    const n = [0, 0];
+    for (const t of tiles.values()) {
+      if (!t.live || t.d >= 430) continue;
+      const a = t.data;
+      for (let o = 0, idx = 0; o < a.length; o += 10, idx++) {
+        if (t.hid && t.hid[idx]) continue;
+        const kind = a[o + 9], im = meshes[kind];
+        if (n[kind] >= CAP[kind]) continue;
+        put(im.instanceMatrix.array, im.instanceColor.array, n[kind]++, a, o, 1);
+      }
+    }
+    for (let kind = 0; kind < 2; kind++) { const im = meshes[kind]; im.count = n[kind]; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; }
   }
   // close in, foliage.js swaps the nearest crowns for real trees (the same broadleaves and firs as the city's): it asks
   // for the wild trees near the camera, then hides the crowns it has replaced
@@ -193,9 +226,10 @@ export function createWildwood(crownMaterial, geos) {
     return out;
   };
   g.userData.hide = (e, on) => { const t = e.wild; t.hid = t.hid || new Uint8Array(t.data.length / 10); if (t.hid[e.idx] !== on) { t.hid[e.idx] = on; swapDirty = true; } };
-  g.userData.flush = () => { if (swapDirty) { swapDirty = false; rebuild(); } };
+  g.userData.flush = () => { if (swapDirty) { swapDirty = false; rebuildNear(); } };
   g.userData.update = (cam, dt = 0.016) => {
-    acc += dt; if (acc < 0.25) return; acc = 0;
+    // (every frame while tiles are still owed, else four times a second)
+    frames++; acc += dt; if (acc < 0.25 && !dirty) return; acc = 0;
     // from high up the far ring would be a tiny disc of trees in a painted country; the stream reaches further the
     // higher the camera (and nothing is built while the camera is over the city itself)
     const alt = Math.max(0, cam.y - groundMeshH(cam.x, cam.z));
@@ -214,10 +248,13 @@ export function createWildwood(crownMaterial, geos) {
     let missing = 0;
     for (const [, i, j] of want) if (!tiles.has(tileKey(i, j))) missing++;
     if (key === lastKey && !missing && !dirty) return;
-    // a jump (a respawn, the first frame) fills the whole ring at once; driving or flying on, a few tiles per update
-    const budget = missing > want.length * 0.4 ? 1e9 : 10;
+    // while the game is starting up the whole ring is filled at once (it is loading anyway); after that, a few
+    // milliseconds of tiles a frame, nearest first, so a jump or a climb fills in over a few frames instead of stalling
+    const budget = frames < 40 ? 1e9 : 4;
     const t0 = performance.now();
-    for (const t of tiles.values()) t.live = false;
+    for (const t of tiles.values()) { t.wasLive = t.live; t.prevD = t.d; t.live = false; }
+    dirty = false;
+    let nearChanged = false, farChanged = false;
     for (const [d, i, j] of want) {
       let t = tiles.get(tileKey(i, j));
       if (!t) {
@@ -225,12 +262,16 @@ export function createWildwood(crownMaterial, geos) {
         t = { data: buildTile(i, j) }; tiles.set(tileKey(i, j), t);
       }
       t.live = true; t.d = d;
+      const wasNear = t.wasLive && t.prevD < 430, isNear = d < 430;
+      if (isNear || wasNear) { if (!t.wasLive || wasNear !== isNear) nearChanged = true; }
+      if (!isNear && (!t.wasLive || wasNear || thin(t.prevD) !== thin(d))) farChanged = true;
     }
-    if (performance.now() - t0 <= budget) dirty = false;
+    for (const t of tiles.values()) if (t.wasLive && !t.live) { if (t.prevD < 430) nearChanged = true; else farChanged = true; }
     // forget tiles long left behind
     if (tiles.size > want.length * 3) for (const [k, t] of tiles) if (!t.live) tiles.delete(k);
     lastKey = key;
-    rebuild(cam);
+    if (nearChanged) rebuildNear();
+    if (farChanged) rebuildFar();
   };
   return g;
 }

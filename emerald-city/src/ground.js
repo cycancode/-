@@ -763,6 +763,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
         forest = mix(forest, yard, hClear);
         forest = mix(forest, vec3(0.075, 0.075, 0.078) * (0.85 + 0.3 * vnoise(p * 0.3)), hStreet * hClear);
       }
+      forest = mix(forest, vec3(0.085, 0.084, 0.082) * (0.85 + 0.3 * vnoise(p * 0.3)), hOk * rk * smoothstep(3.0, 6.0, hgt));
     }
     // lakes: only in level valley floors, hundreds of metres across rather than kilometres, with a muddy shore
     float lakeF = fbm3(p * 0.0019 + 70.0) + (vnoise(p * 0.02) - 0.5) * 0.012;

@@ -103,8 +103,8 @@ export function hamletD(x, z) {
   return Math.hypot(al - alc, ac);
 }
 export const HAMLET_GLSL = /* glsl */ `
-float hamletMask(vec2 p, out float street, out float hgtOk) {
-  street = 0.0; hgtOk = 0.0;
+float hamletMask(vec2 p, out float street, out float outRoad) {
+  street = 0.0; outRoad = 0.0;
   vec2 tc = floor(p / ${HAM.toFixed(1)});
   if (hash21(tc + 501.0) >= 0.35) return 0.0;
   vec2 cen = (tc + 0.5 + (vec2(hash21(tc + 503.0), hash21(tc + 509.0)) - 0.5) * 0.4) * ${HAM.toFixed(1)};
@@ -119,6 +119,9 @@ float hamletMask(vec2 p, out float street, out float hgtOk) {
   float main = lineAA(abs(ac), 4.0, mpx) * step(abs(al), L + 40.0);
   float cross = lineAA(abs(al - kk * 90.0), 3.2, mpx) * step(abs(ac), 60.0);
   street = max(main, cross);
+  // the main street runs on out of town both ways as a narrower country road, out to meet the logging roads
+  float run = abs(al) - L - 40.0, bend = (fbm3(vec2(al * 0.004, tc.x + tc.y * 7.0)) - 0.5) * 60.0 * smoothstep(0.0, 300.0, run);
+  outRoad = lineAA(abs(ac - bend), 3.0, mpx) * step(0.0, run) * (1.0 - smoothstep(520.0, 640.0, run));
   return 1.0 - smoothstep(48.0, 72.0, dS + (vnoise(p * 0.02 + tc) - 0.5) * 30.0);
 }`;
 function hamletHouses() {

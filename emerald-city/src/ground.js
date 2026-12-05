@@ -871,7 +871,15 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     }
     sub = mix(sub, walkC, walkM);
     sub = mix(sub, roadC * mix(1.0, 1.6, smoothstep(150.0, 800.0, camD)), roadM);
-    sub = mix(sub, vec3(0.5), roadM * (1.0 - smoothstep(0.12, 0.12 + mpp * 0.5, rd2)) * smoothstep(8.0, 2.0, mpp) * 0.5);
+    // the centre line: yellow, dashed up close, broken at every junction. (It used to widen with the pixel footprint
+    // instead of fading, so at a low angle it smeared into a broad white band down the middle of the road.)
+    {
+      float cAlong = ax2 < sz2 ? pw.y : pw.x;
+      float cl = lineAA(rd2, 0.08, mpp * 0.7) * step(6.5, max(ax2, sz2));
+      float dashK = smoothstep(1.2, 0.3, mpp);
+      cl *= mix(0.4, step(fract(cAlong / 9.0), 0.4), dashK);
+      sub = mix(sub, vec3(0.50, 0.40, 0.10), roadM * cl * smoothstep(8.0, 2.0, mpp) * 0.85);
+    }
     // the lake bridges' approach roads, running inland from each end
     float blz; float brM = bridgeRoad(p, blz);
     if (brM > 0.5) {

@@ -586,7 +586,7 @@ function createBellevue() {
     const w = 24 + R() * 22, d = 22 + R() * 20;
     if (placed.some((p) => Math.abs(p.x - x) < (p.w + w) / 2 + 12 && Math.abs(p.z - z) < (p.d + d) / 2 + 12)) continue;
     const G = groundMeshH, hs = [G(x - w / 2, z - d / 2), G(x + w / 2, z - d / 2), G(x - w / 2, z + d / 2), G(x + w / 2, z + d / 2)];
-    if (Math.min(...hs) < 4) continue;
+    if (Math.min(...hs) < 4 || nearBridge(x, z, d / 2 + 6)) continue;      // the I-90 approach runs through downtown
     const core = Math.exp(-((r / 260) ** 2)), h = 30 + (60 + 120 * R()) * core + 40 * R();
     const col = GL[Math.floor(R() * GL.length)], y = Math.min(...hs) - 2;
     placed.push({ x, z, w, d });
@@ -615,7 +615,7 @@ function createBellevue() {
         const w = tw * (0.78 + 0.22 * ih), d = td * (0.78 + 0.22 * hash21(bz + q, bx));
         if (placed.some((p) => Math.abs(p.x - x) < (p.w + w) / 2 + 4 && Math.abs(p.z - z) < (p.d + d) / 2 + 4)) continue;
         const G = groundMeshH, hs = [G(x - w / 2, z - d / 2), G(x + w / 2, z - d / 2), G(x - w / 2, z + d / 2), G(x + w / 2, z + d / 2)];
-        if (Math.min(...hs) < 4 || Math.max(...hs) - Math.min(...hs) > 9) continue;
+        if (Math.min(...hs) < 4 || Math.max(...hs) - Math.min(...hs) > 9 || nearBridge(x, z, d / 2 + 6)) continue;
         const core = sstep(640, 120, rr), y = Math.min(...hs) - 1.5;
         const h = 11 + 9 * ih + (14 + 34 * hash21(bx + q * 7, bz + 13)) * core;
         const col = LOW[Math.floor(hash21(bx + 71, bz + q + 71) * LOW.length)];

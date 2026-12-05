@@ -87,7 +87,7 @@ function placements(maxR = 3200) {
             const u2 = solve(alongX, i * pitch + off, fixed + 2); if (u2 === null) continue;
             let tx = alongX ? u2 - u : 2, tz = alongX ? 2 : u2 - u; const tl = Math.hypot(tx, tz); tx /= tl; tz /= tl;
             const px = x + tz * side * 3.9, pz = z - tx * side * 3.9;
-            if (H(px, pz) < 3) continue;
+            if (H(px, pz) < 3 || nearBridge(px, pz, 8)) continue;          // not on the I-90 approach where it crosses the grid
             out.push({ x: px, z: pz, y: groundMeshH(px, pz), rot: Math.atan2(tx, tz), flip: side < 0, col: PAINT[Math.floor(subHash21(k + 9, i * 3 + side) * PAINT.length)] });
           }
         }

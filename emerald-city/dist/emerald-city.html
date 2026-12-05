@@ -8304,7 +8304,7 @@ vec2 skCell(vec3 p, out vec3 toC){ vec3 i = floor(p), f = fract(p); float d1 = 9
           // reflected window edge into a regular row of identical waves)
           vec2 chopRG = vec2(sin(Wp.x * 23.0 + Wp.z * 7.0 + uTime * 6.0) + 0.7 * sin(Wp.x * 13.7 - Wp.z * 17.3 + uTime * 4.3 + 1.7) + 0.5 * sin(Wp.x * 31.1 + Wp.z * 29.9 - uTime * 7.1),
                             sin(Wp.z * 19.0 - Wp.x * 5.0 + uTime * 5.0) + 0.7 * sin(Wp.z * 11.3 + Wp.x * 21.7 - uTime * 3.9 + 0.6) + 0.5 * sin(Wp.z * 37.1 - Wp.x * 27.3 + uTime * 6.3)) / 2.2;
-          rg = (ripples(Wp.xz, uTime) + chopRG * 0.22) * uRain * smoothstep(0.15, 0.5, mask);
+          rg = (ripples(Wp.xz, uTime) + chopRG * 0.08) * uRain * smoothstep(0.15, 0.5, mask);      // (strong regular chop zigzagged every reflected edge)
           vec3 wx = vec3(uViewInv[0][0], uViewInv[1][0], uViewInv[2][0]), wz = vec3(uViewInv[0][2], uViewInv[1][2], uViewInv[2][2]);
           R = reflect(V, normalize(N + (wx * rg.x + wz * rg.y) * 0.035));
         }
@@ -8355,7 +8355,8 @@ vec2 skCell(vec3 p, out vec3 toC){ vec3 i = floor(p), f = fract(p); float d1 = 9
                 hit += vec2(sw * 0.007 * (0.4 + 0.6 * near), lw * 0.012 * (0.5 + 0.5 * near)) * wk;
               }
             }
-            float rr = (0.0025 + 0.012 * (1.0 - mask)) * 0.8;
+            // a rain-beaten puddle blurs what it mirrors: the countless small rings scatter the image rather than bend it
+            float rr = (0.0025 + 0.012 * (1.0 - mask)) * 0.8 * (1.0 + 1.8 * uRain * smoothstep(0.15, 0.5, mask));
             vec3 rc = (texture2D(tDiffuse, hit).rgb * 2.0 + texture2D(tDiffuse, hit + vec2(rr, 0.0)).rgb + texture2D(tDiffuse, hit - vec2(rr, 0.0)).rgb
                      + texture2D(tDiffuse, hit + vec2(0.0, rr * 1.6)).rgb + texture2D(tDiffuse, hit - vec2(0.0, rr * 0.6)).rgb) / 6.0;
             // wet asphalt is not a mirror: its micro-relief stretches every reflection into a vertical streak, longer the

@@ -5164,6 +5164,50 @@ vec2 lampVecOn(vec2 q, vec2 o, bool aveOnly, bool stOnly){
 }
 vec2 lampVec(vec2 q){ return lampVecOn(q, q, false, false); }
 float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
+// road lettering, as laid in thermoplastic: letters 0.6 m across and stretched 2.4 m along the lane so they read
+// foreshortened from a driver's seat; strokes 12 cm. Distance (m) from q (in a letter's box, y forward) to the glyph's
+// stroke centreline. 0 B, 1 U, 2 S, 3 O, 4 N, 5 L, 6 Y
+float rdSeg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
+float rdGlyph(int c, vec2 q){
+  float d = 9.0;
+  if (c == 0) {                                     // B: stem and two bowls (half-stadiums)
+    d = rdSeg(q, vec2(0.0, 0.0), vec2(0.0, 2.4));
+    for (int k = 0; k < 2; k++) {
+      float y0 = k == 0 ? 0.0 : 1.2, y1 = y0 + 1.2;
+      d = min(d, q.x < 0.3 ? min(rdSeg(q, vec2(0.0, y0), vec2(0.3, y0)), rdSeg(q, vec2(0.0, y1), vec2(0.3, y1)))
+                           : abs(rdSeg(q, vec2(0.3, y0 + 0.3), vec2(0.3, y1 - 0.3)) - 0.3));
+    }
+  } else if (c == 1) {                              // U
+    d = min(rdSeg(q, vec2(0.0, 2.4), vec2(0.0, 0.3)), rdSeg(q, vec2(0.6, 2.4), vec2(0.6, 0.3)));
+    if (q.y < 0.3) d = min(d, abs(length(q - vec2(0.3)) - 0.3));
+  } else if (c == 2) {                              // S: a cap over each end, joined by a long diagonal
+    d = min(rdSeg(q, vec2(0.0, 2.1), vec2(0.0, 1.55)), rdSeg(q, vec2(0.6, 0.85), vec2(0.6, 0.3)));
+    d = min(d, rdSeg(q, vec2(0.0, 1.55), vec2(0.6, 0.85)));
+    d = min(d, min(rdSeg(q, vec2(0.6, 2.1), vec2(0.6, 1.95)), rdSeg(q, vec2(0.0, 0.3), vec2(0.0, 0.45))));
+    if (q.y > 2.1) d = min(d, abs(length(q - vec2(0.3, 2.1)) - 0.3));
+    if (q.y < 0.3) d = min(d, abs(length(q - vec2(0.3, 0.3)) - 0.3));
+  } else if (c == 3) {                              // O
+    d = abs(rdSeg(q, vec2(0.3, 0.3), vec2(0.3, 2.1)) - 0.3);
+  } else if (c == 4) {                              // N
+    d = min(min(rdSeg(q, vec2(0.0, 0.0), vec2(0.0, 2.4)), rdSeg(q, vec2(0.0, 2.4), vec2(0.6, 0.0))), rdSeg(q, vec2(0.6, 0.0), vec2(0.6, 2.4)));
+  } else if (c == 5) {                              // L
+    d = min(rdSeg(q, vec2(0.0, 0.0), vec2(0.0, 2.4)), rdSeg(q, vec2(0.0, 0.0), vec2(0.6, 0.0)));
+  } else {                                          // Y
+    d = min(min(rdSeg(q, vec2(0.0, 2.4), vec2(0.3, 1.3)), rdSeg(q, vec2(0.6, 2.4), vec2(0.3, 1.3))), rdSeg(q, vec2(0.3, 1.3), vec2(0.3, 0.0)));
+  }
+  return d;
+}
+// "BUS" then, a metre on, "ONLY" (read from the near word on, as a driver meets them). uv: x across the lane from its
+// centre (driver's left to right), y forward from the start of the legend
+float busOnly(vec2 uv){
+  if (uv.y < -0.2 || uv.y > 6.0 || abs(uv.x) > 1.8) return 9.0;
+  bool first = uv.y < 2.9;
+  float n = first ? 3.0 : 4.0, x0 = -(n * 0.6 + (n - 1.0) * 0.25) * 0.5;
+  float li = clamp(floor((uv.x - x0) / 0.85), 0.0, n - 1.0);
+  vec2 q = vec2(uv.x - x0 - li * 0.85, uv.y - (first ? 0.0 : 3.4));
+  int c = first ? int(li) : (li < 0.5 ? 3 : li < 1.5 ? 4 : li < 2.5 ? 5 : 6);
+  return rdGlyph(c, q);
+}
 `+vc,frag:`
 {
   vec2 p = vWPos.xz;
@@ -5294,6 +5338,14 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
         float busWorn = 0.12 + 0.38 * busAge + 0.65 * tyre + 0.7 * busChip + 0.3 * busScuff + 0.3 * oil;
         vec3 busC = vec3(0.125, 0.030, 0.024) * (0.88 + 0.24 * n2) * (0.7 + 0.6 * agg);
         col = mix(col, busC, bus * (0.95 - 0.8 * clamp(busWorn, 0.0, 1.0)));
+        // BUS ONLY laid in white a little way into each block, facing the traffic on that side (right-hand traffic: the
+        // lane west of the crown runs north, +z)
+        if (bus > 0.0) {
+          float sb = mod(p.y - ST_Z0, 120.0), fwd = lat < 0.0 ? sb - 22.0 : 98.0 - sb;
+          vec2 tuv = vec2(lat < 0.0 ? -(lat + 5.4) : (lat - 5.4), fwd);
+          float td = busOnly(tuv), tfw = length(fwidth(p)) * 0.6;
+          paint = max(paint, 1.0 - smoothstep(0.06 - tfw, 0.06 + tfw, td));
+        }
         float bikeL = step(1.5, kAve) * step(kAve, 2.5) * smoothstep(5.55, 5.65, al) * (1.0 - smoothstep(7.05, 7.15, al)) * step(lat, 0.0);
         // green thermoplastic, as laid and as lived with: worn grey down the line the tyres take, flaking where the
         // aggregate pokes through it, scuffed in long patches, and darkened by grime from the traffic lane beside it

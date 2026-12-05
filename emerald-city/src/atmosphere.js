@@ -45,9 +45,13 @@ vec3 paverStone(vec2 p, vec2 cid, vec2 lp, float fw, float pj, inout vec3 nrmV, 
   // stones cut from one quarry run differ only a little: a strong per-slab swing reads as a checkerboard of CG tiles
   vec3 c = vec3(0.30, 0.285, 0.265) * (0.88 + 0.20 * h1) * mix(vec3(1.03, 1.0, 0.96), vec3(0.97, 0.99, 1.03), h2);
   float gK = 1.0 - smoothstep(0.004, 0.02, fw);
-  float fl = vnoise(p * 41.0 + cid * 5.3);
-  c *= mix(1.0, 0.80 + 0.40 * smoothstep(0.2, 0.8, fl), gK);
-  c += vec3(0.05, 0.048, 0.045) * step(0.84, vnoise(p * 67.0 + 3.0)) * gK;                 // pale feldspar flecks
+  // the grain: two octaves on rotated lattices and left soft (sharpened value noise on the world axes drew a
+  // blocky grid of squares, like a low-resolution texture, over every slab)
+  vec2 pr1 = mat2(0.8, -0.6, 0.6, 0.8) * p, pr2 = mat2(0.28, 0.96, -0.96, 0.28) * p;
+  float fl = vnoise(pr1 * 37.0 + cid * 5.3) * 0.55 + vnoise(pr2 * 89.0 + cid * 2.7) * 0.45;
+  c *= mix(1.0, 0.78 + 0.44 * fl, gK);
+  float gK2 = 1.0 - smoothstep(0.0015, 0.006, fw);
+  c += vec3(0.045, 0.043, 0.04) * smoothstep(0.78, 0.9, vnoise(mat2(0.6, 0.8, -0.8, 0.6) * p * 170.0 + 3.0)) * gK2;   // pale feldspar flecks, a few mm across
   float ed = 0.45 - max(abs(lp.x), abs(lp.y));
   c *= 1.0 + 0.16 * (1.0 - smoothstep(0.012, 0.035 + fw, ed)) * (1.0 - pj) * smoothstep(0.03, 0.008, fw);   // worn arris
   // weathering across a slab: darker where water stands by the joints, a few blotches

@@ -281,9 +281,15 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
         float bus = step(2.5, kAve) * step(kAve, 3.5) * step(120.0, p.y) * smoothstep(3.7, 3.8, al) * (1.0 - smoothstep(7.05, 7.15, al));
         // red-pigmented surfacing: a deep brick red, ground grey in the wheel tracks and flaking off at the seams
         // about as dark as the asphalt beside it, only red: brighter paint reads as salmon pink in the sun
-        float busWorn = smoothstep(0.55, 0.75, vnoise(p * vec2(0.6, 0.08) + 21.0)) * 0.6 + track * 0.75;
-        vec3 busC = vec3(0.090, 0.024, 0.020) * (0.75 + 0.5 * n2) * (0.55 + 0.9 * agg);
-        col = mix(col, busC, bus * (0.80 - 0.55 * clamp(busWorn, 0.0, 1.0)) * (0.7 + 0.3 * wear));
+        // (the wear is not blotches: a metre-wide noise there broke the lane into dark maroon stains. It is laid a block
+        // at a time, each block its own age, square-ended at the joint; worn pale down the two wheel paths; flaked off
+        // the tops of the stones up close; and scuffed in narrow streaks running with the traffic)
+        float busAge = hash21(vec2(floor((p.y + 7.0) / 120.0), step(0.0, lat)) + 61.0);
+        float busChip = smoothstep(0.62, 0.8, agg + 0.55 * (vnoise(p * 1.9 + 4.0) - 0.5)) * smoothstep(60.0, 10.0, camD);
+        float busScuff = smoothstep(0.6, 0.8, vnoise(p * vec2(1.2, 0.12) + 21.0));
+        float busWorn = 0.12 + 0.38 * busAge + 0.65 * tyre + 0.7 * busChip + 0.3 * busScuff + 0.3 * oil;
+        vec3 busC = vec3(0.125, 0.030, 0.024) * (0.88 + 0.24 * n2) * (0.7 + 0.6 * agg);
+        col = mix(col, busC, bus * (0.95 - 0.8 * clamp(busWorn, 0.0, 1.0)));
         float bikeL = step(1.5, kAve) * step(kAve, 2.5) * smoothstep(5.55, 5.65, al) * (1.0 - smoothstep(7.05, 7.15, al)) * step(lat, 0.0);
         // green thermoplastic, as laid and as lived with: worn grey down the line the tyres take, flaking where the
         // aggregate pokes through it, scuffed in long patches, and darkened by grime from the traffic lane beside it
@@ -1109,9 +1115,13 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
 
   // ---------- wetness ----------
   float wet = uWet * wetAmt;
+  // standing water only once it has rained: on a dry day (uWet at its 0.35 floor) the puddle mask left the same fbm
+  // blobs half-glossy (roughness ~0.6), and they read from the car as pale sheen worms and dark smears across the lanes.
+  // Dry, those hollows are just a shade darker where the last rain is still drying out of them
+  float damp = pud * wetAmt * (1.0 - smoothstep(0.45, 0.8, uWet));
   pud *= uWet * wetAmt;
-  pud = clamp(pud * (0.6 + 0.9 * uWet), 0.0, 1.0);
-  col *= 1.0 - 0.38 * wet - 0.22 * pud;
+  pud = clamp(pud * (0.6 + 0.9 * uWet), 0.0, 1.0) * smoothstep(0.38, 0.7, uWet);
+  col *= 1.0 - 0.38 * wet - 0.22 * pud - 0.12 * damp;
   // pale concrete soaks much darker than asphalt does, so a rain-wet walk is no longer a bright cream ribbon
   col *= 1.0 - 0.45 * soak * smoothstep(0.5, 0.95, uWet);
   rough = mix(rough, 0.34, wet * 0.75);

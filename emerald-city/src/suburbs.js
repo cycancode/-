@@ -675,7 +675,11 @@ export function inBellevueCore(x, z) {
   const [wx, wz] = warp(x, z);
   return hash21(Math.floor(wx / 100) + 307, Math.floor((wz - ST_Z0) / 120) + 307) >= 0.12;
 }
-function createBellevue() {
+let BEL_PLAN = null;
+/** Where downtown Bellevue's towers and mid-rises stand, and the open quadrants left between them that are flat
+ *  enough to be surface car parks (shared with parked.js, which fills their bays). Computed once. */
+export function bellevuePlan() {
+  if (BEL_PLAN) return BEL_PLAN;
   const R = (() => { let s = 91; return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646; })();
   const cx = 6150, cz = 1150, items = [], placed = [];
   const GL = [[0.20, 0.33, 0.42], [0.16, 0.26, 0.30], [0.10, 0.12, 0.15], [0.28, 0.32, 0.36], [0.22, 0.30, 0.28], [0.62, 0.60, 0.56], [0.55, 0.53, 0.50]];
@@ -724,6 +728,100 @@ function createBellevue() {
       }
     }
   }
+  // a quadrant left without a building is not left as bare paving: where it is flat, clear of the towers and of the
+  // I-90 approach, it is a surface car park (35.6 x 46 m: four rows of 2.7 m bays off two 7 m aisles)
+  const lots = [];
+  for (let bz = Math.floor((cz - 900 - ST_Z0) / 120); bz <= Math.ceil((cz + 900 - ST_Z0) / 120); bz++) {
+    for (let bx = Math.floor((cx - 1000) / 100); bx <= Math.ceil((cx + 1000) / 100); bx++) {
+      if (hash21(bx + 307, bz + 307) < 0.12) continue;
+      for (let q = 0; q < 4; q++) {
+        const qx = q & 1, qz = q >> 1;
+        const tx = bx * 100 + 10.5 + qx * 40.5 + 39.5 / 2, tz = ST_Z0 + bz * 120 + 10.5 + qz * 50.5 + 49.5 / 2;
+        let x = tx, z = tz;
+        for (let it = 0; it < 8; it++) { const [wx, wz] = warp(x, z); x += tx - wx; z += tz - wz; }
+        const [wx, wz] = warp(x, z); if (Math.abs(wx - tx) > 0.5 || Math.abs(wz - tz) > 0.5) continue;
+        if (bellevueR(x, z) > 620) continue;
+        // the whole quadrant if it is free, else either half of it (two rows of bays off one aisle)
+        const seed = hash21(bx * 4 + q + 3, bz * 4 + q + 5), G = groundMeshH;
+        for (const [ox, w] of [[0, 35.6], [-8.9, 17.8], [8.9, 17.8]]) {
+          const lx = x + ox, d = 46;
+          if (placed.some((p) => Math.abs(p.x - lx) < (p.w + w) / 2 + 2 && Math.abs(p.z - z) < (p.d + d) / 2 + 2)) continue;
+          const hs = [G(lx - w / 2, z - d / 2), G(lx + w / 2, z - d / 2), G(lx - w / 2, z + d / 2), G(lx + w / 2, z + d / 2), G(lx, z)];
+          if (Math.min(...hs) < 4 || Math.max(...hs) - Math.min(...hs) > 7.5 || nearBridge(lx, z, d / 2 + 6)) continue;
+          lots.push({ x: lx, z, w, d, seed });
+          if (w > 20) break;
+        }
+      }
+    }
+  }
+  BEL_PLAN = { items, placed, lots, R };
+  return BEL_PLAN;
+}
+/** The surface car parks in Bellevue's open quadrants: a sheet of asphalt laid over the terrain (4 m cells, lifted a
+ *  few centimetres and polygon-offset so it never fights the ground), its bays, kerbs and stains drawn in the shader
+ *  from the lot's own metres (aLot). Layout across the lot: bay 5.4 | aisle 7 | bay 5.4 | bay 5.4 | aisle 7 | bay 5.4;
+ *  along it, twelve 2.7 m bays between 6.8 m and 39.2 m, the ends left as circulation with the entrances. */
+function createBellevueLots(lots) {
+  const pos = [], lot = [], idx = [];
+  for (const L of lots) {
+    const nx = Math.round(L.w / 4), nz = 12, x0 = L.x - L.w / 2, z0 = L.z - L.d / 2, base = pos.length / 3;
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+      const u = (i / nx) * L.w, v = (j / nz) * L.d;
+      pos.push(x0 + u, groundMeshH(x0 + u, z0 + v) + 0.07, z0 + v); lot.push(u, v, L.seed * 97.0, L.w);
+    }
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const a = base + j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('aLot', new THREE.Float32BufferAttribute(lot, 4));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  const mat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), {
+    vertPars: 'attribute vec4 aLot; varying vec4 vLot;', vert: 'vLot = aLot;', fragPars: 'varying vec4 vLot; float lotLine(float d, float w, float px){ return clamp((w - d) / px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * w / px + 0.25); }',
+    frag: /* glsl */ `
+      vec2 q = vLot.xy; float sd = vLot.z, W = vLot.w;
+      vec2 fw = fwidth(q) + 1e-4; float px = max(fw.x, fw.y);
+      float near = 1.0 - smoothstep(0.05, 0.25, px);
+      // asphalt: aggregate grain up close, a resurfaced half and tired patches, a polished track down each aisle
+      float n1 = vnoise(q * 0.12 + sd), n2 = vnoise(q * 1.7 + sd * 3.0), g1 = vnoise(q * 23.0);
+      vec3 col = vec3(0.080, 0.079, 0.077) * (0.82 + 0.3 * n1) * mix(1.0, 0.8 + 0.4 * g1, near) * (0.92 + 0.16 * n2);
+      col *= mix(1.0, 0.86, step(0.5, hash21(vec2(floor(q.y / 23.0), sd))) * step(17.8, q.x));
+      float aisleX = min(abs(q.x - 8.9), abs(q.x - 26.7));
+      col *= 1.0 + 0.10 * smoothstep(2.6, 1.0, aisleX) * smoothstep(0.35, 0.6, vnoise(vec2(q.x * 1.5, q.y * 0.1) + sd));
+      // the bays: which row, which bay, distance from its front (aisle) edge
+      float row = q.x < 5.4 ? 0.0 : q.x < 12.4 ? -1.0 : q.x < 17.8 ? 1.0 : q.x < 23.2 ? 2.0 : q.x < 30.2 ? -1.0 : 3.0;
+      float inBays = step(6.8, q.y) * step(q.y, 39.2) * step(0.0, row);
+      float bk = floor((q.y - 6.8) / 2.7), bz = q.y - 6.8 - bk * 2.7;
+      float front = row == 0.0 ? 5.4 - q.x : row == 1.0 ? q.x - 12.4 : row == 2.0 ? 23.2 - q.x : q.x - 30.2;
+      // oil drips where each car's engine sits, darker in the busy bays
+      float busy = hash21(vec2(bk, row) + sd * 1.7);
+      float oil = smoothstep(0.75, 0.15, length(vec2(bz - 1.35, front - 1.25) / vec2(0.75, 0.9))) * inBays * step(0.25, busy);
+      col *= 1.0 - 0.45 * oil * (0.6 + 0.4 * vnoise(q * 3.0));
+      // white lines: bay separators, the row ends and the divider between back-to-back rows, worn in the tyre paths
+      float sep = lotLine(abs(bz - 0.0), 0.06, fw.y) + lotLine(abs(q.y - 39.2), 0.06, fw.y);
+      sep *= inBays + step(0.0, row) * step(abs(q.y - 39.2), 0.2);
+      float div = lotLine(abs(q.x - 17.8), 0.06, fw.x) * step(6.8, q.y) * step(q.y, 39.2) * step(20.0, W);
+      float paint = clamp(max(sep, div), 0.0, 1.0);
+      paint *= 0.55 + 0.45 * smoothstep(0.3, 0.7, vnoise(q * 2.3 + sd * 5.0));
+      paint *= 1.0 - 0.6 * smoothstep(0.75, 0.9, vnoise(q * 9.0)) * near;
+      col = mix(col, vec3(0.58, 0.58, 0.55), paint * smoothstep(1.2, 0.3, px));
+      // concrete kerb round the edge, open where the two aisles meet the street at each end
+      float ed = min(min(q.x, W - q.x), min(q.y, 46.0 - q.y));
+      float gate = step(aisleX, 3.5) * step(min(q.y, 46.0 - q.y), 1.0);
+      float kerb = (1.0 - smoothstep(0.45, 0.45 + px, ed)) * (1.0 - gate);
+      col = mix(col, vec3(0.30, 0.295, 0.28) * (0.85 + 0.3 * n2), kerb);
+      diffuseColor.rgb = col;
+      roughnessFactor = mix(0.88, 0.7, paint);`,
+    key: 'bellevuelot1',
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.receiveShadow = true; m.frustumCulled = true; m.geometry.computeBoundingSphere();
+  return m;
+}
+function createBellevue() {
+  const { items, lots, R } = bellevuePlan();
   const mat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 }), {
     vertPars: `varying vec3 vTw; varying float vTh; varying vec2 vSz;`,
     vert: `vTw = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; vTh = length(instanceMatrix[1].xyz); vSz = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[2].xyz));`,
@@ -850,7 +948,8 @@ function createBellevue() {
   });
   const parMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
   const g = new THREE.Group(); g.add(im, instBox(par, parMat), instBox(gear, gearMat));
-  g.userData.count = items.length; g.userData.gear = gear.length;
+  if (lots.length) g.add(createBellevueLots(lots));
+  g.userData.count = items.length; g.userData.gear = gear.length; g.userData.lots = lots.length;
   return g;
 }
 

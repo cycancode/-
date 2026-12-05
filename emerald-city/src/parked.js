@@ -6,7 +6,7 @@ import { patch } from './atmosphere.js';
 import { MB } from './util.js';
 import { groundMeshH } from './ground.js';
 import { nearBridge } from './bridges.js';
-import { subWarp, subHash21, subFbm3, subStep, subInGrid, subDrivePt, suburbPlacements, bellevueR } from './suburbs.js';
+import { subWarp, subHash21, subFbm3, subStep, subInGrid, subDrivePt, suburbPlacements, bellevueR, bellevuePlan } from './suburbs.js';
 import { instancedCarGLB, hasCarAsset } from './car.js';
 
 const ST_Z0 = -960;
@@ -93,6 +93,20 @@ function placements(maxR = 3200) {
         }
       }
     }
+  }
+  // Bellevue's surface car parks (suburbs.js bellevuePlan): each lot as busy as its own seed says, cars nosed or
+  // backed into the bays a hand off true
+  for (const L of bellevuePlan().lots) {
+    const x0 = L.x - L.w / 2, z0 = L.z - L.d / 2, fill = 0.35 + 0.55 * L.seed;
+    [[2.7, 1], [15.1, -1], [20.5, 1], [32.9, -1]].slice(0, L.w > 20 ? 4 : 2).forEach(([cxL, face], row) => {
+      for (let k = 0; k < 12; k++) {
+        const h = subHash21(L.x * 0.37 + k * 3.1 + row * 17.3, L.z * 0.29 + row * 5.7);
+        if (h > fill) continue;
+        const j = subHash21(L.x + k * 1.7, L.z + row * 2.3) - 0.5;
+        const x = x0 + cxL + j * 0.3, z = z0 + 6.8 + (k + 0.5) * 2.7 + j * 0.25;
+        out.push({ x, z, y: groundMeshH(x, z) + 0.07, rot: Math.PI / 2 * face + j * 0.06, flip: h < fill * 0.25, col: PAINT[Math.floor(subHash21(k + 9 + row * 13, L.x * 0.1) * PAINT.length)] });
+      }
+    });
   }
   // and one on about half the houses' driveways, pulled up toward the house
   for (const h of suburbPlacements()) {

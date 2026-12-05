@@ -6223,9 +6223,15 @@ float treeLamp(vec3 w, float gy){
       // high on the cone the glaciers are ice, not lying snow: they flow down slopes that would shed a snowfield, so
       // up there only the cleavers and headwalls break the white (lower down, steep ground still sheds it)
       float glacK = smoothstep(0.42, 0.66, h);
-      float snow = smoothstep(snowLine - 0.05, snowLine + 0.08, h - slope * mix(0.42, 0.22, glacK) + (fine - 0.5) * 0.05 + (d2 - 0.5) * 0.05 + (d3 - 0.5) * 0.025 * nearK);
+      // on the mountain the lingering snow below the ice lies in the gullies: long tongues down the fall line, held in
+      // the hollows (isotropic noise thresholded here left round white spots, a polka-dot hillside)
+      float gully = qn(vec2(ang * 900.0, rr * 14.0)) * 0.65 + qn(vec2(ang * 2300.0, rr * 40.0)) * 0.35;
+      float patchN = mix((fine - 0.5) * 0.05 + (d2 - 0.5) * 0.05, (gully - 0.5) * 0.12 + (d2 - 0.5) * 0.015 - vCv * 0.05, onR);
+      float snow = smoothstep(snowLine - 0.05, snowLine + 0.08, h - slope * mix(0.42, 0.22, glacK) + patchN + (d3 - 0.5) * 0.025 * nearK);
       // dark cleavers and rock bands breaking through the ice
-      float crag = smoothstep(0.46, 0.66, qn(p * 0.0042 + 2.0) * qn(p * 0.0125 + 7.0) * 2.4 + slope * 0.95) * (1.0 - smoothstep(0.52, 0.86, h));
+      // (on the cone the rock bands run down the fall line too; round noise here left round islands of snow on the rock)
+      float cragN = mix(qn(p * 0.0042 + 2.0) * qn(p * 0.0125 + 7.0), qn(vec2(ang * 260.0 + 2.0, rr * 5.0)) * qn(vec2(ang * 520.0 + 7.0, rr * 38.0)), onR);
+      float crag = smoothstep(0.46, 0.66, cragN * 2.4 + slope * 0.95) * (1.0 - smoothstep(0.52, 0.86, h));
       snow *= 1.0 - crag * 0.66;
       snow *= 1.0 - cleaver * 0.85;
       // the real cleavers: wherever the mountain's own surface crests into a ridge (convex across, from the mesh) or

@@ -5015,6 +5015,19 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     float mow = 0.5 + 0.5 * sin(dot(p, vec2(0.7, 0.71)) * 1.1);
     float gd = grassT, cd = concT;
     vec3 grass = turf(p, vec3(0.045, 0.105, 0.022), vec3(0.075, 0.15, 0.035), mow * 0.5 + n1 * 0.6, n3, gd, camD);
+    // the groundskeepers' mowing stripes: the mower lays the blades over one way down a pass and the other way back,
+    // so the lawn shows broad bands, pale where the blades lean away from the eye (their sheen) and dark where they
+    // lean toward it (their shaded undersides). It flips as you walk round, and it fades out across the lawn's far
+    // reaches where the bands squeeze under a pixel
+    {
+      vec2 mdir = normalize(vec2(0.7, 0.71)), mperp = vec2(-mdir.y, mdir.x);
+      float u = dot(p - vec2(350.0, -70.0), mperp) / 2.6, uf = fwidth(u) + 1e-4;
+      u += (vnoise(p * vec2(0.09, 0.11) + 31.0) - 0.5) * 0.18;          // a mower never runs a ruled line
+      float sgn = smoothstep(-0.06 - uf, 0.06 + uf, abs(fract(u) - 0.5) - 0.25) * 2.0 - 1.0;
+      vec2 vdm = normalize(p - cameraPosition.xz + 1e-3);
+      float lean = dot(vdm, mdir) * sgn * (1.0 - smoothstep(0.25, 0.9, uf));
+      grass *= 1.0 + 0.2 * lean * smoothstep(3.0, 0.8, length(fwidth(p)));
+    }
     float ang = atan(np.y, np.x);
     // the footpath nearest this point, as (distance from its centre line, distance along it, half width)
     float ax = abs(np.x), ay = abs(np.y);

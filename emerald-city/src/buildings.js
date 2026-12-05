@@ -128,6 +128,14 @@ const FACADE_FRAG = /* glsl */ `
     if (style < 4.5) {
       float cellH = store ? g0 : floorH;
       float ex = min(fx - lo.x, hi.x - fx) * bw, ey = min(fy - lo.y, hi.y - fy) * cellH;
+      // in a punched opening the frame stands at the glass, back in the reveal: measure from the reveal's inner edge
+      // (what the view can see of the opening), so the jamb shows outside the frame, not inside it
+      if (style > 1.5 && style < 3.5 && !store) {
+        vec3 Tf = normalize(cross(Nw, vec3(0.0, 1.0, 0.0)));
+        float vzf = max(-dot(vdir, Nw), 0.08), rsx = dot(vdir, Tf) / vzf * 0.32, rsy = vdir.y / vzf * 0.32;
+        ex = min((fx - lo.x) * bw - max(-rsx, 0.0), (hi.x - fx) * bw - max(rsx, 0.0));
+        ey = min((fy - lo.y) * cellH - max(-rsy, 0.0), (hi.y - fy) * cellH - max(rsy, 0.0));
+      }
       bool cw = style < 0.5 || style > 3.5;
       float fwid = store ? 0.075 : cw ? 0.05 : 0.065;
       float fd = min(ex, ey);
@@ -162,6 +170,7 @@ const FACADE_FRAG = /* glsl */ `
       revC = mix(revC, vTint * 0.28, head);                         // the soffit faces down, into shadow
       revC = mix(revC, vTint * 1.05, sill * (1.0 - head));          // the sill faces the sky
       wall = mix(wall, revC, rev);
+      wallMetal = mix(wallMetal, 0.0, rev); wallRough = mix(wallRough, 0.9, rev);      // stone, not the frame's metal
       glass *= 1.0 - rev;
       frame *= 1.0 - rev;
       // and a projecting stone sill under each opening, catching the light on its top

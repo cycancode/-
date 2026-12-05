@@ -101,6 +101,20 @@ export function createBlocks(placements) {
         frag: /* glsl */ `gAmbOcc = 0.88; gEnvOcc = 0.5; diffuseColor.rgb *= 0.9 + 0.2 * triDetail(vWPos, normalize(vWNrm), 1.1).a;
           // at night: street lamps and shop windows wash the lower storeys, fading up the facade
           float hyB = vWPos.y - vBaseY;
+          // the dark granite bulkheads under the shop windows: polished stone, not a matt black band. Speckled with
+          // feldspar, lifted a little, and smooth enough to mirror the street and the sky (it read as a void in shade)
+          {
+            float lumB = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+            float chB = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b) - min(min(diffuseColor.r, diffuseColor.g), diffuseColor.b);
+            // (grey only, not the brown of a door)
+            float gran = (1.0 - smoothstep(0.10, 0.16, lumB)) * (1.0 - smoothstep(0.015, 0.03, chB)) * (1.0 - smoothstep(0.9, 1.1, hyB)) * step(0.3, abs(normalize(vWNrm).x) + abs(normalize(vWNrm).z));
+            float camDg = length(vWPos - cameraPosition);
+            float spk = smoothstep(0.68, 0.9, vnoise(vWPos.xz * 140.0 + vWPos.y * 131.0)) * smoothstep(12.0, 3.0, camDg);
+            vec3 granC = vec3(0.075, 0.072, 0.074) * (0.85 + 0.3 * vnoise(vWPos.xz * 7.0 + vWPos.y * 5.0)) + vec3(0.06, 0.055, 0.05) * spk;
+            diffuseColor.rgb = mix(diffuseColor.rgb, granC, gran);
+            roughnessFactor = mix(roughnessFactor, 0.16, gran);
+            gEnvOcc = mix(gEnvOcc, 0.85, gran);
+          }
           float upFace = smoothstep(0.6, 0.2, normalize(vWNrm).y);
           // only the ground floor or two: higher up a brick wall is dark at night and only its windows are lit; the
           // wash is brighter where a lamp stands and fades between them

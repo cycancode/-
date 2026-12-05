@@ -18,8 +18,14 @@ function leafTexture() {
   // 512 px so a leaf seen from under its own tree still has an edge, a stalk and a vein, not a dozen blurred texels
   return canvasTex(512, 512, (g, S) => {
     const R = rng(11), k = S / 256;
-    for (let pass = 0; pass < 3; pass++) for (let i = 0; i < 95; i++) {
-      const a = R() * 6.283, r = Math.pow(R(), 0.62) * S * 0.455, x = S / 2 + Math.cos(a) * r, y = S / 2 + Math.sin(a) * r * 0.94;
+    // the leaves hang in sprays off their twigs, with daylight between the sprays: a card packed edge to edge with
+    // leaves read as a solid disc, and a crown built of them as a ball of crumpled paper with no sky through it
+    const sprays = [];
+    for (let i = 0; i < 10; i++) { const a = R() * 6.283, r = Math.sqrt(R()) * S * 0.33; sprays.push([S / 2 + Math.cos(a) * r, S / 2 + Math.sin(a) * r * 0.94, (0.075 + R() * 0.05) * S]); }
+    for (let pass = 0; pass < 3; pass++) for (let i = 0; i < 88; i++) {
+      let x, y;
+      if (R() < 0.12) { const a = R() * 6.283, r = Math.pow(R(), 0.62) * S * 0.44; x = S / 2 + Math.cos(a) * r; y = S / 2 + Math.sin(a) * r * 0.94; }
+      else { const sp = sprays[Math.floor(R() * sprays.length)], a = R() * 6.283, r = Math.sqrt(R()) * sp[2]; x = sp[0] + Math.cos(a) * r; y = sp[1] + Math.sin(a) * r; }
       const size = (9 + R() * 8) * k, lum = [8, 14, 21][pass] + R() * 7, hue = 84 + R() * 30;
       g.save(); g.translate(x, y); g.rotate(R() * 6.283);
       // a leaf: pointed tip, a slightly serrated, asymmetric blade, lighter towards the tip, and a stalk

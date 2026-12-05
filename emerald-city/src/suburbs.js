@@ -569,6 +569,14 @@ export function createSuburbs() {
  *  hills and the air has a second skyline instead of an empty shore. Seen only from kilometres away, so each tower is
  *  a box (some stepped back near the top) with a curtain-wall shader: floor slabs and mullions that average out
  *  with distance, the sky mirrored in the glass, offices lit at night. */
+/** Distance into downtown Bellevue (an eroded ellipse, metres), shared with the ground shader and the tree scatter. */
+const bellevueR = (x, z) => Math.hypot((x - 6150) / 1.2, (z - 1150) / 0.85) + 160 * (fbm3(x * 0.004 + 7, z * 0.004 + 7) - 0.5);
+/** Inside the built-up core, on a block that has buildings (not one of the left-open park blocks). */
+export function inBellevueCore(x, z) {
+  if (bellevueR(x, z) > 680) return false;
+  const [wx, wz] = warp(x, z);
+  return hash21(Math.floor(wx / 100) + 307, Math.floor((wz - ST_Z0) / 120) + 307) >= 0.12;
+}
 function createBellevue() {
   const R = (() => { let s = 91; return () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646; })();
   const cx = 6150, cz = 1150, items = [], placed = [];
@@ -584,6 +592,39 @@ function createBellevue() {
     placed.push({ x, z, w, d });
     items.push({ x, y, z, sx: w, sy: h + 2, sz: d, col });
     if (h > 70 && R() < 0.55) items.push({ x: x + (R() - 0.5) * w * 0.2, y: y + h + 2, z: z + (R() - 0.5) * d * 0.2, sx: w * 0.68, sy: 8 + R() * 18, sz: d * 0.68, col });
+  }
+  // the blocks between the towers: mid-rise offices, flats and podium retail on the painted street grid (blocks of
+  // 100 x 120 m in warped space, as the ground shader lays them out), so driving or flying in finds a downtown
+  // rather than towers standing in empty lawn; heights fall away from the core, and some blocks stay parks
+  const LOW = [[0.20, 0.30, 0.36], [0.30, 0.33, 0.35], [0.62, 0.60, 0.56], [0.55, 0.50, 0.44], [0.66, 0.64, 0.60], [0.16, 0.22, 0.26], [0.48, 0.47, 0.45]];
+  for (let bz = Math.floor((cz - 900 - ST_Z0) / 120); bz <= Math.ceil((cz + 900 - ST_Z0) / 120); bz++) {
+    for (let bx = Math.floor((cx - 1000) / 100); bx <= Math.ceil((cx + 1000) / 100); bx++) {
+      const bh = hash21(bx + 307, bz + 307); if (bh < 0.12) continue;
+      for (let q = 0; q < 4; q++) {
+        const qx = q & 1, qz = q >> 1, ih = hash21(bx * 4 + q + 11, bz * 4 + q + 29);
+        if (ih < 0.15) continue;
+        // target footprint in warped space: one quadrant of the block interior (roads 9.5 m from the centreline)
+        const x0 = bx * 100 + 10.5 + qx * 40.5, z0 = ST_Z0 + bz * 120 + 10.5 + qz * 50.5;
+        const tw = 34 + 5 * hash21(bx + q, bz + 3), td = 42 + 6 * hash21(bx + 5, bz + q);
+        const tx = x0 + 39.5 / 2, tz = z0 + 49.5 / 2;
+        let x = tx, z = tz;
+        for (let it = 0; it < 8; it++) { const [wx, wz] = warp(x, z); x += tx - wx; z += tz - wz; }
+        const [wx, wz] = warp(x, z); if (Math.abs(wx - tx) > 0.5 || Math.abs(wz - tz) > 0.5) continue;
+        const rr = bellevueR(x, z);
+        if (rr > 640) continue;
+        const w = tw * (0.78 + 0.22 * ih), d = td * (0.78 + 0.22 * hash21(bz + q, bx));
+        if (placed.some((p) => Math.abs(p.x - x) < (p.w + w) / 2 + 4 && Math.abs(p.z - z) < (p.d + d) / 2 + 4)) continue;
+        const G = groundMeshH, hs = [G(x - w / 2, z - d / 2), G(x + w / 2, z - d / 2), G(x - w / 2, z + d / 2), G(x + w / 2, z + d / 2)];
+        if (Math.min(...hs) < 4 || Math.max(...hs) - Math.min(...hs) > 9) continue;
+        const core = sstep(640, 120, rr), y = Math.min(...hs) - 1.5;
+        const h = 11 + 9 * ih + (14 + 34 * hash21(bx + q * 7, bz + 13)) * core;
+        const col = LOW[Math.floor(hash21(bx + 71, bz + q + 71) * LOW.length)];
+        placed.push({ x, z, w, d });
+        items.push({ x, y, z, sx: w, sy: h + 1.5, sz: d, col });
+        // a setback storey or roof plant on most of them
+        if (ih > 0.4) items.push({ x: x + (ih - 0.7) * w * 0.3, y: y + h + 1.5, z, sx: w * (0.45 + 0.3 * ih), sy: 3 + 4 * ih, sz: d * 0.6, col: ih > 0.75 ? col : [0.34, 0.34, 0.35] });
+      }
+    }
   }
   const mat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 }), {
     vertPars: `varying vec3 vTw; varying float vTh;`,

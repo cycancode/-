@@ -810,6 +810,28 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       lotC = mix(lotC, la, nearY);
     }
     sub = mix(sub, lotC, lot);
+    // downtown Bellevue (suburbs.js createBellevue): the blocks between the towers are paved plazas, forecourts and
+    // service yards, with planting strips and tree pits, except the blocks it leaves open as parks
+    float belR = length((p - vec2(6150.0, 1150.0)) / vec2(1.2, 0.85)) + 160.0 * (fbm3(p * 0.004 + 7.0) - 0.5);
+    float belK = smoothstep(700.0, 640.0, belR) * (1.0 - step(hash21(floor(vec2(pw.x / 100.0, (pw.y - ST_Z0) / 120.0)) + 307.0), 0.12));
+    if (belK > 0.0) {
+      vec2 bq = vec2(mod(pw.x, 100.0), mod(pw.y - ST_Z0, 120.0));        // metres into the block from its corner
+      float pv = hash21(floor(pw / vec2(1.2, 0.6)) + 5.0);
+      vec3 plaza = mix(vec3(0.24, 0.235, 0.22), vec3(0.30, 0.29, 0.27), hash21(floor(pw / 25.0) + 61.0)) * (0.88 + 0.24 * pv * nearY + 0.12 * (1.0 - nearY));
+      plaza *= 1.0 - 0.25 * lineAA(abs(fract(pw.x / 1.2 + 0.5) - 0.5) * 1.2, 0.02, mpp) * nearY;
+      plaza *= 1.0 - 0.25 * lineAA(abs(fract(pw.y / 0.6 + 0.5) - 0.5) * 0.6, 0.02, mpp) * nearY;
+      // grime toward the building lines (the quadrant footprints), and the planted strip down the block's spine
+      float spineX = abs(bq.x - 50.0), spineZ = abs(bq.y - 60.0);
+      float strip = step(spineX, 2.2) * step(0.55, hash21(floor(vec2(pw.x / 100.0, (pw.y - ST_Z0) / 120.0)) + 19.0));
+      vec3 bed = mix(vec3(0.03, 0.06, 0.02), vec3(0.06, 0.10, 0.035), vnoise(p * 0.5));
+      plaza = mix(plaza, bed, strip);
+      // tree pits every 8 m along the kerb, a dark crown seen from the air
+      vec2 tp = vec2(mod(min(bq.x, 100.0 - bq.x) < min(bq.y, 120.0 - bq.y) ? pw.y : pw.x, 8.0) - 4.0, min(min(bq.x, 100.0 - bq.x), min(bq.y, 120.0 - bq.y)) - 7.2);
+      float pit = smoothstep(0.9 + mpp, 0.9, max(abs(tp.x), abs(tp.y)));
+      plaza = mix(plaza, vec3(0.05, 0.045, 0.035), pit * 0.9);
+      plaza *= 1.0 - 0.18 * smoothstep(3.0, 0.0, min(spineZ, spineX)) * (1.0 - strip);
+      sub = mix(sub, plaza, belK * (1.0 - walkM - roadM));
+    }
     // up close the suburban streets are real surfaces: concrete pavement in slabs, and worn, patched asphalt
     vec3 walkC = vec3(0.20, 0.195, 0.185), roadC = vec3(0.055, 0.055, 0.06);
     if (nearY > 0.01) {

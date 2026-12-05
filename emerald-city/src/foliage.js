@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MB, rng, lerp, smoothstep, splitInstanced } from './util.js';
-import { suburbFree, eastAt, lotFree } from './suburbs.js';
+import { suburbFree, eastAt, lotFree, inBellevueCore } from './suburbs.js';
 import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, addTrunk, PARK, NEEDLE, SHOPS, WORLD_GLSL } from './world.js';
 import { patch, U } from './atmosphere.js';
 import { groundMeshH } from './ground.js';
@@ -507,7 +507,7 @@ export function createCanopy() {
     const dens = 0.03 + 0.9 * smoothstep(0.50, 0.68, vn(px * 0.006 + 9, pz * 0.006 + 9) * 0.55 + vn(px * 0.022, pz * 0.022) * 0.45);
     if (R() > dens) continue;
     if (Math.hypot(px - 6150, pz - 1150) < 520) continue;                 // Bellevue's towers stand on paved blocks
-    const e = eastAt(px, pz, H); if (e < 0.35 || R() > e) continue;
+    const e = eastAt(px, pz, H); if (e < 0.35 || R() > e || inBellevueCore(px, pz)) continue;
     const y = H(px, pz); if (y < 2.5 || (!lotFree(px, pz) && R() < 0.6)) continue;     // a crown may overhang a roof
     (R() < 0.45 ? conE : decE).push([px, y, pz, 1.2 + R() * 0.7]);
   }

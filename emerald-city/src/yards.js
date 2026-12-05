@@ -6,7 +6,7 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { H, addCollider, insideCollider, inGrid, inPark, AVE_PITCH, ST_PITCH, ST_Z0, SHOPS } from './world.js';
 import { groundMeshH } from './ground.js';
 import { patch } from './atmosphere.js';
-import { rng, lerp, splitInstanced } from './util.js';
+import { rng, lerp, splitInstanced, MB } from './util.js';
 import { shrubLeafGeometry, treeLeafMaterial } from './foliage.js';
 
 // footprints of everything flat or boxy laid on the lawns (paths, patios, sheds, beds): the grass blades keep off them
@@ -14,11 +14,11 @@ export const YARD_RECTS = [];
 export const YARDS_STATS = {};
 
 export function createYards(placements) {
-  const R = rng(1962), P = [], N = [], U = [], K = [], I = [];
-  const quad = (a, b, c, d, uv, kind) => {
+  const R = rng(1962), P = [], N = [], U = [], K = [], I = [], SZ = [];
+  const quad = (a, b, c, d, uv, kind, sz = [0, 0]) => {
     const k = P.length / 3, ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
-    for (const p of [a, b, c, d]) { P.push(p[0], p[1], p[2]); N.push(nx, ny, nz); K.push(kind); }
+    for (const p of [a, b, c, d]) { P.push(p[0], p[1], p[2]); N.push(nx, ny, nz); K.push(kind); SZ.push(sz[0], sz[1]); }
     U.push(uv[0], uv[1], uv[2], uv[1], uv[2], uv[3], uv[0], uv[3]);
     I.push(k, k + 1, k + 2, k, k + 2, k + 3);
   };
@@ -39,7 +39,7 @@ export function createYards(placements) {
     const nx = Math.max(1, Math.ceil((x1 - x0) / 1.0)), nz = Math.max(1, Math.ceil((z1 - z0) / 1.0));
     for (let a = 0; a < nx; a++) for (let b = 0; b < nz; b++) {
       const sx0 = lerp(x0, x1, a / nx), sx1 = lerp(x0, x1, (a + 1) / nx), sz0 = lerp(z0, z1, b / nz), sz1 = lerp(z0, z1, (b + 1) / nz);
-      quad([sx0, y(sx0, sz1), sz1], [sx1, y(sx1, sz1), sz1], [sx1, y(sx1, sz0), sz0], [sx0, y(sx0, sz0), sz0], [sx0 - x0, z1 - sz1, sx1 - x0, z1 - sz0], kind);
+      quad([sx0, y(sx0, sz1), sz1], [sx1, y(sx1, sz1), sz1], [sx1, y(sx1, sz0), sz0], [sx0, y(sx0, sz0), sz0], [sx0 - x0, z1 - sz1, sx1 - x0, z1 - sz0], kind, [x1 - x0, z1 - z0]);
     }
   };
 
@@ -50,7 +50,7 @@ export function createYards(placements) {
     quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [0, 0, d, h], sideKind); quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [0, 0, d, h], sideKind);
     if (topKind >= 0) quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 0, w, d], topKind);
   };
-  const shrubs = [];
+  const shrubs = [], patios = [];
   const done = new Set();
   for (const p of placements) {
     const L = p.lot; if (!L) continue;
@@ -68,6 +68,7 @@ export function createYards(placements) {
     slab(Math.min(xF, hf), p.z - 0.65, Math.max(xF, hf), p.z + 0.65, 2);
     const bx = p.x - f * 6.3, pw = lerp(3.2, 4.6, R()), pd = lerp(4, 6.5, R()), pz0 = p.z + (R() - 0.5) * 3;
     slab(Math.min(bx, bx - f * pw), pz0 - pd / 2, Math.max(bx, bx - f * pw), pz0 + pd / 2, 2);
+    { const cx = bx - f * pw / 2; patios.push({ x: cx, z: pz0, y: groundMeshH(cx, pz0) + 0.035, rot: (f < 0 ? 0 : Math.PI) + (R() - 0.5) * 0.5, set: Math.floor(R() * 3.999), c: R() }); }
     // garden shed, raised beds
     if (R() < 0.42 && !p.cottage) {
       const sx = xB + f * lerp(2.4, 4.5, R()), sz = R() < 0.5 ? L.z0 + 2.6 : L.z1 - 2.6, y0 = Math.min(H(sx - 1.3, sz - 1.6), H(sx + 1.3, sz + 1.6)) - 0.1, w = 2.6, d = 3.2, h = 2.1;
@@ -125,15 +126,15 @@ export function createYards(placements) {
   group.userData.cullDist = 300;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
-  geo.setAttribute('aUv', new THREE.Float32BufferAttribute(U, 2)); geo.setAttribute('aKind', new THREE.Float32BufferAttribute(K, 1)); geo.setIndex(I);
+  geo.setAttribute('aUv', new THREE.Float32BufferAttribute(U, 2)); geo.setAttribute('aKind', new THREE.Float32BufferAttribute(K, 1)); geo.setAttribute('aSz', new THREE.Float32BufferAttribute(SZ, 2)); geo.setIndex(I);
   const mat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide }), {
-    vertPars: `attribute vec2 aUv; attribute float aKind; varying vec2 vQ; flat varying float vKind;`,
-    vert: `vQ = aUv; vKind = aKind;`,
+    vertPars: `attribute vec2 aUv; attribute float aKind; attribute vec2 aSz; varying vec2 vQ; flat varying float vKind; flat varying vec2 vSz;`,
+    vert: `vQ = aUv; vKind = aKind; vSz = aSz;`,
     // the whole district is one mesh, so its cull distance never bites: from across town every side fence on the
     // hill faced the eye and they stacked into a tan wall of boards. Past a couple of hundred metres the fences sink
     // smoothly into the ground (seen from there they are a pixel tall, hidden among the yards and trees anyway)
     vertBegin: `if (aKind < 1.5) { vec3 fw0 = (modelMatrix * vec4(transformed, 1.0)).xyz; transformed.y -= smoothstep(200.0, 300.0, length(fw0 - cameraPosition)) * max(aUv.y + 0.08, 0.0); }`,
-    fragPars: `varying vec2 vQ; flat varying float vKind;`,
+    fragPars: `varying vec2 vQ; flat varying float vKind; flat varying vec2 vSz;`,
     frag: /* glsl */ `
       float k = floor(vKind + 0.5); vec2 q = vQ; vec3 c = vec3(0.5); float rg = 0.8;
       float near = smoothstep(90.0, 20.0, length(vWPos - cameraPosition));
@@ -193,6 +194,32 @@ export function createYards(placements) {
           c = mix(mix(vec3(0.07, 0.055, 0.04), vec3(0.06, 0.10, 0.035), moss), stone, smoothstep(0.08, 0.14 + pf * 3.0, edge));
           rg = 0.9;
         }
+        // every patio is finished at its edge, so it sits in the lawn as something built rather than a rug laid on it:
+        // concrete with a chipped, darker arris; brick with a soldier course of bricks set across the edge; a deck with
+        // a rim board round it; flagstones with a ragged margin where the lawn creeps between the outer stones
+        if (vSz.x > 0.0) {
+          vec2 eq = min(q, vSz - q); float ed = min(eq.x, eq.y);
+          if (sty < 0.5) {
+            float chip = vnoise(vec2(q.x + q.y, q.y - q.x) * 9.0) * 0.035;
+            c *= mix(0.72, 1.0, smoothstep(0.015, 0.05 + pf, ed - chip));
+          } else if (sty < 1.5) {
+            float along = eq.x < eq.y ? q.y : q.x;
+            float sb = step(ed, 0.2), sj = abs(fract(along / 0.1) - 0.5);
+            vec3 sold = mix(vec3(0.22, 0.11, 0.08), vec3(0.30, 0.18, 0.13), hash11(floor(along / 0.1) * 3.7 + (eq.x < eq.y ? 1.0 : 0.0))) * (0.8 + 0.4 * dt);
+            sold = mix(sold, vec3(0.15, 0.14, 0.12), (1.0 - smoothstep(0.38, 0.44, sj)) * (1.0 - smoothstep(0.03, 0.08, pf)) * 0.0 + smoothstep(0.43, 0.48, sj) * (1.0 - smoothstep(0.03, 0.08, pf)));
+            sold = mix(sold, vec3(0.15, 0.14, 0.12), (1.0 - smoothstep(0.0, 0.012 + pf, abs(ed - 0.2))) * (1.0 - smoothstep(0.03, 0.08, pf)));
+            c = mix(c, sold, sb);
+            c *= mix(0.75, 1.0, smoothstep(0.0, 0.03 + pf, ed));
+          } else if (sty < 2.5) {
+            float rim = 1.0 - smoothstep(0.14 - pf, 0.14 + pf, ed);
+            c = mix(c, vec3(0.18, 0.125, 0.08) * (0.85 + 0.3 * vnoise(vec2(q.x + q.y, 0.0) * 1.3)), rim);
+            c *= mix(1.0, 0.6, (1.0 - smoothstep(0.0, 0.018 + pf, abs(ed - 0.14))) * near);
+            c *= mix(0.7, 1.0, smoothstep(0.0, 0.03 + pf, ed));
+          } else {
+            float rag = vnoise(q * 2.3 + 11.0) * 0.32 + vnoise(q * 7.0) * 0.08;
+            if (ed < rag) discard;
+          }
+        }
       } else if (k < 3.5) {
         c = mix(vec3(0.20, 0.13, 0.08), vec3(0.30, 0.21, 0.13), vnoise(vec2(q.x * 3.0, q.y * 30.0)));                 // sleepers round a raised bed
         c *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.012, abs(fract(q.y / 0.16) - 0.5) * 0.16));
@@ -219,6 +246,7 @@ export function createYards(placements) {
   });
   const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = true; mesh.receiveShadow = true;
   group.add(mesh);
+  if (patios.length) group.add(patioFurniture(patios));
 
   // shrubs: lumpy mounds, some in flower
   if (shrubs.length) {
@@ -274,6 +302,81 @@ export function createYards(placements) {
     li.castShadow = false; li.receiveShadow = true; li.frustumCulled = false;
     const near = new THREE.Group(); near.userData.cullDist = 110;
     near.add(...splitInstanced(li, 70)); group.add(near);
+  }
+  return group;
+}
+
+// what people leave out on a back patio: a teak table with chairs under a parasol, a black bistro set, a kettle grill
+// and a pair of Adirondack chairs. Each patio gets one set, turned to face the garden; the parasol canvas takes the
+// patio's own colour.
+function patioFurniture(patios) {
+  const group = new THREE.Group(); group.userData.cullDist = 160;
+  const mat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.0 }), {
+    frag: `diffuseColor.rgb *= 0.85 + 0.3 * vnoise(vWPos.xz * 9.0 + vWPos.y * 13.0); gAmbOcc = 0.8; gEnvOcc = 0.45;`, key: 'patiofurn' });
+  const chair = (mb, x, z, a, teak) => {
+    const c = Math.cos(a), s = Math.sin(a), P = (u, w) => [x + c * u - s * w, z + s * u + c * w];
+    if (teak) mb.set('color', 0.36, 0.24, 0.14); else mb.set('color', 0.05, 0.055, 0.06);
+    for (const [u, w] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) { const [px, pz] = P(u, w); mb.box(px, 0.22, pz, 0.04, 0.44, 0.04); }
+    for (let i = 0; i < 4; i++) { const [px, pz] = P(0, -0.18 + i * 0.12); mb.matrix(new THREE.Matrix4().makeRotationY(-a).setPosition(px, 0.45, pz)); mb.box(0, 0, 0, 0.46, 0.025, 0.09); mb.matrix(null); }
+    // the back rises behind the seat (away from the table), on two posts carried up from the back legs
+    for (const u of [-0.2, 0.2]) { const [px, pz] = P(u, -0.235); mb.matrix(new THREE.Matrix4().makeRotationY(-a).multiply(new THREE.Matrix4().makeRotationX(-0.16)).setPosition(px, 0.46, pz)); mb.box(0, 0.22, 0, 0.04, 0.46, 0.035); mb.matrix(null); }
+    for (let i = 0; i < 3; i++) { const [px, pz] = P(0, -0.25 - i * 0.022); mb.matrix(new THREE.Matrix4().makeRotationY(-a).multiply(new THREE.Matrix4().makeRotationX(-0.16)).setPosition(px, 0.6 + i * 0.13, pz)); mb.box(0, 0, 0, 0.44, 0.08, 0.022); mb.matrix(null); }
+  };
+  const sets = [
+    (mb) => {                                                                  // teak dining set
+      mb.set('color', 0.38, 0.25, 0.15);
+      for (let i = 0; i < 7; i++) mb.box(0, 0.74, -0.42 + i * 0.14, 1.5, 0.03, 0.12);
+      for (const [x, z] of [[-0.68, -0.4], [0.68, -0.4], [-0.68, 0.4], [0.68, 0.4]]) mb.box(x, 0.37, z, 0.06, 0.74, 0.06);
+      chair(mb, -0.4, -0.75, 0, true); chair(mb, 0.4, -0.75, 0, true); chair(mb, -0.4, 0.75, Math.PI, true); chair(mb, 0.4, 0.75, Math.PI, true);
+    },
+    (mb) => {                                                                  // black bistro set
+      mb.set('color', 0.05, 0.055, 0.06);
+      mb.lathe([[0.0, 0.72], [0.36, 0.72], [0.36, 0.74], [0.0, 0.745]], 18);
+      mb.tube([0, 0, 0], [0, 0.72, 0], 0.025, 6);
+      for (let i = 0; i < 3; i++) { const a = i / 3 * 6.283; mb.tube([0, 0.05, 0], [Math.cos(a) * 0.3, 0.0, Math.sin(a) * 0.3], 0.018, 5); }
+      chair(mb, 0, -0.65, 0, false); chair(mb, 0.1, 0.65, Math.PI + 0.3, false);
+    },
+    (mb) => {                                                                  // kettle grill and two Adirondack chairs
+      mb.set('color', 0.03, 0.03, 0.032);
+      mb.lathe([[0.0, 0.55], [0.22, 0.58], [0.29, 0.68], [0.3, 0.8], [0.29, 0.84], [0.25, 0.94], [0.15, 1.0], [0.0, 1.02]], 16, { cx: -0.9, cz: 0.2 });
+      for (let i = 0; i < 3; i++) { const a = i / 3 * 6.283 + 0.4; mb.tube([-0.9 + Math.cos(a) * 0.12, 0.6, 0.2 + Math.sin(a) * 0.12], [-0.9 + Math.cos(a) * 0.3, 0.0, 0.2 + Math.sin(a) * 0.3], 0.015, 5); }
+      for (const [x, a] of [[0.0, 0.2], [0.85, -0.25]]) {
+        const col = x ? [0.62, 0.62, 0.58] : [0.16, 0.30, 0.36];
+        mb.set('color', ...col);
+        mb.matrix(new THREE.Matrix4().makeRotationY(a).setPosition(x, 0, -0.1));
+        for (let i = 0; i < 5; i++) { mb.matrix(new THREE.Matrix4().makeRotationY(a).setPosition(x, 0, -0.1).multiply(new THREE.Matrix4().makeRotationX(0.12).setPosition(-0.26 + i * 0.13, 0.36, 0))); mb.box(0, 0, 0, 0.1, 0.025, 0.6); }
+        mb.matrix(new THREE.Matrix4().makeRotationY(a).setPosition(x, 0, -0.1));
+        for (const sx of [-0.36, 0.36]) { mb.box(sx, 0.3, -0.05, 0.04, 0.6, 0.04); mb.box(sx, 0.62, 0.05, 0.12, 0.025, 0.7); mb.box(sx, 0.2, 0.3, 0.04, 0.4, 0.04); }
+        for (let i = 0; i < 5; i++) { mb.matrix(new THREE.Matrix4().makeRotationY(a).setPosition(x, 0, -0.1).multiply(new THREE.Matrix4().makeRotationX(-0.42).setPosition(-0.24 + i * 0.12, 0.75, 0.38))); mb.box(0, 0, 0, 0.1, 0.8 - Math.abs(i - 2) * 0.08, 0.025); }
+        mb.matrix(null);
+      }
+    },
+  ];
+  const parasol = () => {
+    const mb = new MB({ color: 3 });
+    mb.set('color', 0.85, 0.85, 0.85);
+    mb.lathe([[0.0, 2.42], [0.5, 2.3], [1.0, 2.12], [1.35, 2.0], [1.35, 1.92]], 16);
+    mb.set('color', 0.55, 0.55, 0.52); mb.tube([0, 0, 0], [0, 2.45, 0], 0.022, 6); mb.lathe([[0.0, 0.0], [0.22, 0.0], [0.22, 0.06], [0.0, 0.07]], 12);
+    return mb.build();
+  };
+  const m = new THREE.Matrix4(), col = new THREE.Color();
+  sets.forEach((build, si) => {
+    const list = patios.filter((p) => p.set % 3 === si); if (!list.length) return;
+    const mb = new MB({ color: 3 }); build(mb);
+    const im = new THREE.InstancedMesh(mb.build(), mat, list.length);
+    list.forEach((p, i) => { m.makeRotationY(p.rot).setPosition(p.x, p.y, p.z); im.setMatrixAt(i, m); });
+    im.castShadow = true; im.receiveShadow = true;
+    group.add(...splitInstanced(im, 160));
+  });
+  // a parasol over most of the teak sets and some of the bistro sets
+  const under = patios.filter((p) => (p.set % 3 === 0 && p.c < 0.75) || (p.set % 3 === 1 && p.c < 0.35));
+  if (under.length) {
+    const CANVAS = [[0.86, 0.84, 0.76], [0.20, 0.36, 0.30], [0.62, 0.16, 0.12], [0.18, 0.26, 0.44], [0.80, 0.62, 0.24]];
+    const pm = new THREE.InstancedMesh(parasol(), patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), {
+      frag: `diffuseColor.rgb *= 0.9 + 0.2 * vnoise(vWPos.xz * 3.0); gAmbOcc = 0.85;`, key: 'parasol' }), under.length);
+    under.forEach((p, i) => { m.makeRotationY(p.rot).setPosition(p.x, p.y, p.z); pm.setMatrixAt(i, m); const k = CANVAS[Math.floor(p.c * 97) % CANVAS.length]; pm.setColorAt(i, col.setRGB(k[0], k[1], k[2])); });
+    pm.castShadow = true; pm.receiveShadow = true;
+    group.add(...splitInstanced(pm, 160));
   }
   return group;
 }

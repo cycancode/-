@@ -328,7 +328,9 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       // puddles gather toward the gutters
       // (and in the wheel ruts; the crown of the road sheds water, so standing water never spans the carriageway, and
       // its edges are ragged rather than one smooth outline: a whole-road mirror read as a white sheet at a low angle)
-      pud = smoothstep(0.60, 0.68, fbm(p * 0.09 + 12.0) + 0.22 * smoothstep(4.5, 7.8, al) + 0.10 * track + 0.07 * (vnoise(p * 0.9 + 4.0) - 0.5)) * (1.0 - paint * 0.5);
+      // (the crown sheds water: the middle of the carriageway holds the fewest; and paint stands proud of the film,
+      // so the crossings and lines still read through a wet road)
+      pud = smoothstep(0.65, 0.73, fbm(p * 0.09 + 12.0) + 0.17 * smoothstep(4.5, 7.8, al) + 0.10 * track + 0.07 * (vnoise(p * 0.9 + 4.0) - 0.5) - 0.07 * smoothstep(3.0, 0.5, al)) * (1.0 - paint * 0.85);
       wetAmt = 1.0;
     } else {
       // ---------- sidewalk ----------

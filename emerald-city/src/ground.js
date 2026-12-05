@@ -333,6 +333,9 @@ float busOnly(vec2 uv){
         float busScuff = smoothstep(0.6, 0.8, vnoise(p * vec2(1.2, 0.12) + 21.0));
         float busWorn = 0.12 + 0.38 * busAge + 0.65 * tyre + 0.7 * busChip + 0.3 * busScuff + 0.3 * oil;
         vec3 busC = vec3(0.125, 0.030, 0.024) * (0.88 + 0.24 * n2) * (0.7 + 0.6 * agg);
+        // at night the street is lit by sodium lamps, a narrow band of yellow-orange: under it colours lose most of their
+        // saturation, and the red lanes read as dark rust, not (as they did) strips of red neon down the road
+        busC = mix(busC, vec3(dot(busC, vec3(0.3, 0.59, 0.11))) * 1.4, 0.5 * uNight) * mix(1.0, 0.8, uNight);
         col = mix(col, busC, bus * (0.95 - 0.8 * clamp(busWorn, 0.0, 1.0)));
         // BUS ONLY laid in white a little way into each block, facing the traffic on that side (right-hand traffic: the
         // lane west of the crown runs north, +z)

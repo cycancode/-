@@ -576,7 +576,10 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     bool faceX = abs(gNb.x) > abs(gNb.z);                 // a wall facing east or west runs along z
     float alongA = faceX ? p.y : p.x;
     float rn = vnoise(vec2(alongA * 0.5, vWPos.y * 0.8));
-    float rk = resid * smoothstep(0.86, 0.81, gNb.y + 0.06 * rn) * (1.0 - kerryLawn * smoothstep(15.0, 16.0, dRoad));   // Kerry's own banks are lawn
+    // the wall stops at a line, not over a band: blending stone into lawn across the whole change of slope smeared the
+    // top courses into a grey-green blur. Cut it at one slope, a pixel wide (the spill fringe below dresses the edge)
+    float rkV = gNb.y + 0.06 * rn, rkW = fwidth(rkV) + 0.002;
+    float rk = resid * (1.0 - smoothstep(0.838 - rkW, 0.838 + rkW, rkV)) * (1.0 - kerryLawn * smoothstep(15.0, 16.0, dRoad));   // Kerry's own banks are lawn
     if (rk > 0.0) {
       vec2 rq = vec2(alongA, vWPos.y * 1.2) / 1.1;
       vec2 ri = floor(rq), rf = fract(rq);

@@ -189,7 +189,9 @@ export function rainierHeight(px, pz) {
   h += 0.035 * Math.exp(-((px - 500) ** 2 + (pz + 300) ** 2) / (420 * 420));
   h += 0.028 * Math.exp(-((px + 620) ** 2 + (pz - 250) ** 2) / (380 * 380));
   const flank = smoothstep(0.03, 0.14, r) * (1 - smoothstep(0.45, 0.95, r));
-  const rad = ridged(th * 2.6 + 5, r * 2.2 + 1, 4) - 0.45;
+  // (laid in polar coordinates its ridges were 2.3 times longer down the slope than across, at every octave, so
+  // the cone read as wax run down a candle: about as long as wide now, the larger ridges still radiate from the top)
+  const rad = ridged(th * 2.6 + 5, r * 4.2 + 1, 4) - 0.45;
   h += rad * 0.17 * flank;
   h += (ridged(px * 0.00055 + 9, pz * 0.00055 + 3, 5) - 0.5) * 0.085 * flank;
   // cleavers: sharp rock ridges radiating from the summit, with glacier troughs between them

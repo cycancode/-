@@ -284,7 +284,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
         // aggregate pokes through it, scuffed in long patches, and darkened by grime from the traffic lane beside it
         float bikeWorn = smoothstep(0.42, 0.75, vnoise(p * vec2(0.5, 0.06) + 33.0)) * 0.7 + exp(-pow((al - 6.35) / 0.16, 2.0)) * 0.5
           + smoothstep(0.5, 0.8, agg + 0.6 * (vnoise(p * 2.3 + 9.0) - 0.5)) * 0.8 * smoothstep(80.0, 15.0, camD);
-        vec3 bikeC = vec3(0.04, 0.175, 0.085) * (0.75 + 0.45 * n2) * (0.6 + 0.8 * agg) * mix(0.75, 1.0, smoothstep(5.6, 6.0, al));
+        vec3 bikeC = vec3(0.036, 0.132, 0.072) * (0.75 + 0.45 * n2) * (0.6 + 0.8 * agg) * mix(0.75, 1.0, smoothstep(5.6, 6.0, al));
         col = mix(col, bikeC, bikeL * (0.92 - 0.62 * clamp(bikeWorn, 0.0, 1.0)) * (0.7 + 0.3 * wear));
         paint = max(paint, aaStripe(al - 5.5, 0.06) * step(1.5, kAve) * step(kAve, 2.5) * step(lat, 0.0));
         // and every block or so the white bicycle stencil with an arrow, lying along the lane

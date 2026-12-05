@@ -192,7 +192,12 @@ export function createWildwood(crownMaterial, geos) {
       const gx = (hAt(px + 5, pz) - hAt(px - 5, pz)) / 10, gz = (hAt(px, pz + 5) - hAt(px, pz - 5)) / 10;
       const t = treeAt(px, pz, R, hAt(px, pz), 1 / Math.sqrt(1 + gx * gx + gz * gz));
       if (!t) continue;
-      const s = t.con ? (1.75 + R() * 0.8) * t.k : (1.3 + R() * 0.5) * t.k;
+      // a wild stand is not a plantation: trees crowd into groves and leave glades between them, and among the
+      // canopy trees stand the odd old veteran half as big again and young ones coming up underneath
+      const grove = vnoise(px * 0.022 + 5, pz * 0.022 + 5) * 0.7 + vnoise(px * 0.08 + 9, pz * 0.08 + 9) * 0.3;
+      if (R() > 0.5 + 0.9 * grove) continue;
+      const ra = R(), age = ra < 0.06 ? 1.45 + 0.35 * R() : ra < 0.2 ? 0.5 + 0.25 * R() : 0.85 + 0.3 * R();
+      const s = (t.con ? (1.75 + R() * 0.8) * t.k : (1.3 + R() * 0.5) * t.k) * age;
       out.push(px, t.y - 0.4, pz, s * (t.con ? 0.72 : 1) * (0.9 + R() * 0.2), s, R() * 6.283, t.c[0], t.c[1], t.c[2], t.con ? 0 : 1);
     }
     return new Float32Array(out);

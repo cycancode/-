@@ -83,7 +83,102 @@ export function lotFree(x, z) {
   const fx = fr(wx / 20) - 0.5, fz = fr((wz - 12) / 24) - 0.5;
   return !(Math.abs(fx) < 0.40 && Math.abs(fz) < 0.38);
 }
+// --- hamlets out in the lowland toward Rainier: a main street, a few cross streets, houses either side in a
+// clearing cut from the forest. The rule is shared with the ground shader (ground.js, rural block), which paints
+// the clearing and the streets; the houses are built here. One candidate per 1800 m cell.
+const HAM = 1800;
+export function hamletOf(cx, cz) {
+  if (hash21(cx + 501, cz + 501) >= 0.35) return null;
+  const x = (cx + 0.5 + (hash21(cx + 503, cz + 503) - 0.5) * 0.4) * HAM, z = (cz + 0.5 + (hash21(cx + 509, cz + 509) - 0.5) * 0.4) * HAM;
+  if (Math.hypot(x - 400, z - 500) < 4300 || Math.hypot(x - 7000, (z - 700) * 0.5) < 4200) return null;
+  if (fbm3(x * 0.0019 + 70, z * 0.0019 + 70) < 0.27) return null;
+  const a = hash21(cx + 521, cz + 521) * Math.PI;
+  return { x, z, dx: Math.cos(a), dz: Math.sin(a), a, L: 200 + 160 * hash21(cx + 523, cz + 523) };
+}
+/** distance from (x, z) to the nearest hamlet's main street (capsule), or Infinity */
+export function hamletD(x, z) {
+  const t = hamletOf(Math.floor(x / HAM), Math.floor(z / HAM)); if (!t) return Infinity;
+  const px = x - t.x, pz = z - t.z, al = px * t.dx + pz * t.dz, ac = -px * t.dz + pz * t.dx;
+  const alc = Math.max(-t.L, Math.min(t.L, al));
+  return Math.hypot(al - alc, ac);
+}
+export const HAMLET_GLSL = /* glsl */ `
+float hamletMask(vec2 p, out float street, out float hgtOk) {
+  street = 0.0; hgtOk = 0.0;
+  vec2 tc = floor(p / ${HAM.toFixed(1)});
+  if (hash21(tc + 501.0) >= 0.35) return 0.0;
+  vec2 cen = (tc + 0.5 + (vec2(hash21(tc + 503.0), hash21(tc + 509.0)) - 0.5) * 0.4) * ${HAM.toFixed(1)};
+  if (length(cen - vec2(400.0, 500.0)) < 4300.0 || length((cen - vec2(7000.0, 700.0)) * vec2(1.0, 0.5)) < 4200.0) return 0.0;
+  if (fbm3(cen * 0.0019 + 70.0) < 0.27) return 0.0;
+  float a = hash21(tc + 521.0) * 3.14159265, L = 200.0 + 160.0 * hash21(tc + 523.0);
+  vec2 dir = vec2(cos(a), sin(a)), d = p - cen;
+  float al = dot(d, dir), ac = dot(d, vec2(-dir.y, dir.x));
+  float dS = length(vec2(al - clamp(al, -L, L), ac));
+  float mpx = fwidth(p.x) + fwidth(p.y) + 1e-3;
+  float kk = clamp(floor(al / 90.0 + 0.5), -floor(L / 90.0), floor(L / 90.0));
+  float main = lineAA(abs(ac), 4.0, mpx) * step(abs(al), L + 40.0);
+  float cross = lineAA(abs(al - kk * 90.0), 3.2, mpx) * step(abs(ac), 60.0);
+  street = max(main, cross);
+  return 1.0 - smoothstep(48.0, 72.0, dS + (vnoise(p * 0.02 + tc) - 0.5) * 30.0);
+}`;
+function hamletHouses() {
+  const out = [];
+  for (let cz = Math.floor(-6000 / HAM); cz <= Math.floor(16000 / HAM); cz++) for (let cx = Math.floor(-12000 / HAM); cx <= Math.floor(14000 / HAM); cx++) {
+    const t = hamletOf(cx, cz); if (!t) continue;
+    const h0 = H(t.x, t.z); if (h0 < 5 || h0 > 150) continue;
+    let s = Math.floor(hash21(cx + 7, cz + 7) * 1e6) + 1; const R = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
+    const put = (al, ac, faceA) => {
+      const x = t.x + t.dx * al - t.dz * ac, z = t.z + t.dz * al + t.dx * ac, y = H(x, z);
+      if (y < 4 || y > 160 || Math.abs(y - h0) > 25) return;
+      if (fbm3(x * 0.0019 + 70, z * 0.0019 + 70) < 0.25) return;
+      const w = 9 + R() * 5, d = 7.5 + R() * 3.5, h = R() < 0.3 ? 5.6 : 3.2 + R() * 0.6;
+      const sid = [[0.78, 0.76, 0.70], [0.62, 0.66, 0.68], [0.70, 0.62, 0.50], [0.50, 0.56, 0.50], [0.80, 0.74, 0.60], [0.55, 0.45, 0.38]][Math.floor(R() * 6)];
+      const rf = [[0.16, 0.16, 0.17], [0.22, 0.17, 0.14], [0.14, 0.18, 0.16], [0.28, 0.26, 0.24]][Math.floor(R() * 4)];
+      out.push({ x, y: y - 0.3, z, w, d, h, rot: -faceA, sid, rf, rh: 1.8 + R() * 1.6 });
+    };
+    for (let al = -t.L + 10; al <= t.L - 10; al += 19) {
+      const kk = Math.max(-Math.floor(t.L / 90), Math.min(Math.floor(t.L / 90), Math.round(al / 90)));
+      if (Math.abs(al - kk * 90) < 12) continue;
+      for (const side of [-1, 1]) if (R() < 0.85) put(al + (R() - 0.5) * 3, side * (13.5 + R() * 4), t.a);
+    }
+    for (let kk = -Math.floor(t.L / 90); kk <= Math.floor(t.L / 90); kk++) for (const side of [-1, 1]) for (let ac = 22; ac < 58; ac += 17) for (const sd of [-1, 1]) {
+      if (R() < 0.75) put(kk * 90 + sd * (12.5 + R() * 3), side * ac, t.a + Math.PI / 2);
+    }
+  }
+  return out;
+}
+function gableGeometry() {
+  // unit gable roof: ridge along x at y = 1, eaves at y = 0, z from -0.5 to 0.5
+  const P = [-0.5, 0, -0.5, 0.5, 0, -0.5, 0.5, 1, 0, -0.5, 1, 0,   -0.5, 1, 0, 0.5, 1, 0, 0.5, 0, 0.5, -0.5, 0, 0.5,   -0.5, 0, 0.5, -0.5, 1, 0, -0.5, 0, -0.5,   0.5, 0, -0.5, 0.5, 1, 0, 0.5, 0, 0.5];
+  const I = [0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13];
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I);
+  const n = g.toNonIndexed(); n.computeVertexNormals(); return n;
+}
+function createHamlets() {
+  const list = hamletHouses(), g = new THREE.Group(); if (!list.length) return g;
+  const walls = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), {
+    frag: /* glsl */ `
+      // windows: a dark pane every few metres along the wall, a band at each storey; a porch light now and then at night
+      vec3 hn = normalize(vWNrm); float sideH = 1.0 - step(0.5, abs(hn.y));
+      float alH = dot(vWPos.xz, normalize(vec2(-hn.z, hn.x) + 1e-5)), hyH = fract(vWPos.y / 2.8);
+      float win = step(0.55, fract(alH / 3.2)) * step(0.35, hyH) * step(hyH, 0.8) * sideH * (1.0 - smoothstep(0.4, 1.2, fwidth(alH)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.06, 0.07), win);
+      totalEmissiveRadiance += vec3(1.0, 0.75, 0.45) * win * uNight * 0.5 * step(0.55, hash21(floor(vWPos.xz / 3.2)));
+      gAmbOcc = 0.85;`, key: 'hamletwall' }), list.length);
+  const roofs = new THREE.InstancedMesh(gableGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), list.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sv = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
+  list.forEach((hs, i) => {
+    q.setFromAxisAngle(up, hs.rot);
+    walls.setMatrixAt(i, m.compose(v.set(hs.x, hs.y, hs.z), q, sv.set(hs.w, hs.h, hs.d))); walls.setColorAt(i, c.setRGB(...hs.sid));
+    roofs.setMatrixAt(i, m.compose(v.set(hs.x, hs.y + hs.h, hs.z), q, sv.set(hs.w + 0.9, hs.rh, hs.d + 0.9))); roofs.setColorAt(i, c.setRGB(...hs.rf));
+  });
+  for (const mm of [walls, roofs]) { mm.castShadow = true; mm.receiveShadow = true; mm.computeBoundingSphere(); }
+  g.add(walls, roofs); g.userData.count = list.length;
+  return g;
+}
+
 export function suburbFree(x, z, H) {
+  if (hamletD(x, z) < 75) return false;              // the hamlets' clearings
   const dC = Math.hypot(x - 400, z - 500), hgt = H(x, z);
   const urban = sstep(5600, 2300, dC + 1500 * (fbm3(x * 0.0006 + 5, z * 0.0006 + 5) - 0.5)) * sstep(260, 110, hgt) * sstep(1.5, 4.5, hgt);
   if (urban < 0.3) return true;
@@ -560,7 +655,7 @@ export function createSuburbs() {
   group.add(...inst(gableEndGeometry(), endMat, pitched.map((g) => ({ ...g, col: g.sid }))));
   group.add(...wallParts, ...inst(roofGeometry(false), roofMat, pitched), ...inst(roofGeometry(true), roofMat, flatG), ...inst(hipGeometry(), roofMat, hips),
     ...inst(boxGeo, plainMat, chims), ...inst(boxGeo, roofMat, porchRoofs), ...inst(boxGeo, plainMat, posts));
-  group.add(createBellevue());
+  group.add(createBellevue(), createHamlets());
   group.userData.parts = { bodies: bodies.length, gables: gables.length, hips: hips.length, chims: chims.length, porches: porchRoofs.length, dormers: dormers.length };
   return group;
 }

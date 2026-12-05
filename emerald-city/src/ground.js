@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { H, WORLD_GLSL, SHOPS } from './world.js';
 import { approachGLSL } from './bridges.js';
+import { HAMLET_GLSL } from './suburbs.js';
 import { patch } from './atmosphere.js';
 import { carU } from './car.js';
 
@@ -154,7 +155,7 @@ vec2 lampVecOn(vec2 q, vec2 o, bool aveOnly, bool stOnly){
 }
 vec2 lampVec(vec2 q){ return lampVecOn(q, q, false, false); }
 float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
-`,
+` + HAMLET_GLSL,
     frag: /* glsl */ `
 {
   vec2 p = vWPos.xz;
@@ -749,6 +750,18 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       float rk = rural * smoothstep(0.88, 0.95, normalize(vWNrm).y);                                // not up a steep slope
       forest = mix(forest, vec3(0.085, 0.10, 0.05), verge * rk * 0.7);
       forest = mix(forest, gravel, max(road1, road2) * rk);
+      // a hamlet (suburbs.js hamletOf, which builds its houses): a clearing of yards and lawns, asphalt streets
+      float hStreet, hOk;
+      float hClear = hamletMask(p, hStreet, hOk) * rural * smoothstep(170.0, 140.0, hgt) * smoothstep(3.0, 6.0, hgt);
+      if (hClear > 0.0) {
+        vec3 yard = mix(vec3(0.045, 0.075, 0.028), vec3(0.075, 0.10, 0.04), vnoise(p * 0.08)) * (0.8 + 0.4 * vnoise(p * 0.6 + 9.0));
+        // garden trees and hedges: dark crowns dotted through the yards
+        float crown = smoothstep(0.62, 0.74, vnoise(p * 0.11 + 31.0) * 0.6 + vnoise(p * 0.45 + 7.0) * 0.4);
+        yard = mix(yard, vec3(0.018, 0.04, 0.02), crown * 0.85);
+        yard = mix(yard, vec3(0.13, 0.12, 0.09), smoothstep(0.7, 0.85, vnoise(p * 0.15 + 4.0)) * 0.6);      // gravel drives, bare patches
+        forest = mix(forest, yard, hClear);
+        forest = mix(forest, vec3(0.075, 0.075, 0.078) * (0.85 + 0.3 * vnoise(p * 0.3)), hStreet * hClear);
+      }
     }
     // lakes: only in level valley floors, hundreds of metres across rather than kilometres, with a muddy shore
     float lakeF = fbm3(p * 0.0019 + 70.0) + (vnoise(p * 0.02) - 0.5) * 0.012;

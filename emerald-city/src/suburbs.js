@@ -662,7 +662,13 @@ function createBellevue() {
       vec3 frameC = mix(vec3(0.30, 0.31, 0.33), diffuseColor.rgb * 1.2, stoneT) * (0.8 + 0.4 * faceId);
       vec3 glassC = mix(diffuseColor.rgb, vec3(0.08, 0.10, 0.12), stoneT) * (0.24 + 0.16 * faceId);
       float wid = hash21(vec2(floor(along / bayW / 3.0), floor(hy / 3.9)) + twId * 91.0);
-      float lit = step(0.5, wid) * uNight;
+      // a lit office: warm or fluorescent-cool, each window its own brightness, brightest under the ceiling lights and
+      // falling off toward the sill, some with blinds half down (never flat white slabs)
+      float lit = step(0.62, wid) * uNight;
+      float wB = 0.45 + 0.55 * hash21(vec2(floor(along / bayW), floor(hy / 3.9)) + 7.0);
+      vec3 wC = mix(vec3(1.0, 0.80, 0.55), vec3(0.85, 0.92, 1.0), step(0.7, hash21(vec2(floor(along / bayW / 3.0), floor(hy / 7.8)) + 3.0)));
+      float blind = step(0.75, hash21(vec2(floor(along / bayW), floor(hy / 3.9)) + 19.0));
+      float wGrad = mix(0.55, 1.0, smoothstep(0.0, 0.75, fh)) * (1.0 - blind * step(0.45, fh) * 0.7);
       vec3 face = mix(glassC, frameC, frame);
       face = mix(face, vec3(0.16, 0.165, 0.17) * (0.7 + 0.5 * twId), crown);
       face = mix(face, vec3(0.06, 0.065, 0.07), podium * 0.8);
@@ -673,12 +679,12 @@ function createBellevue() {
       // so the tower reads as dark glass with patches of lit floors, never a uniformly glowing slab
       float office = hash21(vec2(floor(along / (bayW * 7.0)), floor(hy / 7.8)) + twId * 53.0);
       float farLit = smoothstep(0.45, 0.8, office) * 0.55 + 0.04;
-      totalEmissiveRadiance += vec3(1.0, 0.86, 0.62) * mix(lit, farLit * uNight, 1.0 - k) * glassK * 0.9;
-      totalEmissiveRadiance += vec3(1.0, 0.82, 0.55) * podium * side * uNight * 0.8;
-      totalEmissiveRadiance += vec3(0.9, 0.95, 1.0) * crown * side * uNight * step(0.6, twId) * 0.5 * step(0.5, fract(along / 6.0));
+      totalEmissiveRadiance += mix(wC * wB * wGrad * 0.42, vec3(1.0, 0.86, 0.62) * 0.75, 1.0 - k) * mix(lit, farLit * uNight, 1.0 - k) * glassK;
+      totalEmissiveRadiance += vec3(1.0, 0.82, 0.55) * podium * side * uNight * 0.32 * (1.0 - frame) * step(0.5, fh + 0.3);       // shop and lobby glazing, not a glowing plinth
+      totalEmissiveRadiance += vec3(0.9, 0.95, 1.0) * crown * side * uNight * step(0.6, twId) * 0.18 * step(0.5, fract(along / 6.0)) * step(60.0, vTh);
       roughnessFactor = mix(0.9, mix(0.25, 0.8, frame), side);
       gAmbOcc = 0.9; gEnvOcc = 0.4;`,
-    key: 'bellevue2',
+    key: 'bellevue3',
   });
   const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mat, items.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sv = new THREE.Vector3(), c = new THREE.Color();
@@ -688,4 +694,5 @@ function createBellevue() {
   return im;
 }
 
+export { bellevueR };
 export { drivePt as subDrivePt, warp as subWarp, hash21 as subHash21, fbm3 as subFbm3, sstep as subStep, inGrid as subInGrid };

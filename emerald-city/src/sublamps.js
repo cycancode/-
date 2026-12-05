@@ -8,12 +8,18 @@ import { patch } from './atmosphere.js';
 import { MB, splitInstanced } from './util.js';
 import { groundMeshH } from './ground.js';
 import { nearBridge } from './bridges.js';
-import { subWarp, subHash21, subFbm3, subStep, subInGrid } from './suburbs.js';
+import { subWarp, subHash21, subFbm3, subStep, subInGrid, bellevueR } from './suburbs.js';
 
 const md = (a, n) => ((a % n) + n) % n;
 
-function placements(maxR = 4200) {
-  const cx = 400, cz = 500, out = [];
+function placements() {
+  const out = [];
+  gen(400, 500, 4200, null, out);
+  // downtown Bellevue's streets (suburbs.js createBellevue), beyond the suburbs' reach
+  gen(6150, 1150, 900, (x, z) => bellevueR(x, z) < 660, out);
+  return out;
+}
+function gen(cx, cz, maxR, keep, out) {
   const urbanAt = (x, z) => {
     const hgt = H(x, z);
     return subStep(5600, 2300, Math.hypot(x - cx, z - cz) + 1500 * (subFbm3(x * 0.0006 + 5, z * 0.0006 + 5) - 0.5)) * subStep(260, 110, hgt) * subStep(1.5, 4.5, hgt);
@@ -33,7 +39,7 @@ function placements(maxR = 4200) {
         const fixed = k * 40 + 20, u = solve(alongX, i * pitch, fixed); if (u === null) continue;     // the shader's pools: 20 m off the 40 m lattice
         const x = alongX ? u : fixed, z = alongX ? fixed : u;
         if ((x - cx) ** 2 + (z - cz) ** 2 > maxR * maxR) continue;
-        if (subInGrid(x, z) || nearBridge(x, z, 40) || urbanAt(x, z) < 0.65) continue;
+        if (subInGrid(x, z) || nearBridge(x, z, 40) || (keep ? !keep(x, z) : urbanAt(x, z) < 0.65)) continue;
         // not in a crossing: the cross street's centre must be well away
         const [wx, wz] = subWarp(x, z);
         const cross = alongX ? 60 - Math.abs(md(wz, 120) - 60) : 50 - Math.abs(md(wx, 100) - 50);

@@ -6,10 +6,11 @@ import { patch } from './atmosphere.js';
 import { MB } from './util.js';
 import { groundMeshH } from './ground.js';
 import { nearBridge } from './bridges.js';
-import { subWarp, subHash21, subFbm3, subStep, subInGrid, subDrivePt, suburbPlacements } from './suburbs.js';
+import { subWarp, subHash21, subFbm3, subStep, subInGrid, subDrivePt, suburbPlacements, bellevueR } from './suburbs.js';
 import { instancedCarGLB, hasCarAsset } from './car.js';
 
 const ST_Z0 = -960;
+const md = (a, n) => ((a % n) + n) % n;
 const PAINT = [0x0d0f12, 0x15171a, 0xb9bcc0, 0xd8d9d6, 0x8a8d90, 0x5b6066, 0x7a1414, 0x10284a, 0x1d3a2c, 0x6f6a5c, 0xc8c2b0, 0x23425e, 0x30343a, 0xe8e8e6];
 
 function placements(maxR = 3200) {
@@ -57,6 +58,39 @@ function placements(maxR = 3200) {
         const r = h21(x * 0.37 + 5, z * 0.71 + 9); if (r > 0.6) continue;
         // nose toward the aisle (outer side of the inner row, inner side of the outer row)
         out.push({ x, z, y: groundMeshH(x, z), rot: Math.PI / 2, flip: (side === 5) === (sgn > 0), col: PAINT[Math.floor(h21(x + 9, z + 2) * PAINT.length)] });
+      }
+    }
+  }
+  // downtown Bellevue: cars parallel-parked along both kerbs of its streets (suburbs.js createBellevue), nose to
+  // tail with gaps, clear of the crossings. A street runs along a warped grid line; solve back to the world
+  {
+    const bx0 = 6150, bz0 = 1150, R = 900;
+    const solve = (alongX, target, fixed) => {
+      let u = target;
+      for (let it = 0; it < 8; it++) { const w = alongX ? subWarp(u, fixed) : subWarp(fixed, u); u += target - (alongX ? w[0] : w[1]); }
+      const w = alongX ? subWarp(u, fixed) : subWarp(fixed, u);
+      return Math.abs((alongX ? w[0] : w[1]) - target) < 0.3 ? u : null;
+    };
+    for (const alongX of [true, false]) {
+      const pitch = alongX ? 100 : 120, off = alongX ? 0 : ST_Z0;
+      for (let i = Math.floor(((alongX ? bx0 : bz0) - R - 200 - off) / pitch); i * pitch + off < (alongX ? bx0 : bz0) + R + 200; i++) {
+        for (const side of [-1, 1]) {
+          let k0 = Math.floor(((alongX ? bz0 : bx0) - R) / 6.3);
+          for (let k = k0; k * 6.3 < (alongX ? bz0 : bx0) + R; k++) {
+            const fixed = k * 6.3 + (side > 0 ? 2.1 : 0), u = solve(alongX, i * pitch + off, fixed); if (u === null) continue;
+            const x = alongX ? u : fixed, z = alongX ? fixed : u;
+            if (bellevueR(x, z) > 640) continue;
+            if (subHash21(k * 1.3 + i * 7.1, side * 5 + (alongX ? 0 : 40)) > 0.58) continue;
+            const [wx, wz] = subWarp(x, z);
+            const cross = alongX ? 60 - Math.abs(md(wz - ST_Z0, 120) - 60) : 50 - Math.abs(md(wx, 100) - 50);
+            if (cross < 13) continue;
+            const u2 = solve(alongX, i * pitch + off, fixed + 2); if (u2 === null) continue;
+            let tx = alongX ? u2 - u : 2, tz = alongX ? 2 : u2 - u; const tl = Math.hypot(tx, tz); tx /= tl; tz /= tl;
+            const px = x + tz * side * 3.9, pz = z - tx * side * 3.9;
+            if (H(px, pz) < 3) continue;
+            out.push({ x: px, z: pz, y: groundMeshH(px, pz), rot: Math.atan2(tx, tz), flip: side < 0, col: PAINT[Math.floor(subHash21(k + 9, i * 3 + side) * PAINT.length)] });
+          }
+        }
       }
     }
   }

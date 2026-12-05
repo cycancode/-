@@ -869,8 +869,24 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
         urban *= 1.0 - steepK;                          // no street lights up a cliff at night either
       }
     }
+    // across the Sound the far shore is a pale thread of beach and bulkhead under the dark trees, with houses strung
+    // along it: the beach band holds about a pixel at any distance instead of vanishing below one, and the cottages
+    // and their lawns crowd the first few dozen metres up from the water
+    float farS = clamp(mpp * 0.5, 0.0, 22.0) * step(2500.0, length(p - vec2(400.0, 500.0)));
     vec3 shore = mix(vec3(0.16, 0.15, 0.13), vec3(0.08, 0.085, 0.08), n1);
-    col = mix(shore, col, smoothstep(1.0, 5.0, hgt));
+    shore = mix(shore, vec3(0.30, 0.28, 0.24), smoothstep(4.0, 12.0, farS) * 0.7);
+    {
+      vec2 hc = floor(p / vec2(26.0, 26.0));
+      float hsh = hash21(hc + 91.0);
+      float band = smoothstep(2.0, 6.0, hgt) * (1.0 - smoothstep(30.0, 60.0, hgt)) * step(2500.0, length(p - vec2(400.0, 500.0))) * (1.0 - urban);
+      // far off a cell-by-cell pattern only aliases: blend over to the smooth density of houses (strung in hamlets)
+      float dens = smoothstep(0.42, 0.72, vnoise(p * 0.0065 + 13.0)) * smoothstep(0.5, 0.7, fbm3(p * 0.0008 + 13.0) + 0.2);
+      float home = mix(step(0.55, hsh), 0.55, smoothstep(6.0, 18.0, mpp)) * band * dens;
+      // sub-pixel at range: the average of white siding, roofs and clearing, a lighter, warmer speckle
+      vec3 homeC = mix(vec3(0.22, 0.21, 0.19), vec3(0.32, 0.30, 0.27), hash21(hc + 7.0));
+      col = mix(col, homeC, home * smoothstep(3.0, 12.0, mpp) * 0.75);
+    }
+    col = mix(shore, col, smoothstep(1.0, 5.0 + farS, hgt));
     col = mix(vec3(0.02, 0.04, 0.045), col, smoothstep(-6.0, 0.5, hgt));
     // the waterfront promenade: stone pavers in a running bond, darker bands every few metres
     float prom = step(p.x, -11.4) * smoothstep(-36.5, -35.5, p.x) * step(-1012.0, p.y) * step(p.y, 1740.0) * smoothstep(1.0, 2.0, hgt);

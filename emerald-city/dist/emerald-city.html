@@ -5851,6 +5851,54 @@ float busOnly(vec2 uv){
     // country seen from altitude: valleys of pasture, clear-cuts, darker stands, lakes
     float macroN = fbm3(p * 0.00035 + 2.0), patchN = fbm3(p * 0.0013 + 11.0);
     forest *= 0.72 + 0.6 * macroN;
+    // the forest floor, close in: needle duff and moss carpets under the stands, sword fern in clumps, the odd fallen log
+    // furred with moss, all in the dapple of the crowns overhead (from further off the stand's own tone is all that
+    // reads; the openings, roads, fields and hamlets painted below cover it where they are)
+    float floorK = (1.0 - smoothstep(110.0, 280.0, camD)) * step(3250.0, length(p - vec2(400.0, 500.0)));
+    if (floorK > 0.01) {
+      float fpx = fwidth(p.x) + fwidth(p.y);
+      vec3 duff = mix(vec3(0.060, 0.045, 0.030), vec3(0.040, 0.052, 0.024), smoothstep(0.35, 0.65, vnoise(p * 0.18 + 3.0)));
+      duff *= 0.75 + 0.5 * vnoise(p * 1.7) * (1.0 - smoothstep(0.4, 1.2, fpx)) + 0.25 * smoothstep(0.4, 1.2, fpx);
+      duff = mix(duff, vec3(0.036, 0.068, 0.018) * (0.8 + 0.4 * vnoise(p * 3.0)), smoothstep(0.55, 0.75, vnoise(p * 0.07 + 9.0)) * 0.8);
+      // sword fern: clumps a metre or two across on a jittered grid, each a rosette of arching fronds, thick in the damp
+      // patches and sparse on the drier ground
+      // (each clump kept well inside its cell, shade and all, so no clump is ever cut off square at a cell edge)
+      vec2 fq = p / 4.0, fi = floor(fq), fo = hash22(fi + 41.0);
+      vec2 fd = (fract(fq) - 0.38 - 0.24 * fo) * 4.0;
+      float frr = length(fd), fRad = 0.8 + 0.5 * hash21(fi + 43.0);
+      // a rosette of a dozen or so narrow fronds, each its own length, arching out from the crown
+      float nF = floor(7.0 + 6.0 * hash21(fi + 51.0)), fa = atan(fd.y, fd.x) + hash21(fi + 47.0) * 6.28;
+      float fidx = floor(fa / 6.28318 * nF + 0.5);
+      float flen = 0.6 + 0.4 * hash21(fi + fidx * 3.7 + 53.0);
+      float lobe = pow(abs(cos(fa * nF * 0.5)), 1.4);
+      float fronds = mix(0.25 + 0.75 * lobe * flen, 0.7, smoothstep(0.06, 0.25, fpx));
+      float fern = (1.0 - smoothstep(0.0, 0.12 + fpx, frr / fRad - fronds)) * step(hash21(fi + 45.0), 0.2 + 0.55 * smoothstep(0.3, 0.65, vnoise(p * 0.05 + 21.0)));
+      fern *= smoothstep(0.0, 0.15, frr);
+      vec3 fernC = mix(vec3(0.026, 0.058, 0.018), vec3(0.058, 0.105, 0.030), smoothstep(0.1, 1.0, frr / fRad)) * (0.8 + 0.4 * hash21(fi + 49.0)) * (0.85 + 0.3 * vnoise(p * 9.0));
+      vec3 floorC = mix(duff, fernC, fern * 0.95);
+      floorC *= 1.0 - 0.3 * (1.0 - smoothstep(fRad * 0.4, fRad * 1.15, frr)) * (1.0 - fern) * step(hash21(fi + 45.0), 0.6);   // the shade under each clump
+      // fallen logs: one in three 14 m cells, lying any which way, grey bark furred green along the top
+      vec2 li = floor(p / 14.0);
+      float lh = hash21(li + 61.0);
+      if (lh < 0.45) {
+        vec2 lc = (li + 0.2 + 0.6 * hash22(li + 63.0)) * 14.0;
+        float la = hash21(li + 65.0) * 3.14159;
+        vec2 ld = vec2(cos(la), sin(la)), lq = p - lc;
+        float al = dot(lq, ld), ac = dot(lq, vec2(-ld.y, ld.x));
+        float lL = 3.0 + 4.5 * hash21(li + 67.0), lr = 0.3 + 0.25 * hash21(li + 69.0);
+        float ldist = length(vec2(al - clamp(al, -lL, lL), ac));
+        float lg = 1.0 - smoothstep(lr - fpx * 0.5, lr + fpx * 0.5, ldist);
+        floorC *= 1.0 - 0.45 * (1.0 - smoothstep(lr, lr + 0.7, ldist)) * (1.0 - lg);                       // its shadow and the damp under it
+        vec3 bark = vec3(0.14, 0.12, 0.10) * (0.75 + 0.35 * vnoise(vec2(al * 2.0, ac * 14.0)));
+        float mossy = smoothstep(0.65, 0.15, abs(ac) / lr + (vnoise(vec2(al * 1.3, 3.0)) - 0.5) * 0.6) * smoothstep(0.25, 0.55, hash21(li + 71.0) + 0.3);
+        vec3 logC = mix(bark, vec3(0.05, 0.10, 0.025) * (0.8 + 0.4 * vnoise(p * 6.0)), mossy) * mix(0.6, 1.05, smoothstep(lr, 0.0, abs(ac)));
+        floorC = mix(floorC, logC, lg);
+      }
+      // the dapple: the crowns keep most of the sun off the floor, which takes it in scattered flecks
+      float dap = smoothstep(0.42, 0.7, vnoise(p * 0.22 + 77.0) * 0.65 + vnoise(p * 0.8 + 5.0) * 0.35);
+      floorC *= mix(0.5, 1.0, dap);
+      forest = mix(forest, floorC, floorK);
+    }
     forest = mix(forest, vec3(0.075, 0.10, 0.045), smoothstep(0.56, 0.66, patchN) * smoothstep(0.55, 0.35, macroN) * 0.85);
     forest = mix(forest, vec3(0.10, 0.085, 0.06), smoothstep(0.70, 0.74, fbm3(p * 0.004 + 40.0)) * 0.6);
     // the working forest from the air is a patchwork of blocks cut and replanted in different years: old stands

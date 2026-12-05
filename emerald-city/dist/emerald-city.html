@@ -6111,6 +6111,11 @@ float treeLamp(vec3 w, float gy){
         vec2 wdir = vec2(0.80, 0.60), lp = p - vec2(${Pe.x.toFixed(1)}, ${Pe.z.toFixed(1)});
         float ph = dot(lp, wdir) * 1.1 + qf(lp * 0.05) * 6.0;
         float amp = smoothstep(0.35, 0.75, qn(p * 0.045 + 3.0));
+        // real sastrugi are not continuous ruled lines (those read as tyre tracks across the dome): each ridge stands
+        // its own height and breaks into scalloped runs a few metres long, staggered from its neighbours
+        float rid = floor(ph / 6.28318), alongR = dot(lp, vec2(-wdir.y, wdir.x));
+        float rh = fract(sin(rid * 12.9898) * 43758.5453);
+        amp *= smoothstep(0.38, 0.62, qn(vec2(alongR * 0.11 + rid * 7.3, rid * 1.7))) * (0.45 + 0.8 * rh);
         // asymmetric profile: a long windward ramp and a short steep lee face
         float sr = fract(ph / 6.28318);
         float lee = mix(1.25, -4.0, smoothstep(0.74, 0.84, sr) * (1.0 - smoothstep(0.93, 1.0, sr)));
@@ -6118,7 +6123,7 @@ float treeLamp(vec3 w, float gy){
         float alias = 1.0 - smoothstep(0.12, 0.3, fwidth(ph));
         // sastrugi fields read from a kilometre or more off (from a plane, the summit is combed with them); the alias
         // guard drops them wherever a ridge would be under a few pixels
-        float sasK = smoothstep(1700.0, 300.0, cd);
+        float sasK = smoothstep(1700.0, 300.0, cd) * smoothstep(40.0, 160.0, cd);   // underfoot they read as dug tracks
         vec2 sg = wdir * lee * 0.24 * amp * sasK * alias;
         leeSh = smoothstep(0.79, 0.82, sr) * (1.0 - smoothstep(0.86, 0.95, sr)) * amp * sasK * alias;
         // and the big wind dunes the sastrugi ride on, tens of metres apart: these are what a plane sees combing the dome

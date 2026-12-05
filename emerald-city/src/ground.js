@@ -874,7 +874,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
         float scrub = smoothstep(0.38, 0.62, fbm(p * 0.03 + 3.0) + (gN.y - 0.66) * 0.9 + gully * 0.25 + rav * 0.35 + (vnoise(vec2(along * 0.3, hgt * 0.3)) - 0.5) * 0.35);
         float clump = vnoise(vec2(along * 0.5, hgt * 0.5) + 3.0);
         vec3 brush = mix(vec3(0.030, 0.055, 0.022), vec3(0.06, 0.085, 0.03), vnoise(p * 0.2)) * (0.7 + 0.6 * vnoise(p * 1.3 + 5.0));
-        brush *= 0.65 + 0.6 * clump;
+        brush *= (0.65 + 0.6 * clump) * vec3(0.62, 0.62, 0.58);       // bluff scrub is a dusty, darker green than a lawn
         brush = mix(brush, vec3(0.085, 0.085, 0.05), smoothstep(0.75, 0.9, vnoise(vec2(along * 0.08, hgt * 0.05) + 40.0)) * 0.6);   // dry grass patches
         vec3 face = mix(clay, brush, scrub);
         // at the foot, slumped sand and a talus of fallen clay blocks, pale and grey, with drift logs at the tide line
@@ -882,6 +882,11 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
         vec3 talus = mix(vec3(0.24, 0.22, 0.18), vec3(0.32, 0.30, 0.26), vnoise(p * 0.6)) * (0.8 + 0.3 * vnoise(p * 2.3));
         face = mix(face, talus, toe * (1.0 - scrub * 0.6));
         col = mix(col, face, steepK);
+        // along the crest the woods come right to the edge and lean out over it: a ragged dark band of crowns where
+        // the slope eases off the face high up, so the bluff has a tree line instead of a bare lawn edge
+        float lip = smoothstep(0.80, 0.90, gN.y) * (1.0 - smoothstep(0.93, 0.985, gN.y)) * smoothstep(25.0, 45.0, hgt) * smoothstep(0.35, 0.55, fbm(p * 0.02 + 61.0) + (vnoise(p * 0.15) - 0.5) * 0.3);
+        vec3 crowns = mix(vec3(0.020, 0.045, 0.024), vec3(0.045, 0.07, 0.03), vnoise(p * 0.12)) * (0.7 + 0.6 * vnoise(p * 0.5 + 3.0));
+        col = mix(col, crowns, lip * 0.9);
         urban *= 1.0 - steepK;                          // no street lights up a cliff at night either
       }
     }

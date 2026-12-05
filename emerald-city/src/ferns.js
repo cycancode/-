@@ -5,6 +5,9 @@ import * as THREE from 'three';
 import { groundMeshH } from './ground.js';
 import { forestFloorAt, wHash21 as hash21, wHash22 as hash22, wNoise as vnoise } from './wildwood.js';
 
+// double-sided cards lit as the clump they belong to: three flips the normal on the back face, which turns every card
+// seen from behind black; undo that, so both faces take the clump's soft upward normal
+const bothFacesUp = (m) => { m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal *= faceDirection;'); }; return m; };
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 function frondTexture() {
@@ -157,9 +160,85 @@ function createLogs() {
   return im;
 }
 
+function bladeTexture() {
+  const W = 128, H = 128, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d'); g.clearRect(0, 0, W, H);
+  let seed = 5; const R = () => ((seed = (Math.imul(seed, 1103515245) + 12345) | 0) >>> 0) / 4294967296;
+  // a tuft of grass blades rising from the bottom centre, each its own lean and length, lighter toward the tips
+  for (let i = 0; i < 46; i++) {
+    const x0 = W / 2 + (R() - 0.5) * W * 0.35, lean = (R() - 0.5) * W * 0.9, h = H * (0.45 + 0.55 * R()), w = 1.2 + R() * 2.2;
+    const grd = g.createLinearGradient(0, H, 0, H - h); const l = 0.75 + 0.35 * R();
+    grd.addColorStop(0, `rgb(${70 * l},${105 * l},${40 * l})`); grd.addColorStop(1, `rgb(${135 * l},${170 * l},${85 * l})`);
+    g.fillStyle = grd; g.beginPath(); g.moveTo(x0 - w, H); g.quadraticCurveTo(x0 + lean * 0.3, H - h * 0.6, x0 + lean, H - h); g.quadraticCurveTo(x0 + lean * 0.3 + w * 0.5, H - h * 0.6, x0 + w, H); g.closePath(); g.fill();
+  }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+// three crossed cards, a unit wide and tall
+function tuftGeometry() {
+  const pos = [], nrm = [], uv = [], idx = [];
+  for (let k = 0; k < 3; k++) {
+    const a = (k / 3) * Math.PI, c = Math.cos(a) * 0.5, s = Math.sin(a) * 0.5, b = pos.length / 3;
+    pos.push(-c, 0, -s, c, 0, s, c, 1, s, -c, 1, -s);
+    for (let q = 0; q < 4; q++) nrm.push(0, 1, 0);
+    uv.push(0, 0, 1, 0, 1, 1, 0, 1); idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  return g;
+}
+const groveAt = (x, z) => vnoise(x * 0.022 + 5, z * 0.022 + 5) * 0.7 + vnoise(x * 0.08 + 9, z * 0.08 + 9) * 0.3;
+function createTufts() {
+  const CAP = 4500, RAD = 34, CELL = 1.15;
+  const mat = bothFacesUp(new THREE.MeshStandardMaterial({ map: bladeTexture(), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.9, metalness: 0 }));
+  const im = new THREE.InstancedMesh(tuftGeometry(), mat, CAP);
+  im.count = 0; im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true;
+  im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const cache = new Map();
+  function tuft(i, j) {
+    const key = i * 100003 + j;
+    if (cache.has(key)) return cache.get(key);
+    let out = null;
+    const [ox, oz] = hash22(i + 211, j + 211), x = (i + 0.15 + 0.7 * ox) * CELL, z = (j + 0.15 + 0.7 * oz) * CELL;
+    const glade = ss(0.30, 0.14, groveAt(x, z)) * ss(0.25, 0.6, vnoise(x * 0.35 + 2, z * 0.35 + 2) + ss(0.30, 0.14, groveAt(x, z)) * 0.5);
+    if (glade > 0.05 && hash21(i + 213, j + 213) < glade && Math.hypot(x - 400, z - 500) > 3300) {
+      const y0 = groundMeshH(x, z), gx = (groundMeshH(x + 3, z) - groundMeshH(x - 3, z)) / 6, gz = (groundMeshH(x, z + 3) - groundMeshH(x, z - 3)) / 6;
+      const y = forestFloorAt(x, z, y0, 1 / Math.sqrt(1 + gx * gx + gz * gz));
+      if (y !== null) {
+        const v = 0.75 + 0.5 * hash21(i + 217, j + 217), dry = hash21(i + 219, j + 219);
+        out = { x, y: y - 0.03, z, s: 0.55 + 0.5 * hash21(i + 215, j + 215), a: dry * 6.283, c: [0.46 * v * (1 + 0.3 * dry), 0.58 * v, 0.30 * v] };
+      }
+    }
+    if (cache.size > 80000) cache.clear();
+    cache.set(key, out);
+    return out;
+  }
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), tv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+  let lastX = 1e9, lastZ = 1e9, acc = 1;
+  im.userData.update = (cam, dt) => {
+    acc += dt; if (acc < 0.2) return; acc = 0;
+    if (Math.abs(cam.x - lastX) < 1.5 && Math.abs(cam.z - lastZ) < 1.5) return;
+    lastX = cam.x; lastZ = cam.z;
+    let n = 0;
+    if (cam.y - groundMeshH(cam.x, cam.z) < 40 && Math.hypot(cam.x - 400, cam.z - 500) > 3300 - RAD) {
+      const i0 = Math.floor((cam.x - RAD) / CELL), i1 = Math.floor((cam.x + RAD) / CELL), j0 = Math.floor((cam.z - RAD) / CELL), j1 = Math.floor((cam.z + RAD) / CELL);
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1 && n < CAP; i++) {
+        const c = tuft(i, j); if (!c) continue;
+        const d = Math.hypot(c.x - cam.x, c.z - cam.z); if (d > RAD) continue;
+        const grow = ss(RAD, RAD - 6, d);
+        q.setFromAxisAngle(up, c.a); sv.set(c.s * 1.3 * grow, c.s * grow, c.s * 1.3 * grow); tv.set(c.x, c.y, c.z);
+        im.setMatrixAt(n, m4.compose(tv, q, sv)); im.setColorAt(n, col.setRGB(c.c[0], c.c[1], c.c[2])); n++;
+      }
+    }
+    im.count = n; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true;
+  };
+  return im;
+}
+
 export function createFerns() {
   const CAP = 1400, RAD = 46, CELL = 4;
-  const mat = new THREE.MeshStandardMaterial({ map: frondTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 });
+  const mat = bothFacesUp(new THREE.MeshStandardMaterial({ map: frondTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 }));
   const im = new THREE.InstancedMesh(clumpGeometry(), mat, CAP);
   im.count = 0; im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true;
   im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -213,8 +292,8 @@ export function createFerns() {
     im.count = n; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true;
   };
   // the fallen logs go with them: the same forest floor, a little further out
-  const g = new THREE.Group(), logsM = createLogs();
-  g.add(im, logsM);
-  g.userData.update = (cam, dt = 0.016) => { im.userData.update(cam, dt); logsM.userData.update(cam, dt); };
+  const g = new THREE.Group(), logsM = createLogs(), tufts = createTufts();
+  g.add(im, logsM, tufts);
+  g.userData.update = (cam, dt = 0.016) => { im.userData.update(cam, dt); logsM.userData.update(cam, dt); tufts.userData.update(cam, dt); };
   return g;
 }

@@ -869,6 +869,13 @@ float busOnly(vec2 uv){
       }
       // the dapple: the crowns keep most of the sun off the floor, which takes it in scattered flecks
       float dap = smoothstep(0.42, 0.7, vnoise(p * 0.22 + 77.0) * 0.65 + vnoise(p * 0.8 + 5.0) * 0.35);
+      // the glades between the groves (wildwood.js thins its trees by the same noise): open to the sky, grassed over
+      // in a sunlit green with the duff showing through, and no dapple (ferns.js grows the tufts on them)
+      float grove = vnoise(p * 0.022 + 5.0) * 0.7 + vnoise(p * 0.08 + 9.0) * 0.3;
+      float glade = smoothstep(0.30, 0.14, grove);
+      vec3 gladeC = mix(vec3(0.050, 0.085, 0.022), vec3(0.085, 0.115, 0.040), vnoise(p * 0.6 + 13.0)) * (0.8 + 0.4 * vnoise(p * 3.1));
+      floorC = mix(floorC, gladeC, glade * smoothstep(0.25, 0.6, vnoise(p * 0.35 + 2.0) + glade * 0.5) * 0.9);
+      dap = mix(dap, 1.0, glade * 0.8);
       floorC *= mix(0.5, 1.0, dap);
       forest = mix(forest, floorC, floorK);
     }

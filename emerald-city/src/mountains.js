@@ -441,6 +441,12 @@ export function createMountains() {
   const P = Math.PI;
   grp.add(buildRange({ cx: 400, cz: 400, radius: 17500, a0: P * 0.62, a1: P * 1.42, height: 1900, depth: 7000, seed: 3.1, snow: 0.78 }));
   grp.add(buildRange({ cx: 400, cz: 400, radius: 18500, a0: -P * 0.47, a1: P * 0.40, height: 1500, depth: 8000, seed: 8.4, snow: 0.62 }));
+  // and the Cascades behind Rainier, closing the gap the two ranges left due south: from the air, flying toward the
+  // mountain showed open sea on the horizon past its flanks. Kept low and far (26 km), so from the city they only
+  // show as a darker ridge behind its lower slopes and never compete with its silhouette
+  grp.add(buildRange({ cx: 400, cz: 400, radius: 27000, a0: P * 0.30, a1: P * 0.72, height: 1400, depth: 9000, seed: 5.7, snow: 0.55 }));
+  // past them, the far Cascade crest fading into haze, broad enough that from high up the horizon is land, not sea
+  grp.add(buildRange({ cx: 400, cz: 400, radius: 46000, a0: P * 0.18, a1: P * 0.86, height: 1800, depth: 24000, seed: 2.3, snow: 0.6 }));
   // (the near foothills are the ground terrain's own rolling country now; separate meshes there poked through it as dark blobs)
   return { group: grp, summit: [sx, sy, sz] };
 }

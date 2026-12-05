@@ -6819,6 +6819,29 @@ float box2(vec2 p, vec2 lo, vec2 hi){ return aaStep(lo.x, p.x) * (1.0 - aaStep(h
     }
     vec2 wuv = clamp((vec2(fx, fy) - lo) / (hi - lo), 0.0, 1.0);
     recess = (smoothstep(0.86, 1.0, wuv.y) * 0.6 + smoothstep(0.10, 0.0, wuv.x) * 0.35) * step(1.5, style) * (1.0 - float(store));
+    // punched openings are set back in the wall: seen at an angle, the jamb on the far side, the soffit of the head
+    // (looking up) or the sill (looking down) shows inside the opening and hides that strip of glass. Traced against
+    // the reveal's depth, so the strip widens as the view grows more oblique, as a real reveal does
+    if (style > 1.5 && style < 3.5 && !store) {
+      vec3 Tj = normalize(cross(Nw, vec3(0.0, 1.0, 0.0)));
+      float vz = max(-dot(vdir, Nw), 0.08);
+      float sx = dot(vdir, Tj) / vz, sy = vdir.y / vz, dR = 0.32;
+      float eL = (fx - lo.x) * bw, eR = (hi.x - fx) * bw, eB = (fy - lo.y) * floorH, eT = (hi.y - fy) * floorH;
+      float inOpen = box2(vec2(fx, fy), lo, hi);
+      float jamb = inOpen * max(step(eR, sx * dR), step(eL, -sx * dR));
+      float head = inOpen * step(eT, sy * dR);
+      float sill = inOpen * step(eB, -sy * dR);
+      float rev = max(jamb, max(head, sill)) * (1.0 - lod);
+      vec3 revC = vTint * mix(0.55, 0.9, 1.0 - near * 0.3);
+      revC = mix(revC, vTint * 0.28, head);                         // the soffit faces down, into shadow
+      revC = mix(revC, vTint * 1.05, sill * (1.0 - head));          // the sill faces the sky
+      wall = mix(wall, revC, rev);
+      glass *= 1.0 - rev;
+      frame *= 1.0 - rev;
+      // and a projecting stone sill under each opening, catching the light on its top
+      float sillP = box2(vec2(fx, fy), vec2(lo.x - 0.03, lo.y - 0.05), vec2(hi.x + 0.03, lo.y)) * (1.0 - lod);
+      wall = mix(wall, vec3(0.52, 0.50, 0.46) * (0.9 + 0.2 * h2), sillP * (1.0 - inOpen));
+    }
 
     // weathering + contact darkening on the solid parts
     wall *= 0.86 + 0.20 * streak;

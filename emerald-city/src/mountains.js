@@ -195,8 +195,23 @@ const mountainMat = () => new THREE.ShaderMaterial({
       // up the mountain's own flanks the stands are dense old fir and hemlock: darker and bluer than the valley's mix,
       // mottled by crowns and the shadows between them (still lifted at the foot, where it meets the valley floor)
       forest *= mix(vec3(1.0), vec3(0.62, 0.70, 0.78), smoothstep(0.04, 0.14, h)) * (0.82 + 0.36 * vnoise(p * 0.05 + 2.0));
+      // a conifer canopy seen from afar is a mosaic of stands, not a felt: older dark stands, younger lighter regrowth,
+      // the odd grey snag patch, and up close each crown is a lit cone with a black gap of shadow beside it
+      float fpw = length(fwidth(p));
+      float stand = qn(p * 0.0045 + 17.0) * 0.6 + qn(p * 0.017 + 3.0) * 0.4;
+      forest *= mix(vec3(0.58, 0.64, 0.72), vec3(1.30, 1.26, 1.0), smoothstep(0.3, 0.75, stand));
+      forest = mix(forest, vec3(0.075, 0.075, 0.068), smoothstep(0.80, 0.90, qn(p * 0.011 + 41.0)) * 0.45);
+      vec2 cg = p * 0.11 + vec2(qn(p * 0.03), qn(p * 0.03 + 7.0)) * 1.5;
+      vec2 cc = fract(cg) - 0.5;
+      float crown = 1.0 - smoothstep(0.12, 0.42, length(cc + (vec2(fract(sin(dot(floor(cg), vec2(12.99, 78.23))) * 437.5), fract(sin(dot(floor(cg), vec2(39.3, 11.1))) * 917.3)) - 0.5) * 0.35));
+      float cK = 1.0 - smoothstep(2.0, 6.0, fpw);
+      forest *= mix(1.0, 0.45 + 0.85 * crown, cK);
       vec3 alpine = mix(vec3(0.075, 0.095, 0.04), vec3(0.13, 0.115, 0.06), smoothstep(0.35, 0.7, vnoise(p * 0.006 + 11.0))) * (0.8 + 0.4 * d2) * 1.1;
       alpine = mix(alpine, rock * 1.1, smoothstep(0.55, 0.8, vnoise(p * 0.02 + 4.0)) * 0.6);      // talus fans across it
+      // subalpine parkland is meadow dotted with tree islands: clumps of fir and hemlock that thin out uphill
+      float isl = qn(p * 0.028 + 23.0) * 0.65 + qn(p * 0.09 + 5.0) * 0.35;
+      float islK = smoothstep(0.62 - 0.25 * (1.0 - smoothstep(0.31, 0.40, h)), 0.70, isl) * smoothstep(0.6, 0.3, slope);
+      alpine = mix(alpine, forest * 0.8, islK * 0.85);
       vec3 alb = mix(mix(rock, alpine, park), forest, tree);
       // glaciers: blue ice, wind-carved sastrugi, crevasse fields where the slope breaks
       // bare blue ice shows in streaks along the glacier, not in round blotches

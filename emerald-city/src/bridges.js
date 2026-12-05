@@ -123,8 +123,21 @@ export function createBridges() {
     key: 'bridgedeck',
   });
   const structMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), {
-    frag: `diffuseColor.rgb *= 0.85 + 0.3 * vnoise(vWPos.xy * vec2(0.2, 1.5)); diffuseColor.rgb *= mix(0.6, 1.0, smoothstep(0.0, 1.2, vWPos.y)); gAmbOcc = 0.85;`,
-    key: 'bridgestruct',
+    frag: /* glsl */ `diffuseColor.rgb *= 0.85 + 0.3 * vnoise(vWPos.xy * vec2(0.2, 1.5)); diffuseColor.rgb *= mix(0.6, 1.0, smoothstep(0.0, 1.2, vWPos.y));
+      // weathered concrete on the land spans: rain off the parapet runs down the fascia in dark streaks, the girder
+      // is cast in 10 m pours with a joint between each, and the soffit and the faces under the deck sit in shade
+      vec3 sn = normalize(vWNrm);
+      float vert = 1.0 - step(0.5, abs(sn.y)), land = step(${(spans()[0]?.x1 ?? 1e9).toFixed(1)}, vWPos.x) + step(vWPos.x, -1e8);
+      land = max(land, step(${(spans()[1]?.x1 ?? 1e9).toFixed(1)}, vWPos.x) * step(vWPos.z, -1500.0));
+      land *= step(-1500.0, vWPos.z) + step(vWPos.z, -1500.0);
+      float jx = abs(fract(vWPos.x / 10.0 + 0.5) - 0.5) * 10.0, jpx = fwidth(vWPos.x) + 1e-3;
+      float joint = (1.0 - smoothstep(0.03, 0.03 + jpx, jx)) * (1.0 - smoothstep(0.4, 1.5, jpx));
+      float streak = smoothstep(0.45, 0.85, vnoise(vec2(vWPos.x * 1.3, vWPos.y * 0.12) + 3.0)) * (0.6 + 0.4 * vnoise(vWPos.xy * vec2(0.2, 3.0)));
+      float pour = 0.9 + 0.2 * hash21(vec2(floor(vWPos.x / 10.0), floor(vWPos.y)));
+      diffuseColor.rgb *= mix(1.0, pour * (1.0 - 0.32 * streak) * (1.0 - 0.5 * joint), vert * land);
+      diffuseColor.rgb *= mix(1.0, 0.55, step(sn.y, -0.5) * land);
+      gAmbOcc = 0.85;`,
+    key: 'bridgestruct2',
   });
   const lampMat = patch(new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.5 }), {
     frag: `totalEmissiveRadiance += vec3(1.0, 0.78, 0.5) * uNight * 6.0 * step(normalize(vWNrm).y, -0.5);`,

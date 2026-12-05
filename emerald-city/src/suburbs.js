@@ -627,9 +627,9 @@ function createBellevue() {
     }
   }
   const mat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 }), {
-    vertPars: `varying vec3 vTw; varying float vTh;`,
-    vert: `vTw = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; vTh = length(instanceMatrix[1].xyz);`,
-    fragPars: `varying vec3 vTw; varying float vTh;`,
+    vertPars: `varying vec3 vTw; varying float vTh; varying vec2 vSz;`,
+    vert: `vTw = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; vTh = length(instanceMatrix[1].xyz); vSz = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[2].xyz));`,
+    fragPars: `varying vec3 vTw; varying float vTh; varying vec2 vSz;`,
     frag: /* glsl */ `
       vec3 gn = normalize(vWNrm);
       float side = 1.0 - step(0.5, abs(gn.y));
@@ -672,7 +672,17 @@ function createBellevue() {
       vec3 face = mix(glassC, frameC, frame);
       face = mix(face, vec3(0.16, 0.165, 0.17) * (0.7 + 0.5 * twId), crown);
       face = mix(face, vec3(0.06, 0.065, 0.07), podium * 0.8);
-      diffuseColor.rgb = mix(diffuseColor.rgb * 0.5, face, side);
+      // the roof: a pale membrane laid in 1.8 m sheets, streaked and stained where water ponds, shaded along the
+      // parapet's foot (the parapets and plant themselves are geometry, below)
+      vec2 rp = vWPos.xz - vTw.xz;
+      float rn = vnoise(vWPos.xz * 0.12 + twId * 40.0), rst = fbm(vWPos.xz * 0.07 + twId * 13.0);
+      vec3 roofC = mix(vec3(0.30, 0.30, 0.29), vec3(0.50, 0.49, 0.47), rn * 0.5 + 0.5 * step(0.5, twId));
+      roofC *= 0.78 + 0.3 * smoothstep(0.35, 0.7, rst);
+      float sm = fract(rp.x / 1.8 + 0.5), sw = fwidth(rp.x) / 1.8;
+      roofC *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.05 + sw, min(sm, 1.0 - sm))) * (1.0 - smoothstep(0.15, 0.4, sw));
+      float ed = min(vSz.x * 0.5 - abs(rp.x), vSz.y * 0.5 - abs(rp.y));
+      roofC *= mix(0.55, 1.0, smoothstep(0.35, 2.2, ed));
+      diffuseColor.rgb = mix(roofC, face, side);
       float glassK = (1.0 - frame) * (1.0 - crown) * side;
       totalEmissiveRadiance += (refl * mix(0.22, 0.8, fres) + glint * uLightCol * 3.0) * glassK * (1.0 - 0.75 * uNight);
       // far off, single windows are sub-pixel: light whole offices (a few floors by a few bays) or leave them dark,
@@ -684,14 +694,60 @@ function createBellevue() {
       totalEmissiveRadiance += vec3(0.9, 0.95, 1.0) * crown * side * uNight * step(0.6, twId) * 0.18 * step(0.5, fract(along / 6.0)) * step(60.0, vTh);
       roughnessFactor = mix(0.9, mix(0.25, 0.8, frame), side);
       gAmbOcc = 0.9; gEnvOcc = 0.4;`,
-    key: 'bellevue3',
+    key: 'bellevue4',
   });
   const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mat, items.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sv = new THREE.Vector3(), c = new THREE.Color();
   items.forEach((it, i) => { im.setMatrixAt(i, m.compose(v.set(it.x, it.y, it.z), q, sv.set(it.sx, it.sy, it.sz))); im.setColorAt(i, c.setRGB(...it.col)); });
   im.castShadow = false; im.receiveShadow = false; im.frustumCulled = false;
   im.userData.count = items.length;
-  return im;
+  // on every roof: a parapet round the edge, and the plant that a real office roof carries: air handlers, condenser
+  // fans, a lift overrun / stair penthouse on the towers. Seen from the air these turn flat slabs into roofs.
+  const par = [], gear = [];
+  const top = (it) => it.y + it.sy;
+  items.forEach((it, i) => {
+    const yT = top(it), pc = it.col.map((c) => c * 0.75 + 0.12), ph = 1.1, pt = 0.35;
+    par.push({ x: it.x, y: yT, z: it.z - it.sz / 2 + pt / 2, sx: it.sx, sy: ph, sz: pt, col: pc }, { x: it.x, y: yT, z: it.z + it.sz / 2 - pt / 2, sx: it.sx, sy: ph, sz: pt, col: pc },
+      { x: it.x - it.sx / 2 + pt / 2, y: yT, z: it.z, sx: pt, sy: ph, sz: it.sz - 2 * pt, col: pc }, { x: it.x + it.sx / 2 - pt / 2, y: yT, z: it.z, sx: pt, sy: ph, sz: it.sz - 2 * pt, col: pc });
+    // the part of this roof that another block stands on
+    const cover = items.filter((o, j) => j !== i && Math.abs(o.y - yT) < 0.6 && Math.abs(o.x - it.x) < it.sx / 2 && Math.abs(o.z - it.z) < it.sz / 2);
+    const free = (x, z, w, d) => Math.abs(x - it.x) < it.sx / 2 - w / 2 - 1.2 && Math.abs(z - it.z) < it.sz / 2 - d / 2 - 1.2 &&
+      !cover.some((o) => Math.abs(o.x - x) < (o.sx + w) / 2 + 1 && Math.abs(o.z - z) < (o.sz + d) / 2 + 1) &&
+      !gear.some((g) => g.yT === yT && Math.abs(g.x - x) < (g.sx + w) / 2 + 1.2 && Math.abs(g.z - z) < (g.sz + d) / 2 + 1.2);
+    const grey = () => { const g = 0.42 + R() * 0.2; return [g, g, g * 1.02]; };
+    if (!cover.length && it.sy > 40 && R() < 0.8) {
+      const w = 6 + R() * 5, d = 4 + R() * 3, x = it.x + (R() - 0.5) * (it.sx - w - 4), z = it.z + (R() - 0.5) * (it.sz - d - 4);
+      if (free(x, z, w, d)) gear.push({ x, y: yT, z, sx: w, sy: 3.5 + R() * 1.5, sz: d, col: it.col.map((c) => c * 0.7 + 0.1), yT });
+    }
+    const n = Math.round(it.sx * it.sz / 160);
+    for (let k = 0; k < n * 2 && k < 24; k++) {
+      const big = R() < 0.4, w = big ? 3 + R() * 3.5 : 1.0 + R() * 0.8, d = big ? 1.8 + R() * 1.2 : w, hh = big ? 1.6 + R() * 1.0 : 0.9 + R() * 0.5;
+      const rot = R() < 0.5, ww = rot ? d : w, dd = rot ? w : d;
+      const x = it.x + (R() - 0.5) * (it.sx - ww - 3), z = it.z + (R() - 0.5) * (it.sz - dd - 3);
+      if (free(x, z, ww, dd)) gear.push({ x, y: yT, z, sx: ww, sy: hh, sz: dd, col: grey(), yT });
+    }
+  });
+  const instBox = (list, mat2) => {
+    const mm = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mat2, list.length);
+    list.forEach((it, i) => { mm.setMatrixAt(i, m.compose(v.set(it.x, it.y, it.z), q, sv.set(it.sx, it.sy, it.sz))); mm.setColorAt(i, c.setRGB(...it.col)); });
+    mm.castShadow = false; mm.receiveShadow = false; mm.computeBoundingSphere();
+    return mm;
+  };
+  const gearMat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.2 }), {
+    frag: /* glsl */ `
+      // louvred sides on the plant, a darker grille on top
+      vec3 gn = normalize(vWNrm);
+      float sideG = 1.0 - step(0.5, abs(gn.y));
+      float lv = vWPos.y * 6.0, lw = fwidth(lv);
+      float louv = mix(0.5, smoothstep(0.35, 0.65, fract(lv)), 1.0 - smoothstep(0.3, 0.8, lw));
+      diffuseColor.rgb *= mix(0.8, 0.72 + 0.4 * louv, sideG);
+      gAmbOcc = 0.85; gEnvOcc = 0.4;`,
+    key: 'bellevuegear',
+  });
+  const parMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
+  const g = new THREE.Group(); g.add(im, instBox(par, parMat), instBox(gear, gearMat));
+  g.userData.count = items.length; g.userData.gear = gear.length;
+  return g;
 }
 
 export { bellevueR };

@@ -2,7 +2,7 @@
 // bollards, park lamps, utility poles with sagging wires, street-name blades, and the market sign.
 import * as THREE from 'three';
 import { MB, rng, lerp, splitInstanced } from './util.js';
-import { H, aveX, stZ, N_AVE, N_ST, inPark, PARK, NEEDLE, AVE_NAMES, SEA_X, addCollider } from './world.js';
+import { H, aveX, stZ, N_AVE, N_ST, inPark, PARK, NEEDLE, AVE_NAMES, SEA_X, SHOPS, addCollider } from './world.js';
 import { patch } from './atmosphere.js';
 import { ST_NAMES } from './hud.js';
 import { shrubLeafGeometry, treeLeafMaterial } from './foliage.js';
@@ -188,6 +188,15 @@ export function createFurniture(city, glows) {
   }
   for (let x = PARK.x0 + 20; x < PARK.x1 - 20; x += 3) if (Math.abs(x - NEEDLE.x) < 9) { sets.bollard.push(at(x, PARK.z0 + 12.2)); sets.bollard.push(at(x, PARK.z1 - 12.2)); }
   for (let z = -980; z < 1740; z += 9) sets.bollard.push(at(SEA_X + 3.2, z));
+  // the promenade: benches along the railing facing the bay, between the tree beds, with a litter bin beside every
+  // other one. None where a pier meets the wall, in front of the shops, or in the stunt ramp's run-up
+  const PIER_Z = [-640, -250, 120, 470, 700, 905, 1130, 1380];
+  for (let z0 = -987; z0 < 1728; z0 += 30) {
+    const z = z0 + 19;
+    if (PIER_Z.some((p) => Math.abs(z - p) < 24) || SHOPS.some((sp) => Math.abs(z - sp.z) < 18) || (z > 700 && z < 745)) continue;
+    sets.bench.push(at(SEA_X + 4.6, z, -Math.PI / 2));
+    if ((z0 / 30 | 0) % 2 === 0) sets.bin.push(at(SEA_X + 4.4, z + 1.6));
+  }
   // Queen Anne: timber utility poles and their wires
   const wire = [];
   for (let k = 0; k < N_AVE; k++) {

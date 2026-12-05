@@ -15,9 +15,14 @@ function createRamps() {
     for (let i = 0; i <= N; i++) { const a = r.len * i / N, h = r.hgt * Math.pow(i / N, 1.7) + 0.04; top.push([pt(a, -r.wid / 2, h), pt(a, r.wid / 2, h)]); }
     mb.set('color', 0.85, 0.42, 0.04).set('aEm', 6);
     for (let i = 0; i < N; i++) mb.quadN(top[i][0], top[i][1], top[i + 1][1], top[i + 1][0], null, [[0, i / N], [1, i / N], [1, (i + 1) / N], [0, (i + 1) / N]]);
-    mb.set('color', 0.10, 0.10, 0.11).set('aEm', 4);
-    for (const side of [0, 1]) for (let i = 0; i < N; i++) { const a0 = r.len * i / N, a1 = r.len * (i + 1) / N, s = side ? r.wid / 2 : -r.wid / 2; mb.quadN(pt(a0, s, -0.5), pt(a1, s, -0.5), top[i + 1][side], top[i][side], null); }
-    mb.quadN(pt(r.len, -r.wid / 2, -0.5), pt(r.len, r.wid / 2, -0.5), top[N][1], top[N][0], null);
+    // the sides and the back are an open steel frame (drawn in the shader: uv is metres along, metres below the deck)
+    mb.set('color', 0.42, 0.43, 0.44).set('aEm', 5);
+    const hAt = (a) => r.hgt * Math.pow(a / r.len, 1.7) + 0.04;
+    for (const side of [0, 1]) for (let i = 0; i < N; i++) { const a0 = r.len * i / N, a1 = r.len * (i + 1) / N, s = side ? r.wid / 2 : -r.wid / 2; mb.quadN(pt(a0, s, -0.5), pt(a1, s, -0.5), top[i + 1][side], top[i][side], null, [[a0, hAt(a0) + 0.5], [a1, hAt(a1) + 0.5], [a1, 0], [a0, 0]]); }
+    mb.quadN(pt(r.len, -r.wid / 2, -0.5), pt(r.len, r.wid / 2, -0.5), top[N][1], top[N][0], null, [[0, r.hgt + 0.54], [r.wid, r.hgt + 0.54], [r.wid, 0], [0, 0]]);
+    // and inside the frame, a few transverse bents under the deck, so the open sides show structure, not a void
+    mb.set('color', 0.30, 0.31, 0.32).set('aEm', 4);
+    for (let a = 1.6; a < r.len; a += 1.6) { const h = hAt(a); if (h < 0.5) continue; mb.tube(pt(a, -r.wid / 2 + 0.05, -0.3), pt(a, -r.wid / 2 + 0.05, h - 0.06), 0.05, 5); mb.tube(pt(a, r.wid / 2 - 0.05, -0.3), pt(a, r.wid / 2 - 0.05, h - 0.06), 0.05, 5); mb.tube(pt(a, -r.wid / 2, h - 0.1), pt(a, r.wid / 2, h - 0.1), 0.045, 5); }
     // side rails with lights
     for (const s of [-r.wid / 2 - 0.12, r.wid / 2 + 0.12]) for (let i = 0; i < N; i += 3) { const a = r.len * i / N, h = r.hgt * Math.pow(i / N, 1.7); mb.tube(pt(a, s, h), pt(a, s, h + 0.7), 0.05, 5); }
   }
@@ -28,6 +33,18 @@ function createRamps() {
         float ch = step(0.5, fract(vUv2.y * 5.0 - abs(vUv2.x - 0.5) * 2.4));
         diffuseColor.rgb = mix(vec3(0.03), diffuseColor.rgb, ch) * (0.8 + 0.3 * vnoise(vWPos.xz * 3.0));
         totalEmissiveRadiance += diffuseColor.rgb * ch * uNight * 0.6;
+      } else if (vEm > 4.5) {
+        // galvanised steel truss: a fascia under the deck edge, posts every 1.6 m, a diagonal brace in each bay,
+        // daylight through the rest
+        float u = vUv2.x, v = vUv2.y, fw = max(fwidth(u), fwidth(v)) + 1e-4;
+        float fascia = 1.0 - smoothstep(0.24, 0.24 + fw, v);
+        float post = 1.0 - smoothstep(0.05, 0.05 + fw, abs(fract(u / 1.6 + 0.5) - 0.5) * 1.6);
+        float diag = 1.0 - smoothstep(0.045, 0.045 + fw, abs(fract((u - v) / 1.6 + 0.5) - 0.5) * 1.6 * 0.7071);
+        float mem = max(max(fascia, post), diag);
+        if (mem < 0.5) discard;
+        diffuseColor.rgb *= 0.85 + 0.3 * vnoise(vWPos.xz * 2.0 + vWPos.y * 3.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.42, 0.04), fascia * step(v, 0.12));   // the deck's orange edge band
+        metalnessFactor = 0.6; roughnessFactor = 0.45;
       } else { metalnessFactor = 0.8; roughnessFactor = 0.4; }`,
     key: 'ramps',
   });

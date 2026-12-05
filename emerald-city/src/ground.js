@@ -744,9 +744,18 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       float mpR = fwidth(p.x) + fwidth(p.y);
       // half-widths in metres -> pixels: 3.5 m haul road, 2.5 m spur (spurs only where the haul road is near enough)
       float hw1 = 4.0 / max(mpR, 1e-3), hw2 = 3.0 / max(mpR, 1e-3);
-      float road1 = clamp(hw1 - rw1 + 0.5, 0.0, 1.0) * min(1.0, 2.0 * hw1 + 0.3);
-      float road2 = clamp(hw2 - rw2 + 0.5, 0.0, 1.0) * min(1.0, 2.0 * hw2 + 0.3) * smoothstep(0.62, 0.5, fbm3(p * 0.0007 + 307.0));
-      float verge = max(clamp(hw1 * 2.4 - rw1 + 0.5, 0.0, 1.0), clamp(hw2 * 2.2 - rw2 + 0.5, 0.0, 1.0) * step(0.001, road2 + 0.001) * smoothstep(0.62, 0.5, fbm3(p * 0.0007 + 307.0)));
+      // a closed contour round a low hill or hollow of the noise is a little ring of road to nowhere. Step R metres either
+      // way across the road (along the field's gradient): a through road has the field on opposite sides of 0.5 at the two
+      // ends, a ring narrower than 2R has the same side at both, so drop it
+      vec2 eR = vec2(6.0, 0.0);
+      vec2 gv1 = vec2(fbm3((p + eR.xy) * 0.0009 + 101.0) - fbm3((p - eR.xy) * 0.0009 + 101.0), fbm3((p + eR.yx) * 0.0009 + 101.0) - fbm3((p - eR.yx) * 0.0009 + 101.0));
+      vec2 gv2 = vec2(fbm3((p + eR.xy) * 0.0024 + 211.0) - fbm3((p - eR.xy) * 0.0024 + 211.0), fbm3((p + eR.yx) * 0.0024 + 211.0) - fbm3((p - eR.yx) * 0.0024 + 211.0));
+      vec2 n1 = gv1 / (length(gv1) + 1e-9) * 150.0, n2 = gv2 / (length(gv2) + 1e-9) * 75.0;
+      float thru1 = smoothstep(0.0002, -0.0005, (fbm3((p + n1) * 0.0009 + 101.0) - 0.5) * (fbm3((p - n1) * 0.0009 + 101.0) - 0.5));
+      float thru2 = smoothstep(0.0002, -0.0005, (fbm3((p + n2) * 0.0024 + 211.0) - 0.5) * (fbm3((p - n2) * 0.0024 + 211.0) - 0.5));
+      float road1 = clamp(hw1 - rw1 + 0.5, 0.0, 1.0) * min(1.0, 2.0 * hw1 + 0.3) * thru1;
+      float road2 = clamp(hw2 - rw2 + 0.5, 0.0, 1.0) * min(1.0, 2.0 * hw2 + 0.3) * smoothstep(0.62, 0.5, fbm3(p * 0.0007 + 307.0)) * thru2;
+      float verge = max(clamp(hw1 * 2.4 - rw1 + 0.5, 0.0, 1.0) * thru1, clamp(hw2 * 2.2 - rw2 + 0.5, 0.0, 1.0) * thru2 * smoothstep(0.62, 0.5, fbm3(p * 0.0007 + 307.0)));
       vec3 gravel = vec3(0.175, 0.16, 0.13) * (0.85 + 0.3 * vnoise(p * 0.5));
       float rk = rural * smoothstep(0.88, 0.95, normalize(vWNrm).y);                                // not up a steep slope
       forest = mix(forest, vec3(0.085, 0.10, 0.05), verge * rk * 0.7);

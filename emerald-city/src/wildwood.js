@@ -89,6 +89,10 @@ function mountainTreeAt(x, z, R, ym, hA) {
 }
 
 /** Does a wild tree stand at (x, z)? Returns null, or { y, k: size, c: tint, con: conifer } */
+export { hash21 as wHash21, hash22 as wHash22, vnoise as wNoise };
+/** the height of the forest floor here (under a stand or a hedgerow, on the lowland or Rainier's own flanks), or null
+ *  for a field, road, clearing, lake or the city */
+export const forestFloorAt = (x, z, y, ny) => { const t = treeAt(x, z, () => 0.99, y, ny); return t ? t.y : null; };
 function treeAt(x, z, R, y, ny) {
   const dC = Math.hypot(x - 400, z - 500);
   if (dC < 3250) return null;

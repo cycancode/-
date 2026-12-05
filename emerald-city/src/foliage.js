@@ -6,6 +6,7 @@ import { MB, rng, lerp, smoothstep, splitInstanced } from './util.js';
 import { suburbFree, eastAt, lotFree, inBellevueCore } from './suburbs.js';
 import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, addTrunk, PARK, NEEDLE, SHOPS, WORLD_GLSL } from './world.js';
 import { createWildwood } from './wildwood.js';
+import { createFerns } from './ferns.js';
 import { patch, U } from './atmosphere.js';
 import { groundMeshH } from './ground.js';
 
@@ -561,6 +562,7 @@ export function createCanopy() {
   for (const gg of [ballE, coneE]) gg.setAttribute('aTrunk', new THREE.Float32BufferAttribute(new Float32Array(gg.attributes.position.count), 1));
   const mat = crownMaterial();
   const wild = createWildwood(crownMaterial, { ball, cone, ballE, coneE }); g.add(wild);
+  const ferns = createFerns(); g.add(ferns);
   const AUT = [[0.24, 0.13, 0.04], [0.25, 0.08, 0.04], [0.2, 0.19, 0.06]];
   const TINT = [[1.9, 1.25, 0.55], [2.2, 0.75, 0.45], [1.7, 1.6, 0.6]];
   const swap = [], byKey = new Map(), keyOf = (x, z) => Math.round(x * 4) * 131071 + Math.round(z * 4);
@@ -641,6 +643,7 @@ export function createCanopy() {
   const tm = new THREE.Matrix4(), sv = new THREE.Vector3();
   g.userData.near = (cam, dt = 0.016) => {
     wild.userData.update(cam, dt);
+    ferns.userData.update(cam, dt);
     acc += dt; if (acc < 0.3) return; acc = 0;
     if (Math.abs(cam.x - lastX) < 4 && Math.abs(cam.z - lastZ) < 4) return;
     lastX = cam.x; lastZ = cam.z;

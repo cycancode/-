@@ -143,7 +143,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
       // on the mountain the lingering snow below the ice lies in the gullies: long tongues down the fall line, held in
       // the hollows (isotropic noise thresholded here left round white spots, a polka-dot hillside)
       float gully = qn(vec2(ang * 900.0, rr * 14.0)) * 0.65 + qn(vec2(ang * 2300.0, rr * 40.0)) * 0.35;
-      float patchN = mix((fine - 0.5) * 0.05 + (d2 - 0.5) * 0.05, (gully - 0.5) * 0.12 + (d2 - 0.5) * 0.015 - vCv * 0.05, onR);
+      float patchN = mix((fine - 0.5) * 0.05 + (d2 - 0.5) * 0.05, (gully - 0.5) * 0.12 + (d2 - 0.5) * 0.015 - vCv * 0.025, onR);
       float snow = smoothstep(snowLine - 0.05, snowLine + 0.08, h - slope * mix(0.42, 0.22, glacK) + patchN + (d3 - 0.5) * 0.025 * nearK);
       // dark cleavers and rock bands breaking through the ice
       // (on the cone the rock bands run down the fall line too; round noise here left round islands of snow on the rock)
@@ -257,6 +257,13 @@ const mountainMat = () => new THREE.ShaderMaterial({
       snowC *= mix(vec3(1.0), vec3(0.80, 0.87, 1.0), clamp(cavSh * 0.9, 0.0, 1.0));
       snowC *= 1.0 + grainSh * 0.10;                       // blue-grey hollow in each ridge's lee
       snow = max(snow, ledgeSnow * 0.55);
+      // no snow lies in the forest, and what tongues of ice reach down below the snowline are grey with rock debris,
+      // not clean white ribbons laid across the green
+      snow *= 1.0 - tree * 0.9;
+      snowC = mix(snowC, vec3(0.40, 0.38, 0.36) * (0.8 + 0.4 * d2), smoothstep(snowLine + 0.13, snowLine - 0.02, h) * 0.6 * onR);
+      // near the snowline the tongues break up along their length into separate drifts, not unbroken ribbons
+      float brk = qn(vec2(ang * 300.0 + 11.0, rr * 70.0)) * 0.7 + qn(vec2(ang * 900.0, rr * 160.0)) * 0.3;
+      snow *= mix(1.0, smoothstep(0.32, 0.56, brk), smoothstep(snowLine + 0.16, snowLine + 0.03, h) * onR);
       alb = mix(alb, snowC, snow);
       float ndl = max(dot(nn, uLightDir), 0.0);
       float wrap = max(dot(nn, uLightDir) * 0.5 + 0.5, 0.0);

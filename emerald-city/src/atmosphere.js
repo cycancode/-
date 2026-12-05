@@ -538,7 +538,11 @@ export const roofDetail = (hy) => /* glsl */ `
       float pond = smoothstep(0.58, 0.70, pn), ring = smoothstep(0.03, 0.0, abs(pn - 0.60)) * (1.0 - smoothstep(0.08, 0.3, rfw));
       // weathering streaks and grime, and tar patches over old repairs
       float grime = vnoise(rp * 0.05 + 11.0);
-      float tar = smoothstep(0.80, 0.84, vnoise(rp * 0.45 + 31.0)) * (1.0 - smoothstep(0.1, 0.4, rfw));
+      // tar patches over old repairs: squared-off strips laid along a roll (round blobs of it read as spilt ink)
+      vec2 tq = vec2(ru / 0.96, rv / 2.6), tcl = floor(tq), tfr = fract(tq);
+      vec2 tin = vec2(0.08 + 0.25 * hash21(tcl + 33.0), 0.06 + 0.3 * hash21(tcl + 35.0));
+      float tbox = step(tin.x, tfr.x) * step(tfr.x, 1.0 - tin.x * 0.6) * step(tin.y, tfr.y) * step(tfr.y, 1.0 - tin.y);
+      float tar = step(0.955, hash21(tcl + 31.0)) * tbox * (1.0 - smoothstep(0.1, 0.4, rfw));
       // pale walkway pads (60 cm squares) in a line to the plant
       vec2 pc = rp / 0.62; float padLine = abs(fract(rv / 23.0 + 0.3) - 0.5) * 23.0;
       vec2 pf = abs(fract(pc) - 0.5);
@@ -550,7 +554,7 @@ export const roofDetail = (hy) => /* glsl */ `
       rc *= 1.0 - 0.24 * seam;
       rc *= mix(1.0, 0.78, pond) * (1.0 - 0.12 * ring);
       rc *= 0.86 + 0.28 * grime;
-      rc = mix(rc, vec3(0.025, 0.024, 0.023), tar * 0.85);
+      rc = mix(rc, vec3(0.06, 0.058, 0.055), tar * 0.8);
       rc = mix(rc, vec3(0.34, 0.33, 0.31), pad * 0.9);
       rc = mix(rc, vec3(0.03), drain);
       diffuseColor.rgb = mix(diffuseColor.rgb, rc, roofK);

@@ -12,7 +12,10 @@ export const blockTypes = () => ['block_a', 'block_b', 'block_c'].filter((n) => 
 export const hasBlockAssets = () => blockTypes().length > 0;
 export const BLOCK = { w: 24, d: 20, h: [11.5, 15, 18.5] };          // model footprint and parapet heights
 
-const BRICKS = [[0.56, 0.24, 0.17], [0.50, 0.29, 0.21], [0.66, 0.50, 0.34], [0.40, 0.20, 0.16], [0.60, 0.36, 0.24], [0.47, 0.26, 0.20], [0.70, 0.58, 0.44], [0.34, 0.25, 0.22]];
+// common red and brown brick, then the rest of a Seattle street: buff and cream brick, and brick painted over in
+// white, grey, slate and sage (with only the reds, every block read the same orange under a low sun)
+const BRICKS = [[0.56, 0.24, 0.17], [0.50, 0.29, 0.21], [0.66, 0.50, 0.34], [0.40, 0.20, 0.16], [0.60, 0.36, 0.24], [0.47, 0.26, 0.20], [0.70, 0.58, 0.44], [0.34, 0.25, 0.22],
+  [0.62, 0.57, 0.47], [0.70, 0.69, 0.64], [0.40, 0.41, 0.42], [0.25, 0.29, 0.32], [0.44, 0.47, 0.39], [0.52, 0.44, 0.36]];
 
 /** placements: [{ x, y, z, rot, sx, sz, type, paint }] */
 export function createBlocks(placements) {

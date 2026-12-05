@@ -869,7 +869,7 @@ export function createCity() {
               const gy = Math.max(H(bx0, bz0), H(bx1, bz0), H(bx0, bz1), H(bx1, bz1)), gmin = Math.min(H(bx0, bz0), H(bx1, bz0), H(bx0, bz1), H(bx1, bz1));
               // the shop floor meets the pavement at the middle of the frontage; the uphill end digs in, the downhill end stands on a footing
               const xf = west ? bx0 : bx1, yf = (H(xf, bz0) + H(xf, bz1)) / 2 + 0.02;
-              blockPlacements.push({ x: bx, y: yf, z: bz, rot: west ? -Math.PI / 2 : Math.PI / 2, sx, sz, type, paint: Math.floor(R() * 8) });
+              blockPlacements.push({ x: bx, y: yf, z: bz, rot: west ? -Math.PI / 2 : Math.PI / 2, sx, sz, type, paint: Math.floor(R() * 14) });
               if (yf - gmin > 0.05) { setStyle(2, [0.30, 0.29, 0.28], [0.10, 0.12, 0.15], 9, 9, 1); mb.prism(rectPts(bx0 + 0.05, bz0 + 0.05, bx1 - 0.05, bz1 - 0.05), gmin - 1.5, yf, { vBase: gmin - 30 }); }
               addCollider(bx0, bz0, bx1, bz1, yf + BLOCK.h[type]); lots.push({ x0: bx0, z0: bz0, x1: bx1, z1: bz1, h: BLOCK.h[type], g: yf });
             }

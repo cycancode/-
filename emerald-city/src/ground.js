@@ -102,7 +102,11 @@ vec3 turf(vec2 p, vec3 lo, vec3 hi, float n1, float n3, float gd, float camD){
   vec3 vdT = normalize(cameraPosition - vWPos);
   float graze = 1.0 - smoothstep(0.08, 0.55, dot(vdT, normalize(vWNrm)));
   g *= mix(vec3(1.0), vec3(1.30, 1.26, 1.02), graze * smoothstep(4.0, 15.0, camD));
-  return mix(g * 0.30, g * vec3(1.75, 1.6, 1.25), gd);
+  vec3 o = mix(g * 0.30, g * vec3(1.75, 1.6, 1.25), gd);
+  // a lawn is never one even green: swards tens of metres across, lusher blue-green where it's damp, thinner and
+  // yellower where it's not, and the whole a touch less saturated than paint (every bank and verge read as felt)
+  o *= mix(vec3(1.18, 1.05, 0.72), vec3(0.76, 0.90, 0.90), smoothstep(0.32, 0.68, fbm(p * 0.03 + 5.0)));
+  return mix(o, vec3(dot(o, vec3(0.3, 0.59, 0.11))), 0.17) * 0.93;
 }
 // coverage of a thin line: d = distance to its centre, w = half width, px = world units per pixel.
 // Sub-pixel lines fade instead of breaking into dashes.
@@ -443,11 +447,8 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     // a big public lawn is never one even green: tens-of-metres patches of lusher blue-green and thinner yellow-green
     // (soil, shade, irrigation), sun-scorched dry patches by late summer, and the whole a touch less saturated than paint
     {
-      float pg = fbm(p * 0.03 + 5.0);
-      grass *= mix(vec3(1.22, 1.06, 0.66), vec3(0.72, 0.88, 0.90), smoothstep(0.32, 0.68, pg));
       float dry = smoothstep(0.58, 0.74, fbm(p * 0.055 + 21.0) + (vnoise(p * 0.7) - 0.5) * 0.06);
       grass = mix(grass, vec3(0.115, 0.105, 0.055) * (0.8 + 0.4 * n3), dry * 0.6);
-      grass = mix(grass, vec3(dot(grass, vec3(0.3, 0.59, 0.11))), 0.2) * 0.92;
     }
     // the groundskeepers' mowing stripes: the mower lays the blades over one way down a pass and the other way back,
     // so the lawn shows broad bands, pale where the blades lean away from the eye (their sheen) and dark where they

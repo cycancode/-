@@ -191,7 +191,10 @@ export function rainierHeight(px, pz) {
   const flank = smoothstep(0.03, 0.14, r) * (1 - smoothstep(0.45, 0.95, r));
   // (laid in polar coordinates its ridges were 2.3 times longer down the slope than across, at every octave, so
   // the cone read as wax run down a candle: about as long as wide now, the larger ridges still radiate from the top)
-  const rad = ridged(th * 2.6 + 5, r * 4.2 + 1, 4) - 0.45;
+  // (on the ice cap only its two broad octaves: the fine ones, laid in polar coordinates, ring the summit with
+  // wandering crests a couple of hundred metres apart that light up as ripples across the glaciers)
+  const iceK = smoothstep(0.40, 0.62, h);
+  const rad = (iceK > 0 ? ridged(th * 2.6 + 5, r * 4.2 + 1, 2) + 0.0625 : 0) * iceK + (iceK < 1 ? ridged(th * 2.6 + 5, r * 4.2 + 1, 4) : 0) * (1 - iceK) - 0.45;
   h += rad * 0.17 * flank;
   h += (ridged(px * 0.00055 + 9, pz * 0.00055 + 3, 5) - 0.5) * 0.085 * flank;
   // cleavers: sharp rock ridges radiating from the summit, with glacier troughs between them
@@ -202,8 +205,11 @@ export function rainierHeight(px, pz) {
   h += ((spoke - 0.33) * 0.085 + (spoke2 - 0.3) * 0.028 * s2k) * flank * smoothstep(0.04, 0.2, r);
   h += 0.15 * Math.exp(-((px - 1900) ** 2 + (pz + 400) ** 2) / (520 * 520));
   // crags and cliff bands, then the twin summit craters
-  h += (ridged(px * 0.0034 + 3, pz * 0.0034 + 8, 3) - 0.5) * 0.034 * flank;
-  h += (ridged(px * 0.011 + 1, pz * 0.011 + 5, 2) - 0.5) * 0.014 * flank;
+  // (up on the ice cap they're gone: a glacier flows over its bed and smooths it, and their crests, a hundred metres
+  // apart and wandering, lit as sinuous ripples across every snowfield, like melted wax)
+  const iceCap = 1 - 0.85 * iceK;
+  h += (ridged(px * 0.0034 + 3, pz * 0.0034 + 8, 3) - 0.5) * 0.034 * flank * iceCap;
+  h += (ridged(px * 0.011 + 1, pz * 0.011 + 5, 2) - 0.5) * 0.014 * flank * iceCap;
   const dc = Math.hypot(px, pz), dw = Math.hypot(px + 330, pz - 120);
   h += -0.013 * Math.exp(-((dc / 150) ** 2)) + 0.007 * Math.exp(-(((dc - 215) / 75) ** 2)) - 0.008 * Math.exp(-((dw / 110) ** 2));
   const foot = smoothstep(0.22, 0.6, r);

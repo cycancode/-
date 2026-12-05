@@ -75,13 +75,15 @@ function createNeedleGLB(base) {
         float ph = fract(sin(dot(pc, vec2(12.9898, 78.233))) * 43758.5453);
         vec3 prod = mix(vec3(0.55, 0.18, 0.12), vec3(0.15, 0.32, 0.55), step(0.5, ph));
         prod = mix(prod, vec3(0.75, 0.70, 0.60), step(0.78, ph));
+        prod = mix(prod, vec3(0.42, 0.40, 0.37), 0.45);
         room = mix(prod * (0.35 + 0.25 * fract(sa * 6.0)), vec3(0.42, 0.40, 0.37), step(0.82, sh)) * 0.6;
         room *= 1.0 - 0.6 * step(0.92, fract(sa));
       } else if (tHit == tCore) {
         float cl = smoothstep(yF, yC, q.y);
         room = vec3(0.62, 0.60, 0.56) * (0.18 + 0.12 * cl) + vec3(1.0, 0.85, 0.6) * 0.25 * smoothstep(yC - 0.6, yC - 0.1, q.y);
       } else if (tHit == tOut) {
-        room = vec3(0.35, 0.42, 0.50) * (0.55 + 0.45 * smoothstep(-0.2, 0.3, rd.y));
+        // out through the far glass: the day sky, or at night the dark city with a few warm points
+        room = mix(vec3(0.35, 0.42, 0.50) * (0.55 + 0.45 * smoothstep(-0.2, 0.3, rd.y)), vec3(0.02, 0.022, 0.03), uNight);
       } else if (rd.y > 0.0) {
         vec2 lg = fract(q.xz / 2.6) - 0.5;
         float lamp = 1.0 - smoothstep(0.07, 0.11, length(lg));
@@ -103,7 +105,9 @@ function createNeedleGLB(base) {
       room *= 0.55 + 0.45 * exp(-tHit / 18.0);
       float fres = pow(1.0 - abs(dot(rd, normalize(vWNrm))), 4.0);
       float roomK = (1.0 - fres) * barK * (inRoom && tHit > 0.0 && tHit < 1e8 ? 1.0 : 0.0);
-      totalEmissiveRadiance += mix(vec3(1.0, 0.80, 0.50) * wn * (uNight * 1.1 + 0.02), room * (0.75 + uNight * 0.9), roomK);
+      // lamps and surfaces read warm at night, when nothing outside cools them
+      room *= mix(vec3(1.0), vec3(1.12, 0.92, 0.70), uNight);
+      totalEmissiveRadiance += mix(vec3(1.0, 0.80, 0.50) * wn * (uNight * 1.1 + 0.02), room * (0.75 + uNight * 0.6), roomK);
       diffuseColor.a = mix(diffuseColor.a, 1.0, roomK * 0.5);`,
     }),
     needle_gold: patch(new THREE.MeshStandardMaterial({ color: 0xc9a23a, roughness: 0.3, metalness: 0.85, vertexColors: true }), { frag: `totalEmissiveRadiance += vec3(1.0, 0.85, 0.55) * (0.05 + uNight * 0.6);`, key: 'ngold' }),

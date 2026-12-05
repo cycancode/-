@@ -859,7 +859,9 @@ export function createCity() {
         h = Math.max(h, 9);
         const brickBias = (j === 5 || j >= 20 || aveX(i) < 150) && h < 34 && R() < 0.75;
         // low-rise lots: a row of Blender-built street buildings facing the avenue, when the assets are there
-        if (BLK && h < 23 && !whole) {
+        // (about a third of them go to the procedural builder instead: three models in a row down every street read as
+        // a kit, and its brick and stone low-rises bring their own heights, cornices and window rhythms)
+        if (BLK && h < 23 && !whole && (Math.abs(Math.sin(i * 127.1 + j * 311.7 + k * 74.7 + hx0 * 0.13) * 43758.5453) % 1) > 0.33) {
           const len = l.z1 - l.z0, nb = Math.max(1, Math.round(len / BLOCK.w)), bw = len / nb, sx = bw / BLOCK.w;
           const west = hx0 === x0, depth = Math.min(hx1 - hx0, BLOCK.d * 1.2), sz = depth / BLOCK.d;
           if (sx > 0.72 && sx < 1.3) {

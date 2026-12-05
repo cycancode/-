@@ -103,8 +103,8 @@ export function hamletD(x, z) {
   return Math.hypot(al - alc, ac);
 }
 export const HAMLET_GLSL = /* glsl */ `
-float hamletMask(vec2 p, out float street, out float outRoad) {
-  street = 0.0; outRoad = 0.0;
+float hamletMask(vec2 p, out float street, out float outRoad, out float outGravel) {
+  street = 0.0; outRoad = 0.0; outGravel = 0.0;
   vec2 tc = floor(p / ${HAM.toFixed(1)});
   if (hash21(tc + 501.0) >= 0.35) return 0.0;
   vec2 cen = (tc + 0.5 + (vec2(hash21(tc + 503.0), hash21(tc + 509.0)) - 0.5) * 0.4) * ${HAM.toFixed(1)};
@@ -120,8 +120,21 @@ float hamletMask(vec2 p, out float street, out float outRoad) {
   float cross = lineAA(abs(al - kk * 90.0), 3.2, mpx) * step(abs(ac), 60.0);
   street = max(main, cross);
   // the main street runs on out of town both ways as a narrower country road, out to meet the logging roads
+  // (it used to fade away into the trees at about 600 m. Now it goes somewhere: paved for the first stretch, then
+  // gravel, ending in a log landing, a round gravel clearing where the trucks load; all of it kept inside this
+  // hamlet's own cell, since the next cell never draws it)
   float run = abs(al) - L - 40.0, bend = (fbm3(vec2(al * 0.004, tc.x + tc.y * 7.0)) - 0.5) * 60.0 * smoothstep(0.0, 300.0, run);
-  outRoad = lineAA(abs(ac - bend), 3.0, mpx) * step(0.0, run) * (1.0 - smoothstep(520.0, 640.0, run));
+  vec2 dd = dir * (al < 0.0 ? -1.0 : 1.0), t0 = tc * ${HAM.toFixed(1)}, t1 = t0 + ${HAM.toFixed(1)};
+  float tbx = abs(dd.x) > 1e-3 ? ((dd.x > 0.0 ? t1.x : t0.x) - cen.x) / dd.x : 1e5;
+  float tby = abs(dd.y) > 1e-3 ? ((dd.y > 0.0 ? t1.y : t0.y) - cen.y) / dd.y : 1e5;
+  float endR = clamp(min(tbx, tby) - L - 40.0 - 70.0, 120.0, 640.0);
+  float onR = step(0.0, run) * step(run, endR);
+  outRoad = lineAA(abs(ac - bend), 3.0, mpx) * onR * (1.0 - smoothstep(endR * 0.5, endR * 0.5 + 25.0, run));
+  outGravel = lineAA(abs(ac - bend), 2.6, mpx) * onR * smoothstep(endR * 0.5, endR * 0.5 + 25.0, run);
+  float alE = (al < 0.0 ? -1.0 : 1.0) * (L + 40.0 + endR);
+  float bendE = (fbm3(vec2(alE * 0.004, tc.x + tc.y * 7.0)) - 0.5) * 60.0 * smoothstep(0.0, 300.0, endR);
+  float dL = length(vec2(al - alE, ac - bendE)) + (vnoise(p * 0.15 + tc) - 0.5) * 6.0;
+  outGravel = max(outGravel, 1.0 - smoothstep(20.0 - mpx, 20.0 + mpx, dL));
   return 1.0 - smoothstep(48.0, 72.0, dS + (vnoise(p * 0.02 + tc) - 0.5) * 30.0);
 }`;
 function hamletHouses() {

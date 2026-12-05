@@ -822,8 +822,8 @@ float busOnly(vec2 uv){
       forest = mix(forest, vec3(0.085, 0.10, 0.05), verge * rk * 0.7);
       forest = mix(forest, gravel, max(road1, road2) * rk);
       // a hamlet (suburbs.js hamletOf, which builds its houses): a clearing of yards and lawns, asphalt streets
-      float hStreet, hOk;
-      float hClear = hamletMask(p, hStreet, hOk) * rural * smoothstep(170.0, 140.0, hgt) * smoothstep(3.0, 6.0, hgt);
+      float hStreet, hOk, hGr;
+      float hClear = hamletMask(p, hStreet, hOk, hGr) * rural * smoothstep(170.0, 140.0, hgt) * smoothstep(3.0, 6.0, hgt);
       if (hClear > 0.0) {
         vec3 yard = mix(vec3(0.045, 0.075, 0.028), vec3(0.075, 0.10, 0.04), vnoise(p * 0.08)) * (0.8 + 0.4 * vnoise(p * 0.6 + 9.0));
         // garden trees and hedges: dark crowns dotted through the yards
@@ -834,6 +834,7 @@ float busOnly(vec2 uv){
         forest = mix(forest, vec3(0.075, 0.075, 0.078) * (0.85 + 0.3 * vnoise(p * 0.3)), hStreet * hClear);
       }
       forest = mix(forest, vec3(0.085, 0.084, 0.082) * (0.85 + 0.3 * vnoise(p * 0.3)), hOk * rk * smoothstep(3.0, 6.0, hgt));
+      forest = mix(forest, vec3(0.175, 0.16, 0.13) * (0.85 + 0.3 * vnoise(p * 0.5)), hGr * rural * smoothstep(3.0, 6.0, hgt) * smoothstep(0.8, 0.9, normalize(vWNrm).y));
     }
     // lakes: only in level valley floors, hundreds of metres across rather than kilometres, with a muddy shore
     float lakeF = fbm3(p * 0.0019 + 70.0) + (vnoise(p * 0.02) - 0.5) * 0.012;

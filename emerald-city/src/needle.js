@@ -28,7 +28,84 @@ function createNeedleGLB(base) {
     needle_white: painted(0xe9e7e0, 0.46, 'nwhite'), needle_core: painted(0xcfd0cc, 0.55, 'ncore'), needle_roof: painted(0xe4e1d8, 0.5, 'nroof'), needle_concrete: painted(0x8d8b86, 0.85, 'nconc'),
     needle_dark: patch(new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide, vertexColors: true })),
     needle_glass: patch(new THREE.MeshStandardMaterial({ color: 0x4a5c66, roughness: 0.07, metalness: 0.9, side: THREE.DoubleSide, vertexColors: true, transparent: true }), {
-      frag: `float wn = 0.6 + 0.4 * vnoise(vec2(atan(vWPos.z - ${NEEDLE.z.toFixed(1)}, vWPos.x - ${NEEDLE.x.toFixed(1)}) * 20.0, vWPos.y * 0.4)); totalEmissiveRadiance += vec3(1.0, 0.80, 0.50) * wn * (uNight * 1.1 + 0.02);`, key: 'nglass' }),
+      uniforms: U2, fragPars: 'uniform float uBaseY;', key: 'nglass2',
+      frag: /* glsl */ `
+      float wn = 0.6 + 0.4 * vnoise(vec2(atan(vWPos.z - ${NEEDLE.z.toFixed(1)}, vWPos.x - ${NEEDLE.x.toFixed(1)}) * 20.0, vWPos.y * 0.4));
+      float hhG = vWPos.y - uBaseY;
+      // the three enclosed glass rooms (heights from the model): the pavilion at the foot, the SkyLine level, and the
+      // restaurant ring under the saucer's rim, and the indoor observation level inside the open-air ring above it.
+      // A ray from the eye is carried on through the glass to the room's floor, ceiling, core or far wall, so the glass
+      // shows a lit interior that shifts with parallax instead of a flat black band.
+      vec2 cN = vec2(${NEEDLE.x.toFixed(1)}, ${NEEDLE.z.toFixed(1)});
+      float rG = length(vWPos.xz - cN);
+      bool deck = hhG > 100.0, obs = hhG > 158.3 && hhG < 162.4 && rG < 17.5;
+      bool inRoom = hhG < 5.8 || (hhG > 30.2 && hhG < 33.8) || (hhG > 152.3 && hhG < 156.2) || obs;
+      float yF = uBaseY + (obs ? 158.5 : deck ? 152.5 : hhG > 20.0 ? 30.5 : 0.45);
+      float yC = uBaseY + (obs ? 162.1 : deck ? 156.0 : hhG > 20.0 ? 33.6 : 5.5);
+      float rIn = obs ? 12.8 : deck ? 15.2 : hhG > 20.0 ? 14.8 : 14.0;
+      vec3 rd = normalize(vWPos - cameraPosition);
+      // the open-air barrier glass hides the indoor glazing behind it (it writes depth first), so on the barrier the
+      // ray is carried on to that inner wall and the room is entered from there
+      vec3 P0 = vWPos; float barK = 1.0;
+      bool bar = obs && rG >= 13.5;
+      if (bar) {
+        vec2 ob = vWPos.xz - cN; float ab = max(dot(rd.xz, rd.xz), 1e-6), bb = dot(ob, rd.xz);
+        float db = bb * bb - ab * (dot(ob, ob) - 158.8), tW = db > 0.0 ? (-bb - sqrt(db)) / ab : -1.0;
+        P0 = vWPos + rd * max(tW, 0.0);
+        float yy = P0.y - uBaseY;
+        barK = (tW > 0.0 && yy > 158.5 && yy < 162.0) ? 0.8 : 0.0;
+      }
+      float tH = rd.y > 0.0 ? (yC - P0.y) / max(rd.y, 1e-4) : (yF - P0.y) / min(rd.y, -1e-4);
+      // where the ray meets the core (r 3.3) or leaves the room through the far glass
+      vec2 o = P0.xz - cN, d2 = rd.xz; float a2 = max(dot(d2, d2), 1e-6), b2 = dot(o, d2);
+      float discC = b2 * b2 - a2 * (dot(o, o) - 10.9), tCore = discC > 0.0 ? (-b2 - sqrt(discC)) / a2 : 1e9;
+      float discO = b2 * b2 - a2 * (dot(o, o) - rIn * rIn - 2.0), tOut = discO > 0.0 ? (-b2 + sqrt(discO)) / a2 : 1e9;
+      tCore = tCore > 0.05 ? tCore : 1e9;
+      // the gift shop: a ring of waist-to-head-high shelving partway in (pavilion only)
+      float discS = b2 * b2 - a2 * (dot(o, o) - 72.0), tS = discS > 0.0 ? (-b2 - sqrt(discS)) / a2 : 1e9;
+      float yS = P0.y + rd.y * tS;
+      tS = (hhG < 6.0 && tS > 0.05 && yS < yF + 1.9 && yS > yF) ? tS : 1e9;
+      float tHit = min(min(tH, tS), min(tCore, tOut));
+      vec3 q = P0 + rd * tHit;
+      vec3 room;
+      if (tHit == tS) {
+        float sa = atan(q.z - cN.y, q.x - cN.x) * 8.49;
+        float sh = fract((q.y - yF) / 0.45);
+        vec2 pc = vec2(floor(sa * 6.0), floor((q.y - yF) / 0.45));
+        float ph = fract(sin(dot(pc, vec2(12.9898, 78.233))) * 43758.5453);
+        vec3 prod = mix(vec3(0.55, 0.18, 0.12), vec3(0.15, 0.32, 0.55), step(0.5, ph));
+        prod = mix(prod, vec3(0.75, 0.70, 0.60), step(0.78, ph));
+        room = mix(prod * (0.35 + 0.25 * fract(sa * 6.0)), vec3(0.42, 0.40, 0.37), step(0.82, sh)) * 0.6;
+        room *= 1.0 - 0.6 * step(0.92, fract(sa));
+      } else if (tHit == tCore) {
+        float cl = smoothstep(yF, yC, q.y);
+        room = vec3(0.62, 0.60, 0.56) * (0.18 + 0.12 * cl) + vec3(1.0, 0.85, 0.6) * 0.25 * smoothstep(yC - 0.6, yC - 0.1, q.y);
+      } else if (tHit == tOut) {
+        room = vec3(0.35, 0.42, 0.50) * (0.55 + 0.45 * smoothstep(-0.2, 0.3, rd.y));
+      } else if (rd.y > 0.0) {
+        vec2 lg = fract(q.xz / 2.6) - 0.5;
+        float lamp = 1.0 - smoothstep(0.07, 0.11, length(lg));
+        float rr = length(q.xz - cN);
+        float cove = smoothstep(rIn - 1.6, rIn - 0.4, rr);
+        room = vec3(0.30, 0.29, 0.27) * (0.35 + 0.3 * cove) + vec3(1.0, 0.86, 0.62) * (lamp * 2.6 + cove * 0.35);
+      } else {
+        // polished stone floor with the lamps mirrored faintly in it, and low display tables laid out in rings
+        vec2 lg = fract(q.xz / 2.6) - 0.5;
+        float refl = (1.0 - smoothstep(0.05, 0.16, length(lg))) * 0.35;
+        float rr = length(q.xz - cN), ang = atan(q.z - cN.y, q.x - cN.x);
+        float ring = step(0.35, fract(rr / 3.4)) * step(fract(rr / 3.4), 0.75);
+        float seg = step(0.3, fract(ang * 9.0 / 6.2832 + floor(rr / 3.4) * 0.37));
+        float tbl = (hhG < 6.0 ? 0.0 : 1.0) * ring * seg * step(5.0, rr) * step(rr, rIn - 2.0);
+        room = mix(vec3(0.20, 0.19, 0.175), vec3(0.05, 0.045, 0.04), tbl) + vec3(1.0, 0.86, 0.62) * refl * (1.0 - tbl);
+        room += vec3(0.9, 0.7, 0.45) * tbl * 0.12 * step(0.6, fract(ang * 37.0));
+      }
+      // farther in, the room dims
+      room *= 0.55 + 0.45 * exp(-tHit / 18.0);
+      float fres = pow(1.0 - abs(dot(rd, normalize(vWNrm))), 4.0);
+      float roomK = (1.0 - fres) * barK * (inRoom && tHit > 0.0 && tHit < 1e8 ? 1.0 : 0.0);
+      totalEmissiveRadiance += mix(vec3(1.0, 0.80, 0.50) * wn * (uNight * 1.1 + 0.02), room * (0.75 + uNight * 0.9), roomK);
+      diffuseColor.a = mix(diffuseColor.a, 1.0, roomK * 0.5);`,
+    }),
     needle_gold: patch(new THREE.MeshStandardMaterial({ color: 0xc9a23a, roughness: 0.3, metalness: 0.85, vertexColors: true }), { frag: `totalEmissiveRadiance += vec3(1.0, 0.85, 0.55) * (0.05 + uNight * 0.6);`, key: 'ngold' }),
     needle_light: patch(new THREE.MeshBasicMaterial({ color: 0xfff2d8 })),
   };

@@ -86,7 +86,9 @@ const mountainMat = () => new THREE.ShaderMaterial({
       vec3 covN = nn;
       if (nearK > 0.01) {
         // drifts tens of metres across: only within a kilometre or so; from further they merge into a blue camouflage
-        vec2 dr = qg(p * 0.03 + 11.0, 0.3) * 0.16 * smoothstep(1800.0, 450.0, cd);
+        // (at full strength, 30 m across, they lit the sunny slopes as a field of soft blue blotches: drifts are broad,
+        // low swells, so the relief is mostly the larger scale and a third as steep)
+        vec2 dr = (qg(p * 0.011 + 11.0, 0.3) * 0.06 + qg(p * 0.03 + 11.0, 0.3) * 0.025) * smoothstep(1800.0, 450.0, cd);
         // one prevailing wind; the ridges bend through the noise warp (a position-dependent wind vector dotted with
         // world coordinates kilometres from the origin would spin the phase tens of radians per metre)
         vec2 wdir = vec2(0.80, 0.60), lp = p - vec2(${RAINIER.x.toFixed(1)}, ${RAINIER.z.toFixed(1)});
@@ -137,7 +139,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
       float icefall = smoothstep(0.5, 0.0, abs(fract(rr * 18.0 + wob * 6.0) - 0.5)) * smoothstep(0.55, 0.8, qn(vec2(ang * 40.0, rr * 6.0)));
       // crevasse lines are drawn at least a pixel wide and dimmed as they widen, then dropped where several would
       // share a pixel: thinner than that they broke up into blue speckle and dashes across the glaciers
-      float crq = rr * 260.0 + qn(vec2(ang * 300.0, rr * 30.0)) * 2.5, crw = fwidth(crq);
+      float crq = rr * 260.0 + qn(vec2(ang * 40.0, rr * 8.0)) * 1.5 + qn(vec2(ang * 400.0, rr * 60.0)) * 0.12, crw = fwidth(crq);   // (a 2.5-line wobble at 300 drew squiggles)
       float crevR = smoothstep(0.08 + crw, 0.0, abs(fract(crq) - 0.5)) * (0.08 / (0.08 + crw)) * (1.0 - smoothstep(0.3, 0.6, crw)) * icefall * onR * smoothstep(5000.0, 600.0, cd) * (1.0 - cleaver) * smoothstep(0.06, 0.12, rr);
       float snowLine = 0.31 + (dn - 0.5) * 0.22;
       // snow holds by altitude and lets go on steep ground; the edge is ragged, not a contour line
@@ -255,7 +257,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
       // a line spans a pixel; past that their shadowed blue survives as a tone, so the fields still read from far off
       float zone = smoothstep(0.42, 0.62, qn(vec2(ang * 22.0, rr * 3.5) + 13.0)) * smoothstep(0.12, 0.2, slope) * (1.0 - smoothstep(0.5, 0.65, slope));
       zone *= onR * smoothstep(0.08, 0.16, rr) * smoothstep(0.8, 0.6, rr) * (1.0 - cleaver) * (1.0 - moraine);
-      float cq2 = rr * 115.0 + qn(vec2(ang * 140.0, rr * 14.0)) * 1.6 + (d2 - 0.5) * 0.25, cw2 = fwidth(cq2);
+      float cq2 = rr * 115.0 + qn(vec2(ang * 30.0, rr * 6.0)) * 1.2 + qn(vec2(ang * 300.0, rr * 40.0)) * 0.12 + (d2 - 0.5) * 0.08, cw2 = fwidth(cq2);   // gently curving arcs: the old wobble drew them as squiggles
       float runs2 = smoothstep(0.35, 0.55, qn(vec2(ang * 40.0, floor(cq2) * 1.7)));
       float line2 = smoothstep(0.07 + cw2, 0.0, abs(fract(cq2) - 0.5)) * (0.07 / (0.07 + cw2)) * (1.0 - smoothstep(0.35, 0.7, cw2)) * runs2;
       float tone2 = 0.11 * smoothstep(0.25, 0.7, cw2);
@@ -277,6 +279,31 @@ const mountainMat = () => new THREE.ShaderMaterial({
       float brk = qn(vec2(ang * 300.0 + 11.0, rr * 70.0)) * 0.7 + qn(vec2(ang * 900.0, rr * 160.0)) * 0.3;
       snow *= mix(1.0, smoothstep(0.32, 0.56, brk), smoothstep(snowLine + 0.16, snowLine + 0.03, h) * onR);
       alb = mix(alb, snowC, snow);
+      // bare rock up close: blocky, fractured andesite, not a smooth brown strip. Facets a few metres to tens of metres
+      // across tilt the light (so each buttress has a sunlit and a shadowed side), and dark joints split it into blocks
+      {
+        float rockK = (1.0 - snow) * nearK * onR * (1.0 - tree);
+        if (rockK > 0.01) {
+          vec2 rg = qg(p * 0.045 + 21.0, 0.25) * 0.55 + qg(p * 0.16 + 4.0, 0.25) * 0.30 * nearK;
+          nn = normalize(nn - vec3(rg.x, 0.0, rg.y) * rockK);
+          // joints: the edges of a Voronoi tiling (blocks ~10 m across, squashed so the cracks run more down the
+          // face than across it) are straight, polygonal fractures, where value-noise isolines drew squiggles
+          vec2 jp = vec2(p.x * 0.09 + p.y * 0.03, vW.y * 0.12 + p.y * 0.02);
+          vec2 jc = floor(jp), jf = fract(jp), bid = jc; float f1 = 9.0, f2 = 9.0;
+          for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+            vec2 o = vec2(float(i), float(j)); vec2 dd = o + hash22(jc + o) * 0.85 + 0.075 - jf; float dq = dot(dd, dd);
+            if (dq < f1) { f2 = f1; f1 = dq; bid = jc + o; } else if (dq < f2) f2 = dq;
+          }
+          float edge = sqrt(f2) - sqrt(f1), ew = fwidth(edge) + 1e-4;
+          // only some of the edges are open cracks (drawn whole, every one reads as a tortoise shell); each block
+          // weathered to its own shade does the rest
+          float joint = smoothstep(0.06 + ew, 0.0, edge) * (1.0 - smoothstep(0.08, 0.25, ew)) * smoothstep(0.5, 0.68, qn(p * 0.09 + 41.0)) * 0.7;
+          alb *= mix(1.0, 0.8 + 0.4 * hash21(bid + 7.0), rockK);
+          alb *= 1.0 - 0.55 * joint * rockK;
+          // lichen-pale and iron-stained blocks among the dark
+          alb *= mix(vec3(1.0), mix(vec3(1.25, 1.18, 1.08), vec3(1.15, 0.92, 0.75), step(0.5, qn(p * 0.05 + 8.0))), smoothstep(0.55, 0.75, qn(p * 0.09 + 2.0)) * rockK);
+        }
+      }
       float ndl = max(dot(nn, uLightDir), 0.0);
       float wrap = max(dot(nn, uLightDir) * 0.5 + 0.5, 0.0);
       // snow in shade is lit by the blue sky alone, and a little less of it than rock gets: that is what gives a

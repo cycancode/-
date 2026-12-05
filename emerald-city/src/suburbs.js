@@ -653,6 +653,12 @@ function createBellevue() {
       float podium = step(hy, 9.0) * step(1.0, hy);
       vec3 vd = normalize(vWPos - cameraPosition);
       vec3 Rf = reflect(vd, gn);
+      // no pane is quite flat or quite in plane with its neighbours: tilt each one's reflection a little (punched
+      // windows set by hand more than a curtain wall's units), so clouds break into a mosaic across the face instead
+      // of sliding over the tower as one picture. Faded out once panes are sub-pixel, where it would only shimmer
+      vec2 pcl = vec2(floor(along / bayW), floor(hy / 3.9));
+      vec2 ptl = vec2(hash21(pcl + twId * 31.0), hash21(pcl + 17.0 + twId * 7.0)) - 0.5;
+      Rf = normalize(Rf + (vec3(tg.x, 0.0, tg.y) * ptl.x + vec3(0.0, ptl.y, 0.0)) * mix(0.07, 0.2, stoneT) * k * side);
       float fres = 0.06 + 0.94 * pow(1.0 - max(dot(-vd, gn), 0.0), 4.0);
       // near-level reflections see the surrounding towers, hills and lake rather than open sky
       vec3 land = mix(vec3(0.05, 0.065, 0.055), vec3(0.11, 0.12, 0.13), twId) * (1.0 - 0.8 * uNight);
@@ -694,7 +700,7 @@ function createBellevue() {
       totalEmissiveRadiance += vec3(0.9, 0.95, 1.0) * crown * side * uNight * step(0.6, twId) * 0.18 * step(0.5, fract(along / 6.0)) * step(60.0, vTh);
       roughnessFactor = mix(0.9, mix(0.25, 0.8, frame), side);
       gAmbOcc = 0.9; gEnvOcc = 0.4;`,
-    key: 'bellevue4',
+    key: 'bellevue5',
   });
   const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mat, items.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sv = new THREE.Vector3(), c = new THREE.Color();

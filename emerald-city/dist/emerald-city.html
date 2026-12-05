@@ -5923,7 +5923,7 @@ float treeLamp(vec3 w, float gy){
         // and a fir's flat whole-tree cards give way to its fronds before they are close enough to look like cards
         {
           float cdist = length(vWPos - cameraPosition);
-          float fadeK = smoothstep(1.2, 3.2, cdist) * (vMapUv.x < 0.5 && ${n<.4?"true":"false"} ? smoothstep(18.0, 34.0, cdist) : 1.0);
+          float fadeK = smoothstep(1.2, 3.2, cdist) * (vMapUv.x < 0.5 && ${n<.4?"true":"false"} ? smoothstep(9.0, 20.0, cdist) : 1.0);
           // erode rather than dissolve: each leaf shrinks from its edges and stays opaque, so a card never turns
           // into a sheet of tinted glass
           float er = sampledDiffuseColor.a - (1.0 - fadeK) * 1.05;

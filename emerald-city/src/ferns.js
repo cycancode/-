@@ -3,7 +3,7 @@
 // on forest floor gets a real one standing on it: a dozen arching fronds, each a strip cut into pinnae by its texture.
 import * as THREE from 'three';
 import { groundMeshH } from './ground.js';
-import { forestFloorAt, wHash21 as hash21, wHash22 as hash22, wNoise as vnoise } from './wildwood.js';
+import { forestFloorAt, rainierMesh, wHash21 as hash21, wHash22 as hash22, wNoise as vnoise } from './wildwood.js';
 
 // double-sided cards lit as the clump they belong to: three flips the normal on the back face, which turns every card
 // seen from behind black; undo that, so both faces take the clump's soft upward normal
@@ -236,6 +236,95 @@ function createTufts() {
   return im;
 }
 
+// one boulder, a unit across: a lumpy, faceted lump of andesite, flatter than it is wide; `moss` greens its top
+function boulderGeometry(seed, moss) {
+  const g = new THREE.IcosahedronGeometry(0.5, 2), p = g.attributes.position, col = [];
+  const hn = (a, b, c) => { const v = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719 + seed * 4.1) * 43758.5453; return v - Math.floor(v); };
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    // big planar cleavages (a few random planes shave it), then small knobs
+    let r = 1 + 0.18 * (hn(Math.round(x * 3), Math.round(y * 3), Math.round(z * 3)) - 0.5);
+    for (let k = 0; k < 4; k++) {
+      const nx = hn(k, 1, 2) - 0.5, ny = hn(k, 3, 4) - 0.5, nz = hn(k, 5, 6) - 0.5, l = Math.hypot(nx, ny, nz);
+      const d = (x * nx + y * ny + z * nz) / l;
+      if (d > 0.32) r *= 0.32 / d + (1 - 0.32 / d) * 0.25;
+    }
+    p.setXYZ(i, x * r, Math.max(-0.15, y * r * 0.8), z * r);
+    const up = Math.max(0, y * 2);
+    const m = moss ? Math.min(1, Math.max(0, up * 1.6 - 0.25 + (hn(i, 7, 8) - 0.5) * 0.5)) : 0, lich = (hn(i, 9, 2) > 0.8 ? 0.15 : 0);
+    const b = 0.85 + 0.3 * hn(i, 3, 3) + lich;
+    col.push(b * (1 - m) + 0.28 * m, b * (1 - m) + 0.50 * m, b * (1 - m) + 0.14 * m);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+function createBoulders() {
+  const CAP = 900, RAD = 140, CELL = 6;
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, flatShading: true });
+  const kinds = [boulderGeometry(1, false), boulderGeometry(2, false), boulderGeometry(3, true), boulderGeometry(4, true)].map((geo) => {
+    const im = new THREE.InstancedMesh(geo, mat, CAP); im.count = 0; im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true;
+    im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    return im;
+  });
+  const cache = new Map();
+  // talus on Rainier's flanks between the tree line and the ice (a few big blocks among the many), and the odd
+  // moss-grown glacial erratic in the lowland forest
+  function rock(i, j) {
+    const key = i * 100003 + j;
+    if (cache.has(key)) return cache.get(key);
+    let out = null;
+    const [ox, oz] = hash22(i + 301, j + 301), x = (i + 0.15 + 0.7 * ox) * CELL, z = (j + 0.15 + 0.7 * oz) * CELL, h1 = hash21(i + 303, j + 303), h2 = hash21(i + 305, j + 305);
+    const rm = rainierMesh(x, z);
+    if (rm && rm[0] > groundMeshH(x, z) - 0.5) {
+      const hA = rm[1], talus = ss(0.27, 0.31, hA) * ss(0.46, 0.40, hA) * ss(0.4, 0.7, vnoise(x * 0.012 + 3, z * 0.012 + 3) * 0.7 + vnoise(x * 0.05, z * 0.05) * 0.3);
+      if (h1 < talus * 1.3) {
+        const e = 3, a = rainierMesh(x + e, z), b = rainierMesh(x, z + e);
+        if (a && b) {
+          const gx = (a[0] - rm[0]) / e, gz = (b[0] - rm[0]) / e;
+          const sz = h2 < 0.15 ? 3.2 + 3.0 * hash21(i + 307, j + 307) : 1.0 + 2.0 * hash21(i + 307, j + 307);
+          const v = 0.26 + 0.12 * hash21(i + 309, j + 309);
+          out = { x, z, y: rm[0], gx, gz, sz, kind: h2 < 0.5 ? 0 : 1, c: [v * 1.12, v, v * 0.86] };
+        }
+      }
+    } else if (h1 < 0.07 && Math.hypot(x - 400, z - 500) > 3300) {
+      const y0 = groundMeshH(x, z), gx = (groundMeshH(x + 2, z) - groundMeshH(x - 2, z)) / 4, gz = (groundMeshH(x, z + 2) - groundMeshH(x, z - 2)) / 4;
+      const y = forestFloorAt(x, z, y0, 1 / Math.sqrt(1 + gx * gx + gz * gz));
+      if (y !== null) { const v = 0.24 + 0.08 * h2; out = { x, z, y, gx, gz, sz: 0.9 + 1.8 * hash21(i + 307, j + 307), kind: h2 < 0.5 ? 2 : 3, c: [v, v, v * 0.95] }; }
+    }
+    if (cache.size > 40000) cache.clear();
+    cache.set(key, out);
+    return out;
+  }
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), sv = new THREE.Vector3(), tv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), nv = new THREE.Vector3(), col = new THREE.Color();
+  let lastX = 1e9, lastZ = 1e9, acc = 1;
+  const g = new THREE.Group(); g.add(...kinds);
+  g.userData.update = (cam, dt) => {
+    acc += dt; if (acc < 0.25) return; acc = 0;
+    if (Math.abs(cam.x - lastX) < 3 && Math.abs(cam.z - lastZ) < 3) return;
+    lastX = cam.x; lastZ = cam.z;
+    const n = [0, 0, 0, 0];
+    const rmC = rainierMesh(cam.x, cam.z), gC = Math.max(groundMeshH(cam.x, cam.z), rmC ? rmC[0] : -1e9);
+    if (cam.y - gC < 120 && Math.hypot(cam.x - 400, cam.z - 500) > 3300 - RAD) {
+      const i0 = Math.floor((cam.x - RAD) / CELL), i1 = Math.floor((cam.x + RAD) / CELL), j0 = Math.floor((cam.z - RAD) / CELL), j1 = Math.floor((cam.z + RAD) / CELL);
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const r = rock(i, j); if (!r) continue;
+        const d = Math.hypot(r.x - cam.x, r.z - cam.z); if (d > RAD || n[r.kind] >= CAP) continue;
+        const grow = ss(RAD, RAD - 10, d);
+        // seated on the slope (tilted part way to it) and sunk a fifth of its height into it
+        nv.set(-r.gx, 1, -r.gz).normalize(); q.setFromUnitVectors(up, nv.lerp(up, 0.5).normalize());
+        q2.setFromAxisAngle(up, (r.x * 0.37 + r.z * 0.71) % 6.283); q.multiply(q2);
+        sv.set(r.sz * grow, r.sz * grow * (0.75 + 0.3 * ((r.x * 0.13) % 1)), r.sz * grow * (0.8 + 0.4 * ((r.z * 0.17) % 1)));
+        tv.set(r.x, r.y - r.sz * 0.08, r.z);
+        const im = kinds[r.kind];
+        im.setMatrixAt(n[r.kind], m4.compose(tv, q, sv)); im.setColorAt(n[r.kind], col.setRGB(r.c[0], r.c[1], r.c[2])); n[r.kind]++;
+      }
+    }
+    kinds.forEach((im, k) => { im.count = n[k]; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; });
+  };
+  return g;
+}
+
 export function createFerns() {
   const CAP = 1400, RAD = 46, CELL = 4;
   const mat = bothFacesUp(new THREE.MeshStandardMaterial({ map: frondTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 }));
@@ -292,8 +381,8 @@ export function createFerns() {
     im.count = n; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true;
   };
   // the fallen logs go with them: the same forest floor, a little further out
-  const g = new THREE.Group(), logsM = createLogs(), tufts = createTufts();
-  g.add(im, logsM, tufts);
-  g.userData.update = (cam, dt = 0.016) => { im.userData.update(cam, dt); logsM.userData.update(cam, dt); tufts.userData.update(cam, dt); };
+  const g = new THREE.Group(), logsM = createLogs(), tufts = createTufts(), rocks = createBoulders();
+  g.add(im, logsM, tufts, rocks);
+  g.userData.update = (cam, dt = 0.016) => { im.userData.update(cam, dt); logsM.userData.update(cam, dt); tufts.userData.update(cam, dt); rocks.userData.update(cam, dt); };
   return g;
 }

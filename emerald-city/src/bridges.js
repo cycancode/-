@@ -107,10 +107,15 @@ export function createBridges() {
       float zc = vWPos.z < -1500.0 ? -4000.0 : 1000.0;
       float lz = abs(vWPos.z - zc);
       float px = fwidth(vWPos.z) + 1e-4;
-      float edge = smoothstep(0.12 + px, 0.12, abs(lz - (zc > 0.0 ? 13.6 : 10.6))) + smoothstep(0.12 + px, 0.12, abs(lz - 1.4));
-      float dash = step(0.5, fract(vWPos.x / 12.0)) * (smoothstep(0.08 + px, 0.08, abs(lz - 5.0)) + smoothstep(0.08 + px, 0.08, abs(lz - 9.0)) * step(10.0, zc));
+      // lines drawn by coverage: once one is thinner than a pixel it keeps its average brightness (a faint line, as the
+      // eye sees a lane marking far off) instead of fading out, which left the deck a blank ribbon from the air
+      #define LAA(d, w) (clamp(((w) - (d)) / px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * (w) / px + 0.25))
+      float edge = LAA(abs(lz - (zc > 0.0 ? 13.6 : 10.6)), 0.12) + LAA(abs(lz - 1.4), 0.12);
+      float pxX = fwidth(vWPos.x) + 1e-4;
+      float dashOn = mix(step(0.5, fract(vWPos.x / 12.0)), 0.5, smoothstep(2.0, 6.0, pxX));
+      float dash = dashOn * (LAA(abs(lz - 5.0), 0.08) + LAA(abs(lz - 9.0), 0.08) * step(10.0, zc));
       float a = 0.07 + 0.03 * vnoise(vWPos.xz * 1.3) + 0.02 * vnoise(vWPos.xz * 0.1);
-      vec3 asph = vec3(a) + vec3(0.65, 0.63, 0.58) * clamp(edge + dash * (1.0 - smoothstep(0.12, 0.4, px)), 0.0, 1.0) * mix(1.0, 0.35, smoothstep(0.1, 0.5, px));
+      vec3 asph = vec3(a) + vec3(0.65, 0.63, 0.58) * clamp(edge + dash, 0.0, 1.0);
       asph *= 1.0 - 0.25 * smoothstep(0.55, 0.8, vnoise(vec2(vWPos.x * 0.05, lz * 1.6)));      // wheel tracks
       vec3 conc = vec3(0.36, 0.36, 0.34) * (0.8 + 0.3 * vnoise(vWPos.xy * vec2(0.3, 2.0)));
       diffuseColor.rgb = mix(conc, asph, top);
@@ -120,7 +125,7 @@ export function createBridges() {
       totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.8, 0.55) * uNight * (6.0 * pool + 0.4 * top);
       roughnessFactor = mix(0.85, 0.75, top);
       gAmbOcc = 0.9;`,
-    key: 'bridgedeck',
+    key: 'bridgedeck2',
   });
   const structMat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), {
     frag: /* glsl */ `diffuseColor.rgb *= 0.85 + 0.3 * vnoise(vWPos.xy * vec2(0.2, 1.5)); diffuseColor.rgb *= mix(0.6, 1.0, smoothstep(0.0, 1.2, vWPos.y));

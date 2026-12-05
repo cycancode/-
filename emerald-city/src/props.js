@@ -358,6 +358,25 @@ function createWaterfront(glows) {
       }
       mb.set('color', 0.085, 0.072, 0.06); mb.box(x, 1.7, z, 0.45, 0.4, w - 1.2);
     }
+    // the open faces: fender piles stand proud of the deck edge every 2.4 m from the mud to above the curb, tied by two
+    // horizontal wales; a weathered fascia board hides the deck's raw edge behind them, and a dark band of weed and
+    // wet marks where the tide reaches up each fender
+    const faces = [[0, -1], [0, 1], [1, 0]];
+    for (const [ax, s] of faces) {
+      const L = ax ? w : len, n = Math.floor((L - 1) / 2.4);
+      const at = (u, off) => (ax ? [x0 - off, z - w / 2 + u] : [x0 + u, z + s * (w / 2 + off)]);
+      mb.set('color', 0.16, 0.135, 0.11);
+      const fc = at(L / 2, 0.06); mb.box(fc[0], 2.25, fc[1], ax ? 0.1 : L, 0.95, ax ? L : 0.1);
+      for (let k = 0; k <= n; k++) {
+        const u = 0.5 + (L - 1) * k / n, [px, pz] = at(u, 0.32), r = 0.17 + R() * 0.03, top = 3.15 + R() * 0.25;
+        mb.set('color', 0.04, 0.045, 0.032); mb.tube([px, -4, pz], [px, 0.95 + R() * 0.25, pz], r, 6);
+        mb.set('color', 0.13, 0.11, 0.09); mb.tube([px, 0.95, pz], [px, top, pz], r * 0.98, 6);
+      }
+      for (const [y, hh] of [[2.5, 0.3], [1.15, 0.26]]) {
+        const [wx, wz] = at(L / 2, 0.55); mb.set('color', y > 2 ? 0.17 : 0.07, y > 2 ? 0.145 : 0.065, y > 2 ? 0.115 : 0.05);
+        mb.box(wx, y, wz, ax ? 0.22 : L, hh, ax ? L : 0.22);
+      }
+    }
     addCollider(x0, z - w / 2, x1, z + w / 2, kind === 3 ? 2.8 : 13.5);
     // deck edge: a timber curb, railing posts and a top rail round the three open sides; iron bollards for mooring
     mb.set('color', 0.15, 0.125, 0.10);

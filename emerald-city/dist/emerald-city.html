@@ -6207,7 +6207,24 @@ float treeLamp(vec3 w, float gy){
       // sun glitter on fresh snow
       float glint = step(0.992, hash21(floor(p * 7.0))) * smoothstep(0.16, 0.06, length(fract(p * 7.0) - 0.5)) * pow(max(dot(reflect(-uLightDir, nn), vdir), 0.0), 10.0);   // a pin-point crystal, not a tile
       col += uLightCol * glint * snow * closeK * 0.5;
-      col = applyFogK(col, vW, uHazeK);
+      // alpenglow: for a while after the sun has left the city the summit is still in its last, reddened light, and
+      // then lit by the afterglow of the sky behind it. The upper snowfields turn rose-pink, strongest on the faces
+      // toward the sunset, while everything below the glaciers has already gone to blue dusk
+      {
+        // (keyed to the true sun, which keeps setting after the night factor has saturated: from about two degrees
+        // above the horizon to nine below)
+        float sEl = degrees(asin(clamp(uSunDir.y, -1.0, 1.0)));
+        float dusk = smoothstep(2.5, -1.0, sEl) * smoothstep(-9.0, -5.0, sEl);
+        vec2 sxz = normalize(uSunDir.xz + 1e-4);
+        float face = 0.35 + 0.65 * clamp(dot(nn.xz, sxz) * 1.6 + 0.3, 0.0, 1.0);
+        float hk = smoothstep(0.35, 0.8, h);
+        vec3 glowA = alb * vec3(1.0, 0.38, 0.40) * dusk * hk * face * snow;
+        col += glowA * 0.6;
+        col = applyFogK(col, vW, uHazeK);
+        // seen from the city through sixty kilometres of evening air the summit still reads pink: the haze in front
+        // of it is lit by the same afterglow, so let some of the glow through the fog
+        col += glowA * 0.35;
+      }
       gl_FragColor = vec4(col, 1.0);
     }`});function Kx(){let t=Pe.r,e=new Float32Array(520*520*3),n=new Float32Array(520*520);for(let o=0;o<520;o++)for(let l=0;l<520;l++){let d=l/519*2-1,u=o/519*2-1,P=Math.max(Math.abs(d),Math.abs(u)),z=Math.pow(P,.72),p=d*z*t,b=u*z*t,c=o*520+l,X=vo(p,b);e[c*3]=p,e[c*3+1]=$2(p,b),e[c*3+2]=b,n[c]=X/Pe.h}let f=new Uint32Array(519*519*6),s=0;for(let o=0;o<519;o++)for(let l=0;l<519;l++){let d=o*520+l,u=d+1,P=d+520,z=P+1;f[s++]=d,f[s++]=P,f[s++]=u,f[s++]=u,f[s++]=P,f[s++]=z}let a=new Float32Array(520*520);for(let o=0;o<520;o++)for(let l=0;l<520;l++){let d=o*520+l,u=0;for(let P of[1,3]){let z=[o*520+Math.max(0,l-P),o*520+Math.min(519,l+P),Math.max(0,o-P)*520+l,Math.min(519,o+P)*520+l],p=0,b=0;for(let c of z)p+=e[c*3+1],b+=Math.hypot(e[c*3]-e[d*3],e[c*3+2]-e[d*3+2]);u+=(e[d*3+1]-p/4)/Math.max(b/4,.001)*.5}a[d]=u}let i=new _t;i.setAttribute("position",new ee(e,3)),i.setAttribute("aH",new ee(n,1)),i.setAttribute("aCv",new ee(a,1)),i.setIndex(new ee(f,1)),i.computeVertexNormals();{let o=i.attributes.normal.array,l=new Float32Array(o.length);for(let d=0;d<2;d++){for(let u=0;u<520;u++)for(let P=0;P<520;P++){let z=0,p=0,b=0;for(let x=-1;x<=1;x++)for(let h=-1;h<=1;h++){let q=(Math.min(519,Math.max(0,u+x))*520+Math.min(519,Math.max(0,P+h)))*3,V=h===0&&x===0?2:1;z+=o[q]*V,p+=o[q+1]*V,b+=o[q+2]*V}let c=Math.hypot(z,p,b)||1,X=(u*520+P)*3;l[X]=z/c,l[X+1]=p/c,l[X+2]=b/c}o.set(l)}}let v=new wt(i,oc());return v.position.set(Pe.x,0,Pe.z),v.frustumCulled=!1,v}function Bx(r){let t=new xe({uniforms:ne,transparent:!0,depthWrite:!1,vertexShader:"varying vec3 vN; varying vec3 vW; varying vec3 vP; void main(){ vP = position; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }",fragmentShader:`varying vec3 vN; varying vec3 vW; varying vec3 vP;
 ${pr}

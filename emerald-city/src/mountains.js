@@ -246,7 +246,24 @@ const mountainMat = () => new THREE.ShaderMaterial({
       // sun glitter on fresh snow
       float glint = step(0.992, hash21(floor(p * 7.0))) * smoothstep(0.16, 0.06, length(fract(p * 7.0) - 0.5)) * pow(max(dot(reflect(-uLightDir, nn), vdir), 0.0), 10.0);   // a pin-point crystal, not a tile
       col += uLightCol * glint * snow * closeK * 0.5;
-      col = applyFogK(col, vW, uHazeK);
+      // alpenglow: for a while after the sun has left the city the summit is still in its last, reddened light, and
+      // then lit by the afterglow of the sky behind it. The upper snowfields turn rose-pink, strongest on the faces
+      // toward the sunset, while everything below the glaciers has already gone to blue dusk
+      {
+        // (keyed to the true sun, which keeps setting after the night factor has saturated: from about two degrees
+        // above the horizon to nine below)
+        float sEl = degrees(asin(clamp(uSunDir.y, -1.0, 1.0)));
+        float dusk = smoothstep(2.5, -1.0, sEl) * smoothstep(-9.0, -5.0, sEl);
+        vec2 sxz = normalize(uSunDir.xz + 1e-4);
+        float face = 0.35 + 0.65 * clamp(dot(nn.xz, sxz) * 1.6 + 0.3, 0.0, 1.0);
+        float hk = smoothstep(0.35, 0.8, h);
+        vec3 glowA = alb * vec3(1.0, 0.38, 0.40) * dusk * hk * face * snow;
+        col += glowA * 0.6;
+        col = applyFogK(col, vW, uHazeK);
+        // seen from the city through sixty kilometres of evening air the summit still reads pink: the haze in front
+        // of it is lit by the same afterglow, so let some of the glow through the fog
+        col += glowA * 0.35;
+      }
       gl_FragColor = vec4(col, 1.0);
     }`,
 });

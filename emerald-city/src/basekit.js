@@ -49,8 +49,11 @@ export function createBaseKit(placements) {
                             : avg * 0.55 + vec3(0.55, 0.50, 0.42) * step(0.55, fract(hA / 2.0)) * step(0.5, fract(dep / 1.8));   // ceiling panels
           }
           shop *= 1.0 - 0.3 * smoothstep(0.5, 5.0, dep);                          // light falls off toward the back
-          totalEmissiveRadiance += shop * (0.42 + 0.21 * uNight) * (0.75 + 0.5 * cell);
-          gEnvOcc = 0.6;`, key: 'baseglass', uniforms: { tShops: { value: shopAtlas() } },
+          // at night most shops are open and lit up bright; the rest have shut, only a dim security light left on (the same
+          // draw as the pavement's spill in ground.js, setStorefrontSpill)
+          float openK = step(0.35, hash21(vec2(bay, floor(vWPos.y / 50.0)) * vec2(7.31, 3.17) + 41.0));   // (its own draw: consecutive bays' cell values cluster)
+          totalEmissiveRadiance += shop * (0.42 + uNight * mix(-0.34, 0.6, openK)) * (0.75 + 0.5 * cell);
+          gEnvOcc = 0.6;`, key: 'baseglass2', uniforms: { tShops: { value: shopAtlas() } },
         vertPars: `flat varying float vBase;`, vert: `vBase = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;`, fragPars: `uniform sampler2D tShops; flat varying float vBase;`,
       } : {
         frag: `gAmbOcc = 0.8; gEnvOcc = 0.45; diffuseColor.rgb *= 0.9 + 0.2 * triDetail(vWPos, normalize(vWNrm), 1.1).a;

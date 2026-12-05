@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { carU } from './car.js';
 import { Atmosphere, U, HERO_LAYER } from './atmosphere.js';
-import { createGround } from './ground.js';
+import { createGround, setStorefrontSpill } from './ground.js';
 import { createMountains } from './mountains.js';
 import { createWater } from './water.js';
 import { createCity } from './buildings.js';
@@ -86,6 +86,7 @@ function boot() {
   const mtn = createMountains();
   scene.add(createGround(), mtn.group, createWater());
   const city = createCity(); scene.add(city.group);
+  setStorefrontSpill(city.basePlacements);
   const suburbs = createSuburbs(); const bridgeTraffic = createBridgeTraffic(); const parked = createParkedCars(); const grass = createGrass(); scene.add(suburbs, createSubLamps(), createBridges(), bridgeTraffic.group, parked.group, grass.mesh);
   const needle = createNeedle(); scene.add(needle.group);
   const props = createProps(city, needle); scene.add(props.group);

@@ -46,6 +46,52 @@ export function groundMeshH(x, z) {
   return fx + fz <= 1 ? ha + (hb - ha) * fx + (hc - ha) * fz : hd + (hc - hd) * (1 - fx) + (hb - hd) * (1 - fz);
 }
 
+// Night: the light each lit shop window throws out across the sidewalk to the kerb. A metre-a-pixel map over the
+// street grid, painted from the storefront bays buildings.js places (basekit.js draws them): bright in front of a
+// lit shop or lobby, nothing in front of a closed one, a stone bay or a garage door. Which shops are open is the shop
+// glass shader's own per-bay draw, so the window that glows is the one that lights the pavement.
+const SPILL = { x0: -40, z0: -1000, w: 900, h: 2720 };
+const spillTex = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RedFormat);
+spillTex.needsUpdate = true;
+const fr = (x) => x - Math.floor(x);
+function hash21(x, y) { let a = fr(x * 0.1031), b = fr(y * 0.1031), c = fr(x * 0.1031); const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33); a += d; b += d; c += d; return fr((a + b) * c); }
+/** the per-bay draw the shop glass shader makes (basekit.js): is this shop open tonight? */
+export const shopOpen = (open) => open > 0.35;
+export function setStorefrontSpill(placements) {
+  const { x0, z0, w, h } = SPILL;
+  let data = new Uint8Array(w * h);
+  for (const p of placements) {
+    if (p.type !== 0 && p.type !== 1 && p.type !== 2) continue;          // lobby, retail, glazed bay
+    const nx = Math.round(Math.sin(p.rot)), nz = Math.round(Math.cos(p.rot));
+    const half = 3 * p.sx, band = Math.floor((p.y + 2.5) / 50);
+    for (let u = -half + 0.25; u < half; u += 0.5) {
+      // the glass shader picks its shop per 6 m of frontage from the fragment's own position, not per placement, so
+      // take the same key here, column by column: a pool of light lands exactly under a lit window and nowhere else
+      const fx = p.x - nz * u, fz = p.z + nx * u;
+      const along = nx !== 0 ? fz * Math.sign(nx) : -fx * Math.sign(nz), bay = Math.floor(along / 6);
+      if (!shopOpen(hash21(bay * 7.31 + 41, band * 3.17 + 41))) continue;
+      const lit = 0.75 + 0.5 * hash21(bay + 3, band + 3);
+      for (let t = 0; t < 7; t += 0.5) {
+        // brightest at the glass, gone a lane out from the kerb (the facade stands 3.5 m back from it)
+        const v = lit * Math.exp(-t / 2.6) * (0.3 + 0.7 * Math.min(1, t / 0.6 + 0.3));
+        const i = Math.floor(fx + nx * t - x0), j = Math.floor(fz + nz * t - z0);
+        if (i < 0 || j < 0 || i >= w || j >= h) continue;
+        const q = j * w + i, nv = Math.min(255, Math.round(v * 320));
+        if (nv > data[q]) data[q] = nv;
+      }
+    }
+  }
+  // light spreads: two passes of a 5-texel box blur each way soften the bay ends into each other and the dark gaps
+  const tmp = new Uint8Array(w * h);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let sum = 0; for (let k = -2; k <= 2; k++) { const ii = Math.min(w - 1, Math.max(0, i + k)); sum += data[j * w + ii]; } tmp[j * w + i] = sum / 5; }
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let sum = 0; for (let k = -2; k <= 2; k++) { const jj = Math.min(h - 1, Math.max(0, j + k)); sum += tmp[jj * w + i]; } data[j * w + i] = sum / 5; }
+  }
+  spillTex.image = { data, width: w, height: h };
+  spillTex.magFilter = spillTex.minFilter = THREE.LinearFilter;
+  spillTex.needsUpdate = true;
+}
+
 export function createGround() {
   const { xs, zs } = groundAxes();
   const nx = xs.length, nz = zs.length;
@@ -79,10 +125,11 @@ export function createGround() {
 
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
   patch(mat, {
-    uniforms: { uBrake: carU.uBrake },
+    uniforms: { uBrake: carU.uBrake, tSpill: { value: spillTex } },
     vertPars: `attribute vec3 aSN; varying vec3 vSN;`, vert: `vSN = aSN;`,
     fragPars: `varying vec3 vSN;\n` + WORLD_GLSL + approachGLSL() + /* glsl */ `
 uniform float uBrake;
+uniform sampler2D tSpill;
 float aaStripe(float d, float w){ float fw = fwidth(d) * 0.75 + 1e-4; return 1.0 - smoothstep(w - fw, w + fw, abs(d)); }
 // turf: lush and thin clumps, sun-bleached patches, clover drifts. base = (dark, light) grass colours, k = how much of the variation to use
 vec3 turf(vec2 p, vec3 lo, vec3 hi, float n1, float n3, float gd, float camD){
@@ -1271,8 +1318,11 @@ float busOnly(vec2 uv){
     // (plus the light the pool's own neighbours add: a downtown street is lit from both kerbs, so the lanes between the
     // heads never fall to black, they read as an orange-grey wash)
     emis += col * lampCol * (pool * 4.6 + 0.75 * smoothstep(12.0, 6.0, dRoad) * step(-360.0, p.y)) * uNight;
-    // storefront spill on the sidewalks
-    emis += col * vec3(1.0, 0.78, 0.5) * smoothstep(7.0, 11.5, dRoad) * step(dRoad, 11.6) * 0.55 * uNight * step(-360.0, p.y);
+    // storefront spill: each lit shop window throws a warm wash out across the sidewalk to the kerb, bay by bay (see
+    // setStorefrontSpill); a closed shop, a stone bay or a garage door leaves its stretch of pavement to the street lamps
+    float spill = texture2D(tSpill, (p - vec2(${SPILL.x0.toFixed(1)}, ${SPILL.z0.toFixed(1)})) / vec2(${SPILL.w.toFixed(1)}, ${SPILL.h.toFixed(1)})).r;
+    float onWalk = smoothstep(7.7, 8.3, dRoad) * step(dRoad, 11.6);
+    emis += col * vec3(1.0, 0.74, 0.46) * spill * uNight * (3.2 * onWalk + 0.45 * (1.0 - smoothstep(7.7, 8.3, dRoad)));   // and a little onto the parking lane
     vec3 vdir = normalize(vWPos - cameraPosition);
     float rnA = vnoise(p * 0.7 + 1.0) - 0.5, rnB = vnoise(p * 0.7 + 17.0) - 0.5;
     // long soft streak, broken into sparkle by the aggregate rather than into metre-wide blobs

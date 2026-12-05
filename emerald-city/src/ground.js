@@ -1149,7 +1149,9 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     float hh2 = LAMP.y * LAMP.y, pool = hh2 * LAMP.y / pow(hh2 + d2, 1.5);
     // a cobra head has a house-side shield: it throws its light along the street and onto the sidewalk, and hardly
     // anything past the back of the walk, so banks, lawns and yards behind it fall away into the dark
-    pool *= mix(1.0, 0.12, smoothstep(12.5, 19.0, dRoad + 1.5 * (vnoise(p * 0.3) - 0.5)));
+    // (the cut-off starts just behind the pole, 8.7 m out: the back of the walk is in the head's own shadow, and the
+    // rockery or bank behind it gets only stray light, not the daylight-bright wash it got when the fall began at 12.5 m)
+    pool *= mix(1.0, 0.10, smoothstep(9.5, 14.0, dRoad + 1.5 * (vnoise(p * 0.3) - 0.5)));
     // (plus the light the pool's own neighbours add: a downtown street is lit from both kerbs, so the lanes between the
     // heads never fall to black, they read as an orange-grey wash)
     emis += col * lampCol * (pool * 4.6 + 0.75 * smoothstep(12.0, 6.0, dRoad) * step(-360.0, p.y)) * uNight;

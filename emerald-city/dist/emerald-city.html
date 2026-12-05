@@ -6915,13 +6915,13 @@ float box2(vec2 p, vec2 lo, vec2 hi){ return aaStep(lo.x, p.x) * (1.0 - aaStep(h
     }
     vec3 roomTint = mix(vec3(1.0, 0.78, 0.52), vec3(0.78, 0.90, 1.0), step(0.62, rh2));
     roomTint = mix(roomTint, vec3(0.55, 0.7, 1.0) * 0.8, step(0.93, rh2) * step(4.5, style));
-    float officeHours = store ? 0.92 : mix(0.34, 0.62, hash11(seed * 1.7));
+    float officeHours = store ? 0.92 : style > 1.5 && style < 3.5 ? mix(0.45, 0.68, hash11(seed * 1.7)) : mix(0.34, 0.62, hash11(seed * 1.7));   // brick and stone: flats, people home in the evening
     // shops keep their lights on all day; offices do too, a little
     float dayLit = store ? 0.62 : 0.26;
     float lit = step(rh, officeHours) * max(uNight, dayLit) * mix(0.32, 1.0, hash21(rid + 7.0));
     float litAvg = officeHours * max(uNight, dayLit);
     float shop = 0.6 + 0.5 * step(0.5, fract(hp.x * 2.0 + rh)) * step(hp.y, 0.55) + 0.4 * step(0.72, hp.y);
-    vec3 interior = roomTint * shadeR * fit * (lit * (store ? 0.40 * shop : 0.42) + (uAmb.g * 0.9 + uLightCol.g * 0.04) * 0.35);
+    vec3 interior = roomTint * shadeR * fit * (lit * (store ? 0.40 * shop : style > 1.5 && style < 3.5 ? 0.78 : 0.42) + (uAmb.g * 0.9 + uLightCol.g * 0.04) * 0.35);       // (flats behind brick: lamps nearer the glass)
     // far away a tower is not evenly lit: whole floors and corners of floors are on or off, in patches larger than a pixel
     // ...and they go on in rectangles: a floor, or a section of a floor between cores, never a soft blob across storeys
     // (smooth noise here read as camouflage). Once a storey is under a pixel or so, settle to the average.
@@ -7007,7 +7007,14 @@ float box2(vec2 p, vec2 lo, vec2 hi){ return aaStep(lo.x, p.x) * (1.0 - aaStep(h
     oppo *= mix(0.72 + 0.56 * vnoise(vec2(az * 5.0 + seed, R.y * 2.0)), 1.0, lod * 0.6);
     // shop glass is clear: it shows the shop, with only a ghost of the street on it
     totalEmissiveRadiance += oppo * ogrid * occl * glass * (1.0 - blind) * (gcol * 1.4 + F) * smoothstep(-0.35, 0.0, R.y) * (store ? 0.22 : 1.0);
-    totalEmissiveRadiance += vec3(1.0, 0.8, 0.55) * occl * glass * uNight * 0.05 * smoothstep(0.55, 0.7, vnoise(vec2(az * 40.0, R.y * 60.0))) * (1.0 - lod);
+    // after dark the buildings across the street mirror as rows of lit windows: rectangles in the reflected direction,
+    // some on, some off (thresholded smooth noise here read as pale oval blotches on every pane)
+    vec2 rwc = vec2(az * 48.0 + seed, R.y * 22.0);
+    vec2 rwf = fract(rwc);
+    float rwOn = step(0.62, hash21(floor(rwc) + 3.0)) * (0.5 + 0.5 * hash21(floor(rwc) + 9.0));
+    float rwPx = fwidth(rwc.x) + fwidth(rwc.y);
+    float rwin = mix(rwOn * step(0.18, rwf.x) * step(rwf.x, 0.82) * step(0.25, rwf.y) * step(rwf.y, 0.85), 0.38 * 0.5 * 0.4, smoothstep(0.3, 0.9, rwPx));
+    totalEmissiveRadiance += vec3(1.0, 0.8, 0.55) * occl * glass * (1.0 - blind) * uNight * 0.06 * rwin * (1.0 - lod);
 
     // street-level light bounce after dark
     // it pools near the street and fades within a storey or two (a brick wall is dark higher up, only its windows

@@ -110,7 +110,9 @@ export function createFlyover() {
     const fov = (62 + Math.min(16, speed * 0.16)) * (1 - smooth(50, 56, t)) + 44 * smooth(50, 56, t);
     // the clock: golden hour at the Needle, dusk in the canyon, night on the water
     // ending in the blue hour, not full night: the city is lit and Rainier still stands out against the afterglow
-    const hour = 17.4 + 2.0 * smooth(0, 20, t) + 0.6 * smooth(20, 44, t);
+    // (it holds at about six degrees below the horizon: the city lights are full on, and Rainier's summit is still in
+    // its rose afterglow for the closing shot. Past nine degrees the alpenglow is gone and the mountain went to slate)
+    const hour = 17.4 + 2.0 * smooth(0, 20, t) + 0.15 * smooth(20, 44, t);
     let cap = null;
     for (const c of CAPTIONS) if (t > c.t0 && t < c.t1) cap = { a: c.a, b: c.b, o: smooth(c.t0, c.t0 + 0.8, t) * (1 - smooth(c.t1 - 0.8, c.t1, t)) };
     return { pos: p0, look, roll: st.roll, fov, hour, speed, cap };

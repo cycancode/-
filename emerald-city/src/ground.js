@@ -603,7 +603,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     float rkV = gNb.y + 0.06 * rn, rkW = fwidth(rkV) + 0.002;
     float rk = resid * (1.0 - smoothstep(0.838 - rkW, 0.838 + rkW, rkV)) * (1.0 - kerryLawn * smoothstep(15.0, 16.0, dRoad));   // Kerry's own banks are lawn
     if (rk > 0.0) {
-      vec2 rq = vec2(alongA, vWPos.y * 1.2) / 1.1;
+      vec2 rq = vec2(alongA, vWPos.y * 1.2) / 0.78;
       vec2 ri = floor(rq), rf = fract(rq);
       // additively weighted cells: a big boulder claims more of the wall than its neighbours and the joints between
       // them curve, so the wall reads as stacked rounded stones of mixed size, not as crazy paving
@@ -611,7 +611,7 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
         vec2 o = vec2(float(i), float(j));
         vec2 c = o + 0.05 + 0.9 * hash22(ri + o) - rf;
-        float w = 0.50 * pow(hash21(ri + o + 5.0), 1.6);      // mostly middling stones, a few big ones
+        float w = 0.58 * pow(hash21(ri + o + 5.0), 1.35);     // mostly middling stones, a few big ones, some chinking
         float dr = length(c * vec2(1.0, 1.25)), d = dr - w;
         if (d < F1) { F2 = F1; F1 = d; rid = ri + o; rd1 = c; rw = w; rD = dr; } else if (d < F2) F2 = d;
       }
@@ -635,6 +635,10 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       stone *= mix(0.6, 1.0, smoothstep(11.85, 12.45, dRoad + 0.15 * vnoise(rq * 2.0)));
       float pit = vnoise(rq * 9.0 + rid * 3.1) * 0.6 + vnoise(rq * 23.0) * 0.4;
       stone *= mix(1.0, 0.78 + 0.42 * pit, rAA * (1.0 - smoothstep(0.08, 0.2, rpx)));       // pitted, grainy surface
+      // weathering blotches and mineral banding across each face, at the scale of a hand: a boulder is never one flat tone
+      float blot = vnoise(rq * 3.1 + rid * 5.7) * 0.65 + vnoise(rq * 6.3 + rid * 2.3) * 0.35;
+      float band = sin(dot(rq, normalize(hash22(rid + 91.0) - 0.5 + 1e-3)) * 9.0 + blot * 4.0) * 0.5 + 0.5;
+      stone *= mix(1.0, (0.74 + 0.5 * blot) * (0.92 + 0.12 * band), rAA * (1.0 - smoothstep(0.15, 0.4, rpx)));
       float joint = 1.0 - smoothstep(0.0, 0.22, edge);
       float rmoss = smoothstep(0.62, 0.95, vnoise(rq * 1.7 + 2.0) + 0.45 * joint);
       stone = mix(stone, vec3(0.05, 0.075, 0.03) * (0.8 + 0.4 * n3), rmoss * 0.55);
@@ -647,12 +651,17 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       stone *= 1.0 - 0.38 * smoothstep(0.55, 0.85, vnoise(vec2(alongA * 1.7, vWPos.y * 0.10 + 3.0))) * (0.6 + 0.4 * joint);
       // deep occlusion into the joints: a boulder's flank curls away under its neighbour, so the stone darkens all the way
       // down into a void rather than meeting a band of grey grout
-      stone *= mix(1.0, 0.18 + 0.82 * pow(smoothstep(0.0, 0.30, edge), 0.7), rAA);
+      // (narrow, and its own width per stone: one even dark rim round every boulder read as a cartoon outline)
+      stone *= mix(1.0, 0.30 + 0.70 * smoothstep(0.0, 0.10 + 0.14 * rh2, edge), rAA);
       // each boulder's underside faces the ground and sits in the shade of the course above it; its crown catches the sky
       float under = clamp(rd1.y * 1.25 / rsz, -1.0, 1.0);
       stone *= mix(1.0, 1.0 - 0.38 * smoothstep(0.0, 0.85, under) + 0.10 * smoothstep(0.0, -0.8, under), rAA);
       // a tight joint is only a shaded crease; just the open joints and the pockets go black
-      stone = mix(stone, vec3(0.010, 0.011, 0.008), gap * mix(0.7, 0.97, max(pocket, smoothstep(0.03, 0.07, gw))));
+      stone = mix(stone, vec3(0.010, 0.011, 0.008), gap * mix(0.55, 0.97, max(pocket, smoothstep(0.03, 0.07, gw))));
+      // sword fern and moss take root in some of the pockets: a tuft of dark fronds, lit at their tips
+      float fernP = step(0.55, hash21(floor(rq * 1.0) + 83.0)) * pocket * rAA;
+      float frond = smoothstep(0.35, 0.75, vnoise(vec2(atan(rd1.y, rd1.x) * 4.0, rD * 3.0) + rid * 7.0));
+      stone = mix(stone, mix(vec3(0.012, 0.03, 0.010), vec3(0.05, 0.10, 0.03), frond) * (0.8 + 0.4 * n3), fernP * 0.9);
       // ivy and long grass spill over the top course only
       // a ragged fringe of blades: the edge gets a fine vertical comb, not a soft blur
       float blades = (vnoise(vec2(alongA * 14.0, vWPos.y * 2.0)) - 0.5) * 0.05 * rAA;
@@ -671,7 +680,10 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       vec2 facet = mix(tiltA, tiltB, smoothstep(-0.03, 0.03, sideF));
       float crease = 1.0 - smoothstep(0.0, 0.05 + rpx, abs(sideF));
       stone *= mix(1.0, 0.84, crease * rAA);
-      vec2 fN = dome * 0.4 + facet;
+      // rough relief over the faces: the gradient of a hand-scale noise, fading before it can shimmer
+      vec2 rgq = rq * 4.0 + rid * 3.3;
+      vec2 rough2 = vec2(vnoise(rgq + vec2(0.35, 0.0)) - vnoise(rgq - vec2(0.35, 0.0)), vnoise(rgq + vec2(0.0, 0.35)) - vnoise(rgq - vec2(0.0, 0.35)));
+      vec2 fN = dome * 0.4 + facet + rough2 * 0.9 * (1.0 - smoothstep(0.1, 0.3, rpx));
       nOff = (rT * fN.x + rB * fN.y) * (1.0 - gap) * rAA * rk * (1.0 - spill);
       slope *= 1.0 - rk;
       bump = mix(bump, 0.0, rk);

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import ASSETS from './assets.gen.js';
 import { parseGLB, mergeByMaterial } from './glb.js';
-import { patch } from './atmosphere.js';
+import { patch, roofDetail } from './atmosphere.js';
 import { splitInstanced } from './util.js';
 import { shopAtlas } from './shopatlas.js';
 
@@ -115,13 +115,30 @@ export function createBlocks(placements) {
             roughnessFactor = mix(roughnessFactor, 0.16, gran);
             gEnvOcc = mix(gEnvOcc, 0.85, gran);
           }
+          // the roof: the bake gave every block the same near-black membrane, so from the hills downtown's low-rise was
+          // a field of dark slabs. Each roof gets its own covering (aged white single-ply, grey ballast or dark
+          // bitumen), then laps, ponding, patches, walkway pads and drains (roofDetail)
+          {
+            vec3 rN0 = normalize(vWNrm);
+            float lumR = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+            float roofM = smoothstep(0.9, 0.97, rN0.y) * step(6.0, hyB) * (1.0 - smoothstep(0.12, 0.2, lumR));
+            if (roofM > 0.0) {
+              vec2 rid = floor(vOrg.xz * 0.5);
+              float rk = hash21(rid + 41.0);
+              vec3 rcol = rk < 0.35 ? vec3(0.46, 0.46, 0.44) : rk < 0.7 ? vec3(0.25, 0.24, 0.225) : vec3(0.13, 0.125, 0.12);
+              rcol *= (0.9 + 0.2 * hash21(rid + 7.0)) * (0.85 + 0.3 * vnoise(vWPos.xz * 0.3 + rk * 50.0));
+              diffuseColor.rgb = mix(diffuseColor.rgb, rcol, roofM);
+              roughnessFactor = mix(roughnessFactor, 0.9, roofM);
+              ${roofDetail('hyB')}
+            }
+          }
           float upFace = smoothstep(0.6, 0.2, normalize(vWNrm).y);
           // only the ground floor or two: higher up a brick wall is dark at night and only its windows are lit; the
           // wash is brighter where a lamp stands and fades between them
           float lampPool = 0.45 + 1.0 * smoothstep(0.35, 0.8, vnoise(vec2((vWPos.x + vWPos.z) * 0.075, 3.0)));
           totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.74, 0.48) * uNight * ((0.14 * exp(-hyB / 3.5) + 0.10 * exp(-hyB / 1.5)) * lampPool + 0.004) * upFace;`,
-        vertPars: `flat varying float vBaseY;`, vert: `vBaseY = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;`, fragPars: `flat varying float vBaseY;`,
-        key: 'blockbody' });
+        vertPars: `flat varying float vBaseY; flat varying vec3 vOrg;`, vert: `vOrg = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; vBaseY = vOrg.y;`, fragPars: `flat varying float vBaseY; flat varying vec3 vOrg;`,
+        key: 'blockbody2' });
       const m = new THREE.InstancedMesh(geometry, mat, list.length), mm = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
       list.forEach((p, i) => {
         mm.compose(v.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.rot), s.set(p.sx, 1, p.sz)); m.setMatrixAt(i, mm);

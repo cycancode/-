@@ -33,7 +33,11 @@ const FACADE_FRAG = /* glsl */ `
     // ---------- roofs ----------
     float n = vnoise(vWPos.xz * 0.7), n2 = vnoise(vWPos.xz * 6.0);
     vec3 rc = style > 4.5 ? vGlass * (0.8 + 0.25 * step(0.5, fract(vWPos.y * 2.2 + n2 * 0.3)))
-                          : mix(vec3(0.10, 0.10, 0.105), vec3(0.36, 0.35, 0.33), pow(hash11(seed * 7.3), 2.2));
+                          : (hash11(seed * 7.3) < 0.35 ? vec3(0.46, 0.46, 0.44)            // aged white single-ply membrane
+                           : hash11(seed * 7.3) < 0.7 ? vec3(0.25, 0.24, 0.225)           // grey gravel ballast
+                           : vec3(0.12, 0.115, 0.11)) * (0.9 + 0.2 * hash11(seed * 3.1));   // dark modified bitumen
+    // (the roofs were almost all near-black, so from the hills downtown read as dark slabs and every seam, pond ring
+    // and walkway pad below was lost in them)
     diffuseColor.rgb = rc * (0.75 + 0.4 * n) * (0.9 + 0.2 * n2);
     if (style < 4.5) {
       // membrane seams, ponding stains and ballast grain

@@ -715,6 +715,27 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     forest *= 0.72 + 0.6 * macroN;
     forest = mix(forest, vec3(0.075, 0.10, 0.045), smoothstep(0.56, 0.66, patchN) * smoothstep(0.55, 0.35, macroN) * 0.85);
     forest = mix(forest, vec3(0.10, 0.085, 0.06), smoothstep(0.70, 0.74, fbm3(p * 0.004 + 40.0)) * 0.6);
+    // the working forest from the air is a patchwork of blocks cut and replanted in different years: old stands
+    // dark, young ones a brighter green, fresh clear-cuts tan with slash and stumps. Without it the lowland toward the
+    // mountain read as one flat grey-green under the haze
+    {
+      vec2 cq = (p + (vec2(fbm3(p * 0.0011 + 81.0), fbm3(p * 0.0011 + 93.0)) - 0.5) * 360.0) / vec2(380.0, 290.0);
+      vec2 cid = floor(cq);
+      float ch = hash21(cid + 131.0), age = hash21(cid + 7.0);
+      // each cut its own size and place in its cell, skewed off the grid, with a ragged edge where the fallers
+      // followed the ground rather than a survey line
+      vec2 cc = (hash22(cid + 3.0) - 0.5) * 0.25, ce = 0.22 + 0.2 * hash22(cid + 9.0);
+      vec2 cl = fract(cq) - 0.5 - cc; cl += cl.yx * vec2(1.0, -1.0) * (hash21(cid + 23.0) - 0.5) * 0.6;
+      vec2 cf = abs(cl) / ce;
+      float cellIn = 1.0 - smoothstep(0.85, 1.0, max(cf.x, cf.y) + (fbm(p * 0.012 + cid * 7.0) - 0.5) * 0.7);
+      float stand = mix(0.6, 1.45, hash21(cid + 19.0));
+      float rural = step(3200.0, length(p - vec2(400.0, 500.0))) * (1.0 - smoothstep(0.03, 0.2, urban));
+      forest *= mix(1.0, stand, cellIn * rural);
+      vec3 cutC = mix(vec3(0.21, 0.18, 0.12), vec3(0.09, 0.15, 0.05), age) * (0.8 + 0.4 * vnoise(p * 0.06 + 3.0));
+      cutC *= 0.75 + 0.5 * vnoise(p * 0.35 + 5.0);                                                  // slash piles, skid trails
+      cutC = mix(cutC, vec3(0.02, 0.045, 0.022), smoothstep(0.78, 0.9, vnoise(p * 0.22 + 17.0)) * 0.8);   // the few trees left standing
+      forest = mix(forest, cutC, step(ch, 0.24) * cellIn * rural * 0.9);
+    }
     // lakes: only in level valley floors, hundreds of metres across rather than kilometres, with a muddy shore
     float lakeF = fbm3(p * 0.0019 + 70.0) + (vnoise(p * 0.02) - 0.5) * 0.012;
     float flatK = smoothstep(0.990, 0.998, normalize(vWNrm).y);

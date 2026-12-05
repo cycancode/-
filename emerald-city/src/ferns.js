@@ -57,6 +57,106 @@ function clumpGeometry() {
   return g;
 }
 
+
+function barkTexture() {
+  const W = 128, H = 128, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  g.fillStyle = 'rgb(150,140,128)'; g.fillRect(0, 0, W, H);
+  let seed = 3; const R = () => ((seed = (Math.imul(seed, 1103515245) + 12345) | 0) >>> 0) / 4294967296;
+  // furrows run along the log (texture u), cracked across now and then
+  for (let i = 0; i < 70; i++) { const y = R() * H, w = 1 + R() * 2.5, sh = 60 + R() * 70; g.fillStyle = `rgba(${sh * 0.5},${sh * 0.45},${sh * 0.4},0.55)`; g.fillRect(R() * W - 20, y, 30 + R() * 90, w); }
+  for (let i = 0; i < 18; i++) { g.fillStyle = 'rgba(40,34,28,0.45)'; g.fillRect(R() * W, R() * H, 1.5, 4 + R() * 10); }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  return t;
+}
+// one log a unit long and a unit in radius, along x: lumpy, its ends snapped off ragged, moss over its top
+function logGeometry() {
+  const RS = 12, LS = 10, pos = [], nrm = [], uv = [], col = [], idx = [];
+  const hn = (a, b) => { const v = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return v - Math.floor(v); };
+  for (let k = 0; k <= LS; k++) {
+    const u = k / LS, x = u - 0.5;
+    for (let r = 0; r <= RS; r++) {
+      const a = (r / RS) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+      const end = k === 0 || k === LS, rr = (1 + 0.08 * (hn(k, r % RS) - 0.5)) * (end ? 0.55 + 0.4 * hn(r % RS, k + 3) : 1);
+      const xr = x + (end ? (hn(r % RS, k + 9) - 0.5) * 0.04 : 0);
+      pos.push(xr, sa * rr, ca * rr); nrm.push(0, sa, ca); uv.push(u * 3, r / RS);
+      // moss on the upper half (thickest along the crest), grey bark below, dark and damp where it meets the ground
+      const moss = Math.max(0, Math.min(1, (sa - 0.05) * 2.2 + (hn(k * 3, r) - 0.5) * 0.6)), damp = Math.max(0, -sa);
+      const b = 0.62 - 0.3 * damp;
+      col.push(b * (1 - moss) + 0.30 * moss, b * (1 - moss) + 0.55 * moss, b * (1 - moss) + 0.16 * moss);
+    }
+  }
+  for (let k = 0; k < LS; k++) for (let r = 0; r < RS; r++) { const q = k * (RS + 1) + r; idx.push(q, q + RS + 1, q + 1, q + 1, q + RS + 1, q + RS + 2); }
+  // the broken ends, closed with a pale splintered core
+  for (const k of [0, LS]) {
+    const c = pos.length / 3, x = k / LS - 0.5;
+    pos.push(x + (k ? -0.02 : 0.02), 0, 0); nrm.push(k ? 1 : -1, 0, 0); uv.push(0, 0); col.push(0.75, 0.62, 0.45);
+    for (let r = 0; r < RS; r++) { const q = k * (RS + 1) + r; idx.push(...(k ? [c, q, q + 1] : [c, q + 1, q])); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  return g;
+}
+function createLogs() {
+  const CAP = 140, RAD = 100, CELL = 14;
+  const mat = new THREE.MeshStandardMaterial({ map: barkTexture(), vertexColors: true, roughness: 0.95, metalness: 0, color: new THREE.Color(0.46, 0.42, 0.36) });
+  const im = new THREE.InstancedMesh(logGeometry(), mat, CAP);
+  im.count = 0; im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true;
+  im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const cache = new Map();
+  // the painted log in cell (i, j) as the ground shader draws it (ground.js, fallen logs), if it lies in the forest
+  function log(i, j) {
+    const key = i * 100003 + j;
+    if (cache.has(key)) return cache.get(key);
+    let out = null;
+    if (hash21(i + 61, j + 61) < 0.45) {
+      const [hx, hz] = hash22(i + 63, j + 63), cx = (i + 0.2 + 0.6 * hx) * CELL, cz = (j + 0.2 + 0.6 * hz) * CELL;
+      const la = hash21(i + 65, j + 65) * Math.PI, L = 3 + 4.5 * hash21(i + 67, j + 67), r = 0.3 + 0.25 * hash21(i + 69, j + 69);
+      const dx = Math.cos(la), dz = Math.sin(la);
+      if (Math.hypot(cx - 400, cz - 500) > 3300) {
+        const ys = [];
+        for (const t of [-1, 0, 1]) {
+          const x = cx + dx * L * t, z = cz + dz * L * t, y0 = groundMeshH(x, z);
+          const gx = (groundMeshH(x + 3, z) - groundMeshH(x - 3, z)) / 6, gz = (groundMeshH(x, z + 3) - groundMeshH(x, z - 3)) / 6;
+          ys.push(forestFloorAt(x, z, y0, 1 / Math.sqrt(1 + gx * gx + gz * gz)));
+        }
+        if (ys.every((y) => y !== null) && Math.abs(ys[0] - ys[2]) < L * 0.8) out = { cx, cz, ya: ys[0], yb: ys[2], ym: ys[1], la, L, r };
+      }
+    }
+    if (cache.size > 20000) cache.clear();
+    cache.set(key, out);
+    return out;
+  }
+  const m4 = new THREE.Matrix4(), xa = new THREE.Vector3(), ya = new THREE.Vector3(), za = new THREE.Vector3();
+  let lastX = 1e9, lastZ = 1e9, acc = 1;
+  im.userData.update = (cam, dt) => {
+    acc += dt; if (acc < 0.25) return; acc = 0;
+    if (Math.abs(cam.x - lastX) < 3 && Math.abs(cam.z - lastZ) < 3) return;
+    lastX = cam.x; lastZ = cam.z;
+    let n = 0;
+    if (cam.y - groundMeshH(cam.x, cam.z) < 80 && Math.hypot(cam.x - 400, cam.z - 500) > 3300 - RAD) {
+      const i0 = Math.floor((cam.x - RAD) / CELL), i1 = Math.floor((cam.x + RAD) / CELL), j0 = Math.floor((cam.z - RAD) / CELL), j1 = Math.floor((cam.z + RAD) / CELL);
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1 && n < CAP; i++) {
+        const l = log(i, j); if (!l) continue;
+        if (Math.hypot(l.cx - cam.x, l.cz - cam.z) > RAD) continue;
+        // lying on the ground from end to end (resting on the higher of the middle and the ends' mean), half sunk in the duff
+        const yMid = Math.max(l.ym, (l.ya + l.yb) / 2);
+        xa.set(Math.cos(l.la) * 2 * l.L, l.yb - l.ya, Math.sin(l.la) * 2 * l.L);
+        za.set(-Math.sin(l.la), 0, Math.cos(l.la)).multiplyScalar(l.r);
+        ya.crossVectors(za, xa).normalize().multiplyScalar(l.r);
+        m4.makeBasis(xa, ya, za).setPosition(l.cx, yMid + l.r * 0.55, l.cz);
+        im.setMatrixAt(n++, m4);
+      }
+    }
+    im.count = n; im.instanceMatrix.needsUpdate = true;
+  };
+  return im;
+}
+
 export function createFerns() {
   const CAP = 1400, RAD = 46, CELL = 4;
   const mat = new THREE.MeshStandardMaterial({ map: frondTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 });
@@ -112,5 +212,9 @@ export function createFerns() {
     }
     im.count = n; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true;
   };
-  return im;
+  // the fallen logs go with them: the same forest floor, a little further out
+  const g = new THREE.Group(), logsM = createLogs();
+  g.add(im, logsM);
+  g.userData.update = (cam, dt = 0.016) => { im.userData.update(cam, dt); logsM.userData.update(cam, dt); };
+  return g;
 }

@@ -860,11 +860,12 @@ float busOnly(vec2 uv){
         float lL = 3.0 + 4.5 * hash21(li + 67.0), lr = 0.3 + 0.25 * hash21(li + 69.0);
         float ldist = length(vec2(al - clamp(al, -lL, lL), ac));
         float lg = 1.0 - smoothstep(lr - fpx * 0.5, lr + fpx * 0.5, ldist);
-        floorC *= 1.0 - 0.45 * (1.0 - smoothstep(lr, lr + 0.7, ldist)) * (1.0 - lg);                       // its shadow and the damp under it
+        float lg3 = smoothstep(80.0, 95.0, camD);   // (closer in, ferns.js lays the log itself on its shadow)
+        floorC *= 1.0 - 0.45 * (1.0 - smoothstep(lr, lr + 0.7, ldist)) * (1.0 - lg * lg3);                       // its shadow and the damp under it
         vec3 bark = vec3(0.14, 0.12, 0.10) * (0.75 + 0.35 * vnoise(vec2(al * 2.0, ac * 14.0)));
         float mossy = smoothstep(0.65, 0.15, abs(ac) / lr + (vnoise(vec2(al * 1.3, 3.0)) - 0.5) * 0.6) * smoothstep(0.25, 0.55, hash21(li + 71.0) + 0.3);
         vec3 logC = mix(bark, vec3(0.05, 0.10, 0.025) * (0.8 + 0.4 * vnoise(p * 6.0)), mossy) * mix(0.6, 1.05, smoothstep(lr, 0.0, abs(ac)));
-        floorC = mix(floorC, logC, lg);
+        floorC = mix(floorC, logC, lg * lg3);
       }
       // the dapple: the crowns keep most of the sun off the floor, which takes it in scattered flecks
       float dap = smoothstep(0.42, 0.7, vnoise(p * 0.22 + 77.0) * 0.65 + vnoise(p * 0.8 + 5.0) * 0.35);

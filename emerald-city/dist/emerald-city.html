@@ -5020,7 +5020,16 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
     // lawn with mowing stripes
     float mow = 0.5 + 0.5 * sin(dot(p, vec2(0.7, 0.71)) * 1.1);
     float gd = grassT, cd = concT;
-    vec3 grass = turf(p, vec3(0.045, 0.105, 0.022), vec3(0.075, 0.15, 0.035), mow * 0.5 + n1 * 0.6, n3, gd, camD);
+    vec3 grass = turf(p, vec3(0.045, 0.105, 0.022), vec3(0.075, 0.15, 0.035), mow * 0.25 + n1 * 0.6, n3, gd, camD);
+    // a big public lawn is never one even green: tens-of-metres patches of lusher blue-green and thinner yellow-green
+    // (soil, shade, irrigation), sun-scorched dry patches by late summer, and the whole a touch less saturated than paint
+    {
+      float pg = fbm(p * 0.03 + 5.0);
+      grass *= mix(vec3(1.22, 1.06, 0.66), vec3(0.72, 0.88, 0.90), smoothstep(0.32, 0.68, pg));
+      float dry = smoothstep(0.58, 0.74, fbm(p * 0.055 + 21.0) + (vnoise(p * 0.7) - 0.5) * 0.06);
+      grass = mix(grass, vec3(0.115, 0.105, 0.055) * (0.8 + 0.4 * n3), dry * 0.6);
+      grass = mix(grass, vec3(dot(grass, vec3(0.3, 0.59, 0.11))), 0.2) * 0.92;
+    }
     // the groundskeepers' mowing stripes: the mower lays the blades over one way down a pass and the other way back,
     // so the lawn shows broad bands, pale where the blades lean away from the eye (their sheen) and dark where they
     // lean toward it (their shaded undersides). It flips as you walk round, and it fades out across the lawn's far

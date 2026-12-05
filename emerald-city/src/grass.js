@@ -10,7 +10,7 @@ import { groundMeshH } from './ground.js';
 import { YARD_RECTS } from './yards.js';
 
 const R = 20;                 // field radius (m)
-const B_NEAR = 96, B_FAR = 40, R_NEAR = 8;   // blades per square metre, inside / outside R_NEAR
+const B_NEAR = 150, B_FAR = 56, R_NEAR = 8;   // blades per square metre, inside / outside R_NEAR
 const PARK = { x0: 211.5, x1: 488.5, z0: -228.5, z1: 108.5 };
 const N = { x: 350, z: -70 }, FOUNT = { x: 285, z: 30 };
 // Queen Anne's front and back yards: inside the street grid, north of the slope's foot (z < YARD_Z), clear of the sidewalks
@@ -104,9 +104,13 @@ const FRAG = /* glsl */ `
     g *= mix(vec3(1.08, 1.0, 0.80), vec3(0.88, 1.0, 1.12), fbm(p * 0.018 + 7.0));
     float dry = smoothstep(0.47, 0.68, fbm(p * 0.045 + 13.0)) * (0.6 + 0.4 * vnoise(p * 0.8));
     g = mix(g, vec3(0.13, 0.12, 0.05) * (0.8 + 0.4 * n3), dry * 0.7);
+    // the same broad swards and muted green as the turf under them (ground.js turf()), or the blades stood out as a
+    // brighter, more saturated green than the lawn they grow from
+    g *= mix(vec3(1.18, 1.05, 0.72), vec3(0.76, 0.90, 0.90), smoothstep(0.32, 0.68, fbm(p * 0.03 + 5.0)));
+    g = mix(g, vec3(dot(g, vec3(0.3, 0.59, 0.11))), 0.17) * 0.93;
     // dark and dense at the root, lighter and a touch yellower at the cut tip
     // (further off, the tips stay close to the turf's own tone, so the field blends into the lawn instead of speckling it)
-    diffuseColor.rgb = g * mix(0.85, mix(2.5, 1.45, vFar), vT) * mix(vec3(1.0), vec3(1.08, 1.05, 0.85), vT * vT);
+    diffuseColor.rgb = g * mix(0.9, mix(2.35, 1.5, vFar), vT) * mix(vec3(1.0), vec3(1.08, 1.05, 0.85), vT * vT);
     normal = normalize(vNormal);
     vec3 vd = normalize(vWPos - cameraPosition);
     totalEmissiveRadiance += diffuseColor.rgb * vec3(0.9, 1.15, 0.5) * uLightCol * pow(max(dot(vd, uLightDir), 0.0), 3.0) * 0.45 * vT * (1.0 - uNight);

@@ -1035,12 +1035,24 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       float t = LAMP.y / ry;
       vec3 q = vWPos + R * t;
       // a wet road stretches each lamp into a streak running toward the eye: long along the view, narrow across it
-      vec2 ld = lampVecOn(q.xz, p, ax < 13.0 && szd > 13.0, szd < 13.0 && ax > 13.0);
-      if (min(ax, szd) > 13.0) ld = vec2(1e4);
+      // each streak runs a long way down the view, further than half the 40 m between lamps: taking only the nearest
+      // lamp cut every streak off square where the next lamp took over. Sum it with the lamps either side along the view
+      bool aveO = ax < 13.0 && szd > 13.0, stO = szd < 13.0 && ax > 13.0;
       vec2 vh = normalize(vdir.xz + 1e-5);
-      float lAl = dot(ld, vh), lAc = ld.x * vh.y - ld.y * vh.x;
+      vec2 lc0 = lampVecOn(q.xz, p, aveO, stO);
+      vec2 lc1 = lampVecOn(q.xz + vh * 22.0, p, aveO, stO) - vh * 22.0;
+      vec2 lc2 = lampVecOn(q.xz - vh * 22.0, p, aveO, stO) + vh * 22.0;
       float sigA = 0.8 + t * mix(0.34, 0.20, pud), sigC = 0.20 + t * mix(0.010, 0.006, pud);
-      float spec = exp(-0.5 * (lAl * lAl / (sigA * sigA) + lAc * lAc / (sigC * sigC))) / (1.0 + t * t * 0.0004);
+      float spec = 0.0;
+      for (int li = 0; li < 3; li++) {
+        vec2 ld = li == 0 ? lc0 : li == 1 ? lc1 : lc2;
+        bool dup = (li > 0 && dot(ld - lc0, ld - lc0) < 1.0) || (li == 2 && dot(ld - lc1, ld - lc1) < 1.0);
+        if (dup || ld.x > 5e3) continue;
+        float lAl = dot(ld, vh), lAc = ld.x * vh.y - ld.y * vh.x;
+        spec += exp(-0.5 * (lAl * lAl / (sigA * sigA) + lAc * lAc / (sigC * sigC)));
+      }
+      if (min(ax, szd) > 13.0) spec = 0.0;
+      spec /= 1.0 + t * t * 0.0004;
       spec *= 0.55 + 0.9 * aggT * (1.0 - pud);
       // the parked or driven car stands in front of the lamps behind it: its body blocks their streaks
       {

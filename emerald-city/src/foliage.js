@@ -628,7 +628,7 @@ export function createCanopy() {
   const { G, M } = assets();
   const top = (geo) => { geo.computeBoundingBox(); return geo.boundingBox.max.y; };
   const tDec = top(G.leaf), tCon = top(G.fir);
-  const NP = 220, zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  const NP = 320, zero = new THREE.Matrix4().makeScale(0, 0, 0);
   const pool = (geos, mats, tinted) => geos.map((geo, k) => {
     const im = new THREE.InstancedMesh(geo, mats[k], NP); im.count = 0; im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true;
     if (tinted[k]) im.setColorAt(0, c.setRGB(1, 1, 1));
@@ -646,13 +646,15 @@ export function createCanopy() {
     lastX = cam.x; lastZ = cam.z;
     const near = [], gx = Math.floor(cam.x / 100), gz = Math.floor(cam.z / 100);
     for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const L = cell.get((gx + a) * 4096 + gz + b); if (L) for (const e of L) { const d = (e.x - cam.x) ** 2 + (e.z - cam.z) ** 2 + (e.y - cam.y) ** 2 * 0.5; if (d < 170 * 170) near.push([d, e]); } }
+    for (const de of wild.userData.nearList(cam, 170)) near.push(de);
     near.sort((u, w) => u[0] - w[0]);
     const nd = [], nc = [];
     for (const [, e] of near) { const L = e.conifer ? nc : nd; if (L.length < NP) L.push(e); }
     const next = new Set([...nd, ...nc]);
     const dirty = new Set();
-    for (const e of shown) if (!next.has(e)) { e.part.setMatrixAt(e.idx, e.lod); dirty.add(e.part); }
-    for (const e of next) if (!shown.has(e)) { e.part.setMatrixAt(e.idx, zero); dirty.add(e.part); }
+    for (const e of shown) if (!next.has(e)) { if (e.wild) wild.userData.hide(e, 0); else { e.part.setMatrixAt(e.idx, e.lod); dirty.add(e.part); } }
+    for (const e of next) if (!shown.has(e)) { if (e.wild) wild.userData.hide(e, 1); else { e.part.setMatrixAt(e.idx, zero); dirty.add(e.part); } }
+    wild.userData.flush();
     for (const p of dirty) p.instanceMatrix.needsUpdate = true;
     for (const [P, L, T] of [[pDec, nd, tDec], [pCon, nc, tCon]]) {
       L.forEach((e, j) => {

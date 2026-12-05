@@ -155,7 +155,7 @@ export function createWildwood(crownMaterial, geos) {
       // far off, every second or third tree, its crown spread to cover for the ones left out
       const a = t.data, near = t.d < 430 ? 0 : 2, every = t.d < 1000 ? 1 : t.d < 1700 ? 2 : 3, grow = [1, 1.3, 1.55][every - 1];
       for (let o = 0, idx = 0; o < a.length; o += 10, idx++) {
-        if (idx % every) continue;
+        if (idx % every || (t.hid && t.hid[idx])) continue;
         const which = near + a[o + 9];
         const im = meshes[which]; if (n[which] >= CAP[which]) continue;
         const e = im.instanceMatrix.array, q = n[which] * 16, c = Math.cos(a[o + 5]), s = Math.sin(a[o + 5]), sx = a[o + 3] * grow, sy = a[o + 4] * Math.sqrt(grow);
@@ -170,6 +170,30 @@ export function createWildwood(crownMaterial, geos) {
     }
     meshes.forEach((im, i) => { im.count = n[i]; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; });
   }
+  // close in, foliage.js swaps the nearest crowns for real trees (the same broadleaves and firs as the city's): it asks
+  // for the wild trees near the camera, then hides the crowns it has replaced
+  let swapDirty = false;
+  g.userData.nearList = (cam, R) => {
+    const out = [];
+    for (const t of tiles.values()) {
+      if (!t.live || t.d > R + TILE * 0.71) continue;
+      const a = t.data;
+      for (let o = 0, idx = 0; o < a.length; o += 10, idx++) {
+        const d = (a[o] - cam.x) ** 2 + (a[o + 2] - cam.z) ** 2 + (a[o + 1] - cam.y) ** 2 * 0.5;
+        if (d > R * R) continue;
+        t.ents = t.ents || [];
+        let e = t.ents[idx];
+        if (!e) {
+          const con = a[o + 9] < 0.5, v = Math.min(1.5, a[o + 7] / (con ? 0.096 : 0.104));
+          e = t.ents[idx] = { x: a[o], y: a[o + 1] + 0.25, z: a[o + 2], s: a[o + 3], sy: a[o + 4], ry: a[o + 5], conifer: con, tint: [v, v, v], wild: t, idx };
+        }
+        out.push([d, e]);
+      }
+    }
+    return out;
+  };
+  g.userData.hide = (e, on) => { const t = e.wild; t.hid = t.hid || new Uint8Array(t.data.length / 10); if (t.hid[e.idx] !== on) { t.hid[e.idx] = on; swapDirty = true; } };
+  g.userData.flush = () => { if (swapDirty) { swapDirty = false; rebuild(); } };
   g.userData.update = (cam, dt = 0.016) => {
     acc += dt; if (acc < 0.25) return; acc = 0;
     // from high up the far ring would be a tiny disc of trees in a painted country; the stream reaches further the

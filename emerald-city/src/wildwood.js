@@ -1,0 +1,212 @@
+// The wild forest out in the country (the lowland toward Rainier, the hills round the city): real crowns standing on
+// the ground, streamed in tiles round the camera. Seen from a flight it used to be the ground's painted green alone,
+// flat as felt under the trees' own shading; now the stands have height, their crowns catch the sun on one side and
+// fall into shade on the other, and the clear-cuts, the logging roads, the lakes, the farms and the hamlets read as
+// openings cut into a real forest.
+//
+// Where a tree may stand is the ground shader's own rule (ground.js, the open-country block), run here in JS with the
+// same noise: no crown stands on a logging road or its verge, in a fresh clear-cut, a lake, a field or a hamlet.
+// Each tile's trees are worked out once, the first time the camera comes near, and kept.
+import * as THREE from 'three';
+import { groundMeshH } from './ground.js';
+import { hamletClear } from './suburbs.js';
+import { nearBridge } from './bridges.js';
+import { RAINIER, rainierSurface } from './world.js';
+
+const fr = (x) => x - Math.floor(x);
+function hash21(x, y) {
+  let a = fr(x * 0.1031), b = fr(y * 0.1031), c = fr(x * 0.1031);
+  const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33); a += d; b += d; c += d;
+  return fr((a + b) * c);
+}
+function hash22(x, y) {
+  let a = fr(x * 0.1031), b = fr(y * 0.1030), c = fr(x * 0.0973);
+  const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33); a += d; b += d; c += d;
+  return [fr((a + b) * c), fr((a + c) * b)];
+}
+function vnoise(x, y) {
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+  const a = hash21(ix, iy), b = hash21(ix + 1, iy), c = hash21(ix, iy + 1), d = hash21(ix + 1, iy + 1);
+  return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
+}
+function fbmN(x, y, n) { let s = 0, a = 0.5; for (let i = 0; i < n; i++) { s += a * vnoise(x, y); x = x * 2.03 + 17.1; y = y * 2.03 + 9.3; a *= 0.5; } return s; }
+const fbm3 = (x, y) => fbmN(x, y, 3), fbm5 = (x, y) => fbmN(x, y, 5);
+const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// distance (m) to a logging road: the 0.5 isoline of fbm3(p * f + o), or Infinity when it is a ring to nowhere (the
+// shader's through-road test) or plainly far
+function roadDist(x, z, f, o, quick, R) {
+  const dv = fbm3(x * f + o, z * f + o) - 0.5;
+  if (Math.abs(dv) > quick) return Infinity;
+  const e = 6;
+  const gx = fbm3((x + e) * f + o, z * f + o) - fbm3((x - e) * f + o, z * f + o), gz = fbm3(x * f + o, (z + e) * f + o) - fbm3(x * f + o, (z - e) * f + o);
+  const gl = Math.hypot(gx, gz) + 1e-9;
+  const nx = gx / gl * R, nz = gz / gl * R;
+  if ((fbm3((x + nx) * f + o, (z + nz) * f + o) - 0.5) * (fbm3((x - nx) * f + o, (z - nz) * f + o) - 0.5) > -0.00015) return Infinity;
+  return Math.abs(dv) / (gl / (2 * e));
+}
+
+/** Does a wild tree stand at (x, z)? Returns null, or { y, k: size, c: tint, con: conifer } */
+function treeAt(x, z, R, y, ny) {
+  const dC = Math.hypot(x - 400, z - 500);
+  if (dC < 3250 || y < 4) return null;
+  // how steep (the shore bluffs are bare clay and scrub, and nothing roots in a cliff)
+  if (ny < 0.74 || (ny < 0.9 && y < 110)) return null;
+  // the city and the Eastside (their own canopy is foliage.js's)
+  const urban = ss(5600, 2300, dC + 1500 * (fbm3(x * 0.0006 + 5, z * 0.0006 + 5) - 0.5)) * ss(260, 110, y);
+  const east = ss(3800, 1500, Math.hypot(x - 7000, (z - 700) * 0.5) + 1400 * (fbm3(x * 0.0007 + 31, z * 0.0007 + 31) - 0.5)) * ss(300, 160, y);
+  const urb = Math.max(urban, east * 0.9);
+  if (urb > 0.03 && R() < urb * 8) return null;
+  // pasture and bare ground
+  const macroN = fbm3(x * 0.00035 + 2, z * 0.00035 + 2), patchN = fbm3(x * 0.0013 + 11, z * 0.0013 + 11);
+  if (ss(0.56, 0.66, patchN) * ss(0.55, 0.35, macroN) > 0.5) return null;
+  if (fbm3(x * 0.004 + 40, z * 0.004 + 40) > 0.725) return null;
+  // lakes and their muddy shores, on the level valley floors
+  // (the shader's test is on the smoothed vertex normal, which out here can be flatter than the facets, so be generous)
+  if (ny > 0.96 && y < 175) {
+    const lakeF = fbm3(x * 0.0019 + 70, z * 0.0019 + 70) + (vnoise(x * 0.02, z * 0.02) - 0.5) * 0.012;
+    if (lakeF < 0.252) return null;
+  }
+  // round Rainier's foot the mountain's own mesh rises through the lowland (and carries its own forest)
+  if ((x - RAINIER.x) ** 2 + (z - RAINIER.z) ** 2 < RAINIER.r ** 2 && rainierSurface(x - RAINIER.x, z - RAINIER.z) > y - 1) return null;
+  if (hamletClear(x, z) || nearBridge(x, z, 12)) return null;
+  // farmland in the valleys: open fields, but a hedgerow of alder and maple along many of the field edges
+  if (ss(0.50, 0.62, fbm3(x * 0.00028 + 23, z * 0.00028 + 23)) * ss(210, 90, y) > 0.4) {
+    const qx = (x + (fbm3(x * 0.0009 + 41, z * 0.0009 + 41) - 0.5) * 420) / 210, qz = (z + (fbm3(x * 0.0009 + 57, z * 0.0009 + 57) - 0.5) * 420) / 150;
+    const ex = (0.5 - Math.abs(fr(qx) - 0.5)) * 210, ez = (0.5 - Math.abs(fr(qz) - 0.5)) * 150;
+    const side = ex < ez ? [Math.round(qx), Math.floor(qz) + 0.5] : [Math.floor(qx) + 0.5, Math.round(qz)];
+    if (Math.min(ex, ez) > 4.5 || hash21(side[0] * 3.1 + 401, side[1] * 3.1 + 401) < 0.4 || R() < 0.3) return null;
+    const v = 0.8 + R() * 0.4;
+    return { y, k: 0.75 + 0.3 * R(), c: [0.066 * v, 0.104 * v, 0.036 * v], con: R() < 0.25 };
+  }
+  // the logging roads and their cleared verges: a 3.5 m haul road, the 2.5 m spurs off it
+  if (roadDist(x, z, 0.0009, 101, 0.03, 150) < 11.5) return null;
+  if (fbm3(x * 0.0007 + 307, z * 0.0007 + 307) < 0.56 && roadDist(x, z, 0.0024, 211, 0.06, 75) < 8.5) return null;
+  // the clear-cut blocks: fresh ones bare but for a few trees left standing, replanted ones a crop of saplings, the
+  // rest stands of their own age (young ones shorter and brighter, old ones tall and dark)
+  const wx = (fbm3(x * 0.0011 + 81, z * 0.0011 + 81) - 0.5) * 360, wz = (fbm3(x * 0.0011 + 93, z * 0.0011 + 93) - 0.5) * 360;
+  const qx = (x + wx) / 380, qz = (z + wz) / 290, ix = Math.floor(qx), iz = Math.floor(qz);
+  const ch = hash21(ix + 131, iz + 131), age = hash21(ix + 7, iz + 7);
+  const [ccx, ccz] = hash22(ix + 3, iz + 3), [cex, cez] = hash22(ix + 9, iz + 9);
+  let lx = fr(qx) - 0.5 - (ccx - 0.5) * 0.25, lz = fr(qz) - 0.5 - (ccz - 0.5) * 0.25;
+  const sk = (hash21(ix + 23, iz + 23) - 0.5) * 0.6; [lx, lz] = [lx + lz * sk, lz - lx * sk];
+  const cellIn = 1 - ss(0.85, 1, Math.max(Math.abs(lx) / (0.22 + 0.2 * cex), Math.abs(lz) / (0.22 + 0.2 * cez)) + (fbm5(x * 0.012 + ix * 7, z * 0.012 + iz * 7) - 0.5) * 0.7);
+  const stand = 0.6 + 0.85 * hash21(ix + 19, iz + 19);
+  let k = 1, tone = 1 + (stand - 1) * cellIn * 0.6;
+  if (ch < 0.24 && cellIn > 0.3) {
+    if (vnoise(x * 0.22 + 17, z * 0.22 + 17) > 0.84) k = 0.9;                         // left standing
+    else if (age > 0.55 && R() < (age - 0.45) * 1.4) { k = 0.18 + 0.3 * (age - 0.55); tone = 1.35; }   // the replanting
+    else return null;
+  } else k *= 1.12 - 0.42 * ss(0.6, 1.45, stand) * cellIn;
+  // Douglas fir, cedar and hemlock mostly; alder and maple in the damp hollows and along the openings
+  const con = R() < 0.62 + 0.3 * macroN;
+  const v = (0.78 + R() * 0.4) * tone;
+  const c = con ? [0.050 * v, 0.096 * v, 0.060 * v] : [0.064 * v, 0.104 * v, 0.036 * v];
+  return { y, k, c, con };
+}
+
+export function createWildwood(crownMaterial, geos) {
+  const TILE = 150, SP = 8.5;
+  const uWildR = { value: 1500 };
+  const mat = crownMaterial('wildwood1', /* glsl */ `
+    { vec2 io = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
+      transformed *= smoothstep(uWildR, uWildR * 0.86, length(io - cameraPosition.xz)); }`, { uWildR });
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => { prev(sh, r); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWildR;'); };
+  const g = new THREE.Group();
+  // near: the crowns with trunks and more facets; far: the coarse ones
+  const CAP = [7000, 3500, 60000, 24000];
+  const meshes = [geos.cone, geos.ball, geos.coneE, geos.ballE].map((geo, i) => {
+    const im = new THREE.InstancedMesh(geo, mat, CAP[i]); im.count = 0; im.frustumCulled = false;
+    im.setColorAt(0, new THREE.Color(1, 1, 1));
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    g.add(im); return im;
+  });
+  const tiles = new Map();
+  const tileKey = (i, j) => i * 65536 + j;
+  function buildTile(i, j) {
+    let seed = (i * 73856093) ^ (j * 19349663);
+    const R = () => ((seed = (Math.imul(seed, 1103515245) + 12345) | 0) >>> 0) / 4294967296;
+    const out = [];
+    if (Math.hypot((i + 0.5) * TILE - 400, (j + 0.5) * TILE - 500) < 3250 - TILE) return new Float32Array(0);
+    // the ground as drawn, on a 10 m grid over the tile (the mesh is 60 to 320 m facets out here, so this is exact
+    // enough), for each tree's foot and the slope under it
+    const G = 10, n = TILE / G + 3, x0 = i * TILE - G, z0 = j * TILE - G, hg = new Float32Array(n * n);
+    for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) hg[b * n + a] = groundMeshH(x0 + a * G, z0 + b * G);
+    const hAt = (x, z) => {
+      const u = Math.min(n - 1.001, Math.max(0, (x - x0) / G)), v = Math.min(n - 1.001, Math.max(0, (z - z0) / G)), a = Math.floor(u), b = Math.floor(v), fu = u - a, fv = v - b, q = b * n + a;
+      return (hg[q] * (1 - fu) + hg[q + 1] * fu) * (1 - fv) + (hg[q + n] * (1 - fu) + hg[q + n + 1] * fu) * fv;
+    };
+    for (let z = j * TILE; z < (j + 1) * TILE; z += SP) for (let x = i * TILE; x < (i + 1) * TILE; x += SP) {
+      const px = x + (R() - 0.5) * SP * 0.95, pz = z + (R() - 0.5) * SP * 0.95;
+      const gx = (hAt(px + 5, pz) - hAt(px - 5, pz)) / 10, gz = (hAt(px, pz + 5) - hAt(px, pz - 5)) / 10;
+      const t = treeAt(px, pz, R, hAt(px, pz), 1 / Math.sqrt(1 + gx * gx + gz * gz));
+      if (!t) continue;
+      const s = t.con ? (1.75 + R() * 0.8) * t.k : (1.3 + R() * 0.5) * t.k;
+      out.push(px, t.y - 0.4, pz, s * (t.con ? 0.72 : 1) * (0.9 + R() * 0.2), s, R() * 6.283, t.c[0], t.c[1], t.c[2], t.con ? 0 : 1);
+    }
+    return new Float32Array(out);
+  }
+  let acc = 1, lastKey = null, dirty = false;
+  function rebuild(cam) {
+    const n = [0, 0, 0, 0];
+    for (const t of tiles.values()) {
+      if (!t.live) continue;
+      // far off, every second or third tree, its crown spread to cover for the ones left out
+      const a = t.data, near = t.d < 430 ? 0 : 2, every = t.d < 1000 ? 1 : t.d < 1700 ? 2 : 3, grow = [1, 1.3, 1.55][every - 1];
+      for (let o = 0, idx = 0; o < a.length; o += 10, idx++) {
+        if (idx % every) continue;
+        const which = near + a[o + 9];
+        const im = meshes[which]; if (n[which] >= CAP[which]) continue;
+        const e = im.instanceMatrix.array, q = n[which] * 16, c = Math.cos(a[o + 5]), s = Math.sin(a[o + 5]), sx = a[o + 3] * grow, sy = a[o + 4] * Math.sqrt(grow);
+        e[q] = c * sx; e[q + 1] = 0; e[q + 2] = -s * sx; e[q + 3] = 0;
+        e[q + 4] = 0; e[q + 5] = sy; e[q + 6] = 0; e[q + 7] = 0;
+        e[q + 8] = s * sx; e[q + 9] = 0; e[q + 10] = c * sx; e[q + 11] = 0;
+        e[q + 12] = a[o]; e[q + 13] = a[o + 1]; e[q + 14] = a[o + 2]; e[q + 15] = 1;
+        const col = im.instanceColor.array, cq = n[which] * 3;
+        col[cq] = a[o + 6]; col[cq + 1] = a[o + 7]; col[cq + 2] = a[o + 8];
+        n[which]++;
+      }
+    }
+    meshes.forEach((im, i) => { im.count = n[i]; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; });
+  }
+  g.userData.update = (cam, dt = 0.016) => {
+    acc += dt; if (acc < 0.25) return; acc = 0;
+    // from high up the far ring would be a tiny disc of trees in a painted country; the stream reaches further the
+    // higher the camera (and nothing is built while the camera is over the city itself)
+    const alt = Math.max(0, cam.y - groundMeshH(cam.x, cam.z));
+    const RAD = Math.min(2600, 1300 + alt * 1.2);
+    uWildR.value = RAD;
+    const ci = Math.floor(cam.x / TILE), cj = Math.floor(cam.z / TILE), rT = Math.ceil(RAD / TILE) + 1;
+    const want = [];
+    for (let a = -rT; a <= rT; a++) for (let b = -rT; b <= rT; b++) {
+      const i = ci + a, j = cj + b, d = Math.hypot((i + 0.5) * TILE - cam.x, (j + 0.5) * TILE - cam.z);
+      if (d > RAD + TILE * 0.71) continue;
+      if (Math.hypot((i + 0.5) * TILE - 400, (j + 0.5) * TILE - 500) < 3250 - TILE) continue;
+      want.push([d, i, j]);
+    }
+    want.sort((u, w) => u[0] - w[0]);
+    const key = `${ci},${cj},${Math.round(RAD / 100)}`;
+    let missing = 0;
+    for (const [, i, j] of want) if (!tiles.has(tileKey(i, j))) missing++;
+    if (key === lastKey && !missing && !dirty) return;
+    // a jump (a respawn, the first frame) fills the whole ring at once; driving or flying on, a few tiles per update
+    const budget = missing > want.length * 0.4 ? 1e9 : 10;
+    const t0 = performance.now();
+    for (const t of tiles.values()) t.live = false;
+    for (const [d, i, j] of want) {
+      let t = tiles.get(tileKey(i, j));
+      if (!t) {
+        if (performance.now() - t0 > budget) { dirty = true; continue; }
+        t = { data: buildTile(i, j) }; tiles.set(tileKey(i, j), t);
+      }
+      t.live = true; t.d = d;
+    }
+    if (performance.now() - t0 <= budget) dirty = false;
+    // forget tiles long left behind
+    if (tiles.size > want.length * 3) for (const [k, t] of tiles) if (!t.live) tiles.delete(k);
+    lastKey = key;
+    rebuild(cam);
+  };
+  return g;
+}

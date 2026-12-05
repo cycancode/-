@@ -95,6 +95,23 @@ export function hamletOf(cx, cz) {
   const a = hash21(cx + 521, cz + 521) * Math.PI;
   return { x, z, dx: Math.cos(a), dz: Math.sin(a), a, L: 200 + 160 * hash21(cx + 523, cz + 523) };
 }
+/** JS twin of HAMLET_GLSL's painted ground: is (x, z) in a hamlet's clearing, on its country road out of town or on
+ *  the log landing at the road's end (with a few metres' margin, for the trees that must keep off them)? */
+export function hamletClear(x, z) {
+  const cx = Math.floor(x / HAM), cz = Math.floor(z / HAM), t = hamletOf(cx, cz);
+  if (!t) return false;
+  const px = x - t.x, pz = z - t.z, al = px * t.dx + pz * t.dz, ac = -px * t.dz + pz * t.dx, L = t.L;
+  const dS = Math.hypot(al - Math.max(-L, Math.min(L, al)), ac);
+  if (dS + (vnoise(x * 0.02 + cx, z * 0.02 + cz) - 0.5) * 30 < 76) return true;
+  const run = Math.abs(al) - L - 40, sg = al < 0 ? -1 : 1, ddx = t.dx * sg, ddz = t.dz * sg;
+  const tbx = Math.abs(ddx) > 1e-3 ? ((ddx > 0 ? (cx + 1) * HAM : cx * HAM) - t.x) / ddx : 1e5;
+  const tby = Math.abs(ddz) > 1e-3 ? ((ddz > 0 ? (cz + 1) * HAM : cz * HAM) - t.z) / ddz : 1e5;
+  const endR = Math.max(120, Math.min(640, Math.min(tbx, tby) - L - 110));
+  const bend = (fbm3(al * 0.004, cx + cz * 7) - 0.5) * 60 * sstep(0, 300, run);
+  if (run > -10 && run < endR + 5 && Math.abs(ac - bend) < 8) return true;
+  const alE = sg * (L + 40 + endR), bendE = (fbm3(alE * 0.004, cx + cz * 7) - 0.5) * 60 * sstep(0, 300, endR);
+  return Math.hypot(al - alE, ac - bendE) < 28;
+}
 /** distance from (x, z) to the nearest hamlet's main street (capsule), or Infinity */
 export function hamletD(x, z) {
   const t = hamletOf(Math.floor(x / HAM), Math.floor(z / HAM)); if (!t) return Infinity;

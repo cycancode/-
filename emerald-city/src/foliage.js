@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { MB, rng, lerp, smoothstep, splitInstanced } from './util.js';
 import { suburbFree, eastAt, lotFree, inBellevueCore } from './suburbs.js';
 import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, addTrunk, PARK, NEEDLE, SHOPS, WORLD_GLSL } from './world.js';
+import { createWildwood } from './wildwood.js';
 import { patch, U } from './atmosphere.js';
 import { groundMeshH } from './ground.js';
 
@@ -481,6 +482,31 @@ export function viewerTree(kind) {
  *  suburb carries a far-detail one: low crowns (a lumpy ball for a broadleaf, a cone for a fir), shaded with leafy
  *  noise and darkened underneath, cheap enough to plant tens of thousands. They stay well back from anywhere the
  *  player can stand, so they are only ever seen from the air or across the water. */
+/** The low-poly crowns' material (the canopy over the suburbs, the wild forest beyond them): a lumpy, clumped crown
+ *  shaded round, with a dark trunk under it. `vertExtra` runs after the crown's jitter (in the instance's own space). */
+export function crownMaterial(key = 'canopylod', vertExtra = '', uniforms) {
+  return patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), {
+    vertPars: 'attribute float aTrunk; varying float vTrunk;', vert: 'vTrunk = aTrunk;', fragPars: 'varying float vTrunk;',
+    vertBegin: `transformed *= mix(0.84 + 0.3 * fract(sin(dot(floor(position * 9.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453), 1.0, aTrunk);` + vertExtra,
+    frag: /* glsl */ `
+      vec3 q = vWPos * 0.8;
+      float ln = vnoise(q.xz + q.y * 1.7) * 0.55 + vnoise(q.xz * 2.6 - q.y * 2.3 + 5.0) * 0.45;
+      diffuseColor.rgb *= 0.62 + 0.7 * ln;
+      float ny = normalize(vWNrm).y;
+      diffuseColor.rgb *= mix(0.55, 1.08, smoothstep(-0.6, 0.8, ny));
+      // clumps of leaves: each catches the light on its own crown and falls into shade at its edges
+      vec3 cq = vWPos * 0.55;
+      float c0 = vnoise(cq.xz + cq.y * 1.3), cxg = vnoise(cq.xz + vec2(0.25, 0.0) + cq.y * 1.3) - c0, czg = vnoise(cq.xz + vec2(0.0, 0.25) + cq.y * 1.3) - c0;
+      float clk = 1.0 - smoothstep(0.5, 2.0, length(fwidth(vWPos)));
+      normal = normalize(normal + (viewMatrix * vec4(cxg, 0.0, czg, 0.0)).xyz * 3.5 * clk);
+      diffuseColor.rgb *= mix(1.0, 0.7 + 0.5 * smoothstep(0.25, 0.75, c0), clk);
+      if (vTrunk > 0.5) diffuseColor.rgb = vec3(0.075, 0.06, 0.045) * (0.7 + 0.5 * vnoise(vWPos.xz * 9.0 + vWPos.y * 4.0));
+      vec3 vd = normalize(vWPos - cameraPosition);
+      totalEmissiveRadiance += diffuseColor.rgb * uLightCol * pow(max(dot(vd, uLightDir), 0.0), 2.5) * 0.4;
+      gAmbOcc = mix(0.5, 0.95, smoothstep(-0.6, 0.8, ny)); gEnvOcc = 0.25;`,
+    key, uniforms,
+  });
+}
 export function createCanopy() {
   const R = rng(5), cx = 400, cz = 500, maxR = 4300, step = 10;
   const outD = (x, z) => Math.max(Math.max(-20 - x, x - 815), Math.max(-975 - z, z - 1695));
@@ -533,27 +559,8 @@ export function createCanopy() {
   };
   ball = withTrunk(ball, 3.6, 0.26); cone = withTrunk(cone, 1.8, 0.3);
   for (const gg of [ballE, coneE]) gg.setAttribute('aTrunk', new THREE.Float32BufferAttribute(new Float32Array(gg.attributes.position.count), 1));
-  const mat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), {
-    vertPars: 'attribute float aTrunk; varying float vTrunk;', vert: 'vTrunk = aTrunk;', fragPars: 'varying float vTrunk;',
-    vertBegin: `transformed *= mix(0.84 + 0.3 * fract(sin(dot(floor(position * 9.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453), 1.0, aTrunk);`,
-    frag: /* glsl */ `
-      vec3 q = vWPos * 0.8;
-      float ln = vnoise(q.xz + q.y * 1.7) * 0.55 + vnoise(q.xz * 2.6 - q.y * 2.3 + 5.0) * 0.45;
-      diffuseColor.rgb *= 0.62 + 0.7 * ln;
-      float ny = normalize(vWNrm).y;
-      diffuseColor.rgb *= mix(0.55, 1.08, smoothstep(-0.6, 0.8, ny));
-      // clumps of leaves: each catches the light on its own crown and falls into shade at its edges
-      vec3 cq = vWPos * 0.55;
-      float c0 = vnoise(cq.xz + cq.y * 1.3), cxg = vnoise(cq.xz + vec2(0.25, 0.0) + cq.y * 1.3) - c0, czg = vnoise(cq.xz + vec2(0.0, 0.25) + cq.y * 1.3) - c0;
-      float clk = 1.0 - smoothstep(0.5, 2.0, length(fwidth(vWPos)));
-      normal = normalize(normal + (viewMatrix * vec4(cxg, 0.0, czg, 0.0)).xyz * 3.5 * clk);
-      diffuseColor.rgb *= mix(1.0, 0.7 + 0.5 * smoothstep(0.25, 0.75, c0), clk);
-      if (vTrunk > 0.5) diffuseColor.rgb = vec3(0.075, 0.06, 0.045) * (0.7 + 0.5 * vnoise(vWPos.xz * 9.0 + vWPos.y * 4.0));
-      vec3 vd = normalize(vWPos - cameraPosition);
-      totalEmissiveRadiance += diffuseColor.rgb * uLightCol * pow(max(dot(vd, uLightDir), 0.0), 2.5) * 0.4;
-      gAmbOcc = mix(0.5, 0.95, smoothstep(-0.6, 0.8, ny)); gEnvOcc = 0.25;`,
-    key: 'canopylod',
-  });
+  const mat = crownMaterial();
+  const wild = createWildwood(crownMaterial, { ball, cone, ballE, coneE }); g.add(wild);
   const AUT = [[0.24, 0.13, 0.04], [0.25, 0.08, 0.04], [0.2, 0.19, 0.06]];
   const TINT = [[1.9, 1.25, 0.55], [2.2, 0.75, 0.45], [1.7, 1.6, 0.6]];
   const swap = [], byKey = new Map(), keyOf = (x, z) => Math.round(x * 4) * 131071 + Math.round(z * 4);
@@ -633,6 +640,7 @@ export function createCanopy() {
   let shown = new Set(), acc = 1, lastX = 1e9, lastZ = 1e9;
   const tm = new THREE.Matrix4(), sv = new THREE.Vector3();
   g.userData.near = (cam, dt = 0.016) => {
+    wild.userData.update(cam, dt);
     acc += dt; if (acc < 0.3) return; acc = 0;
     if (Math.abs(cam.x - lastX) < 4 && Math.abs(cam.z - lastZ) < 4) return;
     lastX = cam.x; lastZ = cam.z;

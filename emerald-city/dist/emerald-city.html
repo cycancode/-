@@ -5143,9 +5143,31 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
       }
     }
     vec3 grass = turf(p, vec3(0.04, 0.095, 0.02), vec3(0.07, 0.13, 0.03), n1, n3, gd, camD);
+    // every Queen Anne lot keeps its own lawn (the lots as buildings.js lays them out: two across a block, six along
+    // it): some watered lush and blue-green, some let go straw-brown by August, most in between; the kept ones show
+    // their owner's mowing stripes up close, run along or across the lot
+    if (resid > 0.01) {
+      float zl2 = mod(p.y - ST_Z0, 120.0);
+      vec2 lid = vec2(floor(p.x / 50.0), floor((p.y - ST_Z0) / 120.0) * 8.0 + floor((zl2 - 11.5) / 16.1667));
+      float lt = hash21(lid + 23.0), lh = hash21(lid + 7.0);
+      vec3 tint = lt < 0.24 ? mix(vec3(1.30, 1.08, 0.66), vec3(1.55, 1.18, 0.58), lh) : lt > 0.82 ? vec3(0.78, 1.08, 0.96) : vec3(0.92 + 0.16 * lh, 0.95 + 0.1 * lh, 0.92 + 0.06 * lh);
+      grass *= mix(vec3(1.0), tint, resid * 0.85);
+      // the let-go lots are summer straw, not just a warmer green: blend toward it, patchily
+      float dryL = step(lt, 0.24) * (0.55 + 0.4 * lh) * smoothstep(0.25, 0.6, vnoise(p * 0.35 + lid * 3.1) + 0.3);
+      grass = mix(grass, vec3(0.19, 0.155, 0.075) * (0.8 + 0.4 * n3), dryL * resid);
+      float kept = step(0.24, lt) * step(hash21(lid + 13.0), 0.6);
+      float alongZ = step(0.5, hash21(lid + 5.0));
+      float u = mix(p.x, p.y, alongZ) / 0.95, uf = fwidth(u) + 1e-4;
+      float sg = smoothstep(-0.05 - uf, 0.05 + uf, abs(fract(u) - 0.5) - 0.25) * 2.0 - 1.0;
+      vec2 vdm = normalize(p - cameraPosition.xz + 1e-3);
+      float lean = dot(vdm, alongZ > 0.5 ? vec2(0.0, 1.0) : vec2(1.0, 0.0)) * sg * (1.0 - smoothstep(0.25, 0.9, uf));
+      grass *= 1.0 + 0.16 * lean * kept * resid;
+    }
     slope = mix(vec2(dgx.g, dgz.g) * 0.9, vec2(dgx.b, dgz.b) * 2.2, resid);
     float kerryLawn = step(111.5, p.x) * step(p.x, 188.5) * step(-708.5, p.y) * step(p.y, -611.5);   // Kerry Park's block is all lawn
-    col = mix(pav, grass, max(resid * smoothstep(0.25, 0.4, fbm(p * 0.05 + 2.0)), kerryLawn));
+    // (on the slope's foot, where the grid's paved forecourts give way to the yards, the change wanders; inside
+    // Queen Anne itself every lot is lawn: the noise used to leave great irregular slabs of concrete in back gardens)
+    col = mix(pav, grass, max(resid * mix(smoothstep(0.25, 0.4, fbm(p * 0.05 + 2.0)), 1.0, smoothstep(0.5, 0.95, resid)), kerryLawn));
     col *= 0.8;
     rough = 0.85; wetAmt = 0.6 * (1.0 - resid);
     // Seattle rockery: where Queen Anne's banks drop steeply to the sidewalk, a dry-stacked wall of rounded basalt boulders

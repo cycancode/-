@@ -862,10 +862,26 @@ float lampDist2(vec2 q){ vec2 d = lampVec(q); return dot(d, d); }
         vec3 clay = mix(vec3(0.15, 0.125, 0.09), vec3(0.26, 0.225, 0.16), layer);
         float gully = smoothstep(0.55, 0.85, vnoise(vec2(along * 0.12, hgt * 0.03 + 7.0)));
         clay *= 1.0 - 0.35 * gully;
-        // scrub: thickest on the gentler benches and in the gullies, patchy everywhere
-        float scrub = smoothstep(0.38, 0.62, fbm(p * 0.03 + 3.0) + (gN.y - 0.66) * 0.9 + gully * 0.25);
+        // a sand bluff is scored top to bottom by rain: fine rills down the fall line, a few deeper ravines cut back
+        // into it, and the darker damp seep lines where a clay layer holds the water up (fade before they alias)
+        float bfw = fwidth(along);
+        float rill = vnoise(vec2(along * 0.45, hgt * 0.012)) * (1.0 - smoothstep(0.5, 1.6, bfw));
+        float rav = smoothstep(0.66, 0.9, vnoise(vec2(along * 0.035, hgt * 0.008 + 21.0)));
+        float seep = smoothstep(0.72, 0.9, vnoise(vec2(along * 0.01, hgt * 0.22 + 4.0))) * (0.5 + 0.5 * vnoise(vec2(along * 0.2, hgt)));
+        clay *= (0.80 + 0.32 * rill) * (1.0 - 0.45 * rav) * (1.0 - 0.3 * seep);
+        // scrub: thickest on the gentler benches and in the gullies, patchy everywhere, its edges ragged clumps rather
+        // than smooth tongues, and each clump shaded darker underneath where it overhangs the sand
+        float scrub = smoothstep(0.38, 0.62, fbm(p * 0.03 + 3.0) + (gN.y - 0.66) * 0.9 + gully * 0.25 + rav * 0.35 + (vnoise(vec2(along * 0.3, hgt * 0.3)) - 0.5) * 0.35);
+        float clump = vnoise(vec2(along * 0.5, hgt * 0.5) + 3.0);
         vec3 brush = mix(vec3(0.030, 0.055, 0.022), vec3(0.06, 0.085, 0.03), vnoise(p * 0.2)) * (0.7 + 0.6 * vnoise(p * 1.3 + 5.0));
-        col = mix(col, mix(clay, brush, scrub), steepK);
+        brush *= 0.65 + 0.6 * clump;
+        brush = mix(brush, vec3(0.085, 0.085, 0.05), smoothstep(0.75, 0.9, vnoise(vec2(along * 0.08, hgt * 0.05) + 40.0)) * 0.6);   // dry grass patches
+        vec3 face = mix(clay, brush, scrub);
+        // at the foot, slumped sand and a talus of fallen clay blocks, pale and grey, with drift logs at the tide line
+        float toe = 1.0 - smoothstep(4.0, 10.0 + 6.0 * vnoise(vec2(along * 0.05, 2.0)), hgt);
+        vec3 talus = mix(vec3(0.24, 0.22, 0.18), vec3(0.32, 0.30, 0.26), vnoise(p * 0.6)) * (0.8 + 0.3 * vnoise(p * 2.3));
+        face = mix(face, talus, toe * (1.0 - scrub * 0.6));
+        col = mix(col, face, steepK);
         urban *= 1.0 - steepK;                          // no street lights up a cliff at night either
       }
     }

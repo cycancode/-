@@ -479,7 +479,11 @@ export function createCanopy() {
     const px = x + (R() - 0.5) * step * 0.9, pz = z + (R() - 0.5) * step * 0.9;
     if ((px - cx) ** 2 + (pz - cz) ** 2 > maxR * maxR || outD(px, pz) < 160) continue;
     // canopy is patchy: leafy streets and ravines, then open blocks
-    const dens = 0.22 + 0.75 * smoothstep(0.34, 0.62, vn(px * 0.004 + 3, pz * 0.004 + 3) * 0.6 + vn(px * 0.017, pz * 0.017) * 0.4);
+    let dens = 0.22 + 0.75 * smoothstep(0.34, 0.62, vn(px * 0.004 + 3, pz * 0.004 + 3) * 0.6 + vn(px * 0.017, pz * 0.017) * 0.4);
+    // the Magnolia headland is mostly park woodland (fir, maple and madrona right out to the bluff's edge), not a
+    // street of gardens: there the canopy closes, opening only in the odd meadow
+    const mag = 1 - smoothstep(700, 1100, Math.hypot((px + 1500) / 0.75, pz + 2700));
+    dens = Math.max(dens, mag * (0.55 + 0.4 * smoothstep(0.3, 0.5, vn(px * 0.006 + 51, pz * 0.006 + 51))));
     if (R() > dens) continue;
     const y = H(px, pz); if (y < 2.5 || y > 330 || !suburbFree(px, pz, H)) continue;
     (R() < 0.4 ? con : dec).push([px, y, pz, 1.0 + R() * 0.7]);

@@ -5901,6 +5901,15 @@ float treeLamp(vec3 w, float gy){
         totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 1.08, 0.62) * upv * uLightCol * (0.55 + 1.2 * pow(max(dot(vd, uLightDir), 0.0), 2.0)) * (1.0 - uNight);
         diffuseColor.rgb *= 0.86 + 0.28 * vnoise(vWPos.xz * 0.6 + vWPos.y * 0.4);
         gAmbOcc = 0.8; gEnvOcc = 0.25;
+        ${n<.4?"":`
+        // the shadow map darkens a broadleaf crown by its own cards, outer leaves and all, so a tree in full sun went a
+        // dull grey-green from above. The sunward side of the crown (its crown-shaped normal facing the sun) gets back
+        // the light its outermost leaves catch and scatter, warm and yellow-green; the far side stays in shade
+        {
+          vec3 Lv = normalize((viewMatrix * vec4(uLightDir, 0.0)).xyz);
+          float sunF = smoothstep(0.0, 0.8, dot(normal, Lv));
+          totalEmissiveRadiance += diffuseColor.rgb * uLightCol * vec3(1.0, 1.04, 0.80) * sunF * 0.32 * (1.0 - uNight);
+        }`}
         ${n<.4?`
         // a fir frond is arched across its width and its twigs stand off the stem: tilt the shading normal with
         // that shape (and a little with each twig), so one side of a bough catches the sun and the other falls away

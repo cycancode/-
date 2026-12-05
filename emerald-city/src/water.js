@@ -97,7 +97,13 @@ export function createWater() {
         if (uNight > 0.01 && R.x > 0.02 && vW.x < -30.0) {
           float tS = (-30.0 - vW.x) / R.x;
           vec3 hs = vW + R * tS;
-          float zz = hs.z, yy = hs.y;
+          // where along the shore a light sits is fixed by the calm-water mirror (so each window stays one steady column
+          // on screen); the ripples only smear it up and down. Taking the rippled hit point for both made neighbouring
+          // pixels land windows apart and the reflection broke into salt-and-pepper speckle
+          vec3 R0 = vec3(-V.x, abs(V.y) + 0.002, -V.z);
+          vec3 hs0 = R0.x > 0.02 ? vW + R0 * ((-30.0 - vW.x) / R0.x) : hs;
+          float zz = mix(hs0.z, hs.z, 0.12), yy = hs.y;
+          float calm = 1.0 - smoothstep(0.4, 1.2, abs(hs.y - hs0.y) / 3.9);   // ripple smear under a storey: windows stay distinct
           float inCity = smoothstep(-1300.0, -900.0, zz) * smoothstep(2100.0, 1650.0, zz);
           float skyline = 10.0 + 190.0 * exp(-pow((zz - 1010.0) / 420.0, 2.0)) + 60.0 * exp(-pow((zz - 350.0) / 300.0, 2.0));
           float under = smoothstep(skyline, skyline * 0.75, yy) * step(4.0, yy);
@@ -106,10 +112,15 @@ export function createWater() {
           vec2 wc = vec2(zz / 3.2, yy / 3.9);
           float winOn = step(0.6, hash21(floor(wc) + floor(zz / 37.0) * 3.1)) * (0.6 + 0.4 * hash21(floor(wc) + 7.0));
           float fwc = fwidth(wc.x);
+          // smeared over several storeys, a column shows its average: some window columns of a tower lit more than others
+          float colOn = 0.12 + 0.45 * hash21(vec2(floor(wc.x), floor(zz / 37.0)) + 13.0);
+          // and where a column is under a pixel, only whole towers (one brighter, one dimmer) can be told apart
+          colOn = mix(colOn, 0.18 + 0.32 * hash21(vec2(floor(zz / 37.0), 5.0)), smoothstep(0.07, 0.25, fwc));
+          winOn = mix(colOn, winOn, calm);
           // where a storey shrinks under a pixel the on/off pattern can only flicker into dashes: keep its average
-          winOn = mix(winOn, 0.32, smoothstep(0.25, 0.8, max(fwidth(wc.y), fwc)));
+          winOn = mix(winOn, 0.32, smoothstep(0.25, 0.8, max(fwidth(wc.y) * calm, fwc)));
           float wx = smoothstep(0.18, 0.32, fract(wc.x)) * (1.0 - smoothstep(0.68, 0.82, fract(wc.x)));
-          float win = winOn * mix(wx, 0.5, smoothstep(0.12, 0.4, fwc)) * 1.6;
+          float win = winOn * mix(wx, 0.5, smoothstep(0.05, 0.2, fwc)) * 1.6;
           // a lamp's column on water is as long as the waves are steep: every facet tilted a few degrees toward the
           // light flashes it, so the farther the shore the taller the band of reflected heights that still catch it
           // (from a plane the waterfront lights pour long gold columns across the bay, not a thin line at the wall)

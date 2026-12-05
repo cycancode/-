@@ -162,9 +162,37 @@ export function createYards(placements) {
         rg = 0.9;
       } else if (k < 2.5) {
         // concrete paths and patios
-        float j = 1.0 - smoothstep(0.0, 0.02, abs(fract(q.x / 1.2 + 0.5) - 0.5) * 1.2) * smoothstep(0.0, 0.02, abs(fract(q.y / 1.2 + 0.5) - 0.5) * 1.2);
-        c = vec3(0.34, 0.33, 0.31) * (0.66 + 0.68 * detail2(vWPos.xz, 1.3).g) * (1.0 - 0.4 * j * near);
-        rg = 0.85;
+        // every garden laid its own: weathered concrete gone grey-green, brick pavers, a cedar deck or flagstones,
+        // all with moss in the cracks (one style per slab, picked from its corner)
+        float sty = floor(hash21(floor(vec2(vWPos.x - q.x, vWPos.z + q.y) + 0.5) * 0.37 + 5.0) * 4.0);
+        float dt = detail2(vWPos.xz, 1.3).g, pf = length(fwidth(q)) + 1e-4;
+        float moss = smoothstep(0.45, 0.75, vnoise(q * 1.7 + 3.0));
+        if (sty < 0.5) {
+          float j = 1.0 - smoothstep(0.0, 0.02 + pf, abs(fract(q.x / 1.2 + 0.5) - 0.5) * 1.2) * smoothstep(0.0, 0.02 + pf, abs(fract(q.y / 1.2 + 0.5) - 0.5) * 1.2);
+          c = vec3(0.25, 0.25, 0.235) * (0.66 + 0.68 * dt) * (1.0 - 0.35 * smoothstep(0.5, 0.8, vnoise(q * 0.6 + 9.0)));
+          c = mix(c, vec3(0.06, 0.09, 0.035), j * near * (0.4 + 0.5 * moss));
+          rg = 0.85;
+        } else if (sty < 1.5) {
+          vec2 bq = vec2(q.x / 0.2 + 0.5 * floor(q.y / 0.1), q.y / 0.1); vec2 bf = abs(fract(bq) - 0.5);
+          float gap = 1.0 - smoothstep(0.40, 0.46, max(bf.x * 0.2 / 0.1 * 0.5, bf.y)) * smoothstep(0.44, 0.48, bf.x);
+          vec3 brick = mix(vec3(0.24, 0.12, 0.085), vec3(0.32, 0.20, 0.145), hash21(floor(bq))) * (0.8 + 0.4 * dt) * (1.0 - 0.25 * moss);
+          c = mix(brick, mix(vec3(0.16, 0.15, 0.13), vec3(0.06, 0.09, 0.035), moss), gap * (1.0 - smoothstep(0.03, 0.08, pf)));
+          rg = 0.88;
+        } else if (sty < 2.5) {
+          float bd = fract(q.x / 0.145), bid = floor(q.x / 0.145);
+          float gapD = 1.0 - smoothstep(0.0, 0.06 + pf * 7.0, min(bd, 1.0 - bd));
+          c = mix(vec3(0.20, 0.15, 0.10), vec3(0.30, 0.27, 0.23), 0.5 + 0.5 * hash11(bid * 1.3)) * (0.85 + 0.3 * vnoise(vec2(bid * 3.0, q.y * 0.8)));
+          c *= 1.0 - 0.6 * gapD * near;
+          rg = 0.8;
+        } else {
+          // flagstones: cells of irregular stone with soil and moss between
+          vec2 fq = q / 0.55, fi = floor(fq), ff = fract(fq); float d1 = 9.0, d2 = 9.0; vec2 id = fi;
+          for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) { vec2 o = vec2(float(a), float(b)); vec2 r = o + hash22(fi + o) * 0.8 + 0.1 - ff; float d = dot(r, r); if (d < d1) { d2 = d1; d1 = d; id = fi + o; } else if (d < d2) d2 = d; }
+          float edge = sqrt(d2) - sqrt(d1);
+          vec3 stone = mix(vec3(0.27, 0.25, 0.22), vec3(0.36, 0.33, 0.28), hash21(id)) * (0.8 + 0.4 * dt);
+          c = mix(mix(vec3(0.07, 0.055, 0.04), vec3(0.06, 0.10, 0.035), moss), stone, smoothstep(0.08, 0.14 + pf * 3.0, edge));
+          rg = 0.9;
+        }
       } else if (k < 3.5) {
         c = mix(vec3(0.20, 0.13, 0.08), vec3(0.30, 0.21, 0.13), vnoise(vec2(q.x * 3.0, q.y * 30.0)));                 // sleepers round a raised bed
         c *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 0.012, abs(fract(q.y / 0.16) - 0.5) * 0.16));

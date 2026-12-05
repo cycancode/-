@@ -60,7 +60,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
       float side = sign(ribs - 0.5);
       // on the mountain the ice is combed downhill: swap most of the blotchy relief for ridges along the fall line
       vec3 iso = nn - n;
-      float comb = (qn(vec2(rr * 22.0, angW * 240.0)) - 0.5) * 0.10 + (qn(vec2(rr * 60.0, angW * 900.0)) - 0.5) * 0.10 * nearK;
+      float comb = (qn(vec2(rr * 55.0, angW * 240.0)) - 0.5) * 0.08 + (qn(vec2(rr * 150.0, angW * 900.0)) - 0.5) * 0.08 * nearK;
       // the summit dome too is wind-planed snow, not a field of lumps: calm the relief there as well (only the combing,
       // whose directions all converge on the top, is left out near it)
       nn = normalize(mix(nn, n + iso * 0.2 + vec3(tang.x, 0.0, tang.y) * comb * smoothstep(0.04, 0.1, rr), onR));
@@ -146,15 +146,17 @@ const mountainMat = () => new THREE.ShaderMaterial({
       float glacK = smoothstep(0.42, 0.66, h);
       // on the mountain the lingering snow below the ice lies in the gullies: long tongues down the fall line, held in
       // the hollows (isotropic noise thresholded here left round white spots, a polka-dot hillside)
-      float gully = qn(vec2(angW * 900.0, rr * 30.0)) * 0.65 + qn(vec2(angW * 2300.0, rr * 60.0)) * 0.35;
+      float gully = qn(vec2(angW * 900.0, rr * 80.0)) * 0.65 + qn(vec2(angW * 2300.0, rr * 160.0)) * 0.35;
       // (up on the ice there are no gully tongues: a glacier is one broad white stream between its cleavers)
       float patchN = mix((fine - 0.5) * 0.05 + (d2 - 0.5) * 0.05, (gully - 0.5) * 0.12 * (1.0 - 0.8 * glacK) + (d2 - 0.5) * 0.03 - vCv * 0.025, onR);
       float snow = smoothstep(snowLine - 0.05, snowLine + 0.08, h - slope * mix(0.42, 0.22, glacK) + patchN + (d3 - 0.5) * 0.025 * nearK);
       // dark cleavers and rock bands breaking through the ice
       // (on the cone the rock bands run down the fall line too; round noise here left round islands of snow on the rock)
-      float cragN = mix(qn(p * 0.0042 + 2.0) * qn(p * 0.0125 + 7.0), qn(vec2(angW * 260.0 + 2.0, rr * 12.0)) * qn(vec2(angW * 520.0 + 7.0, rr * 38.0)), onR);
+      float cragN = mix(qn(p * 0.0042 + 2.0) * qn(p * 0.0125 + 7.0), qn(vec2(angW * 260.0 + 2.0, rr * 30.0)) * qn(vec2(angW * 520.0 + 7.0, rr * 90.0)), onR);
       float crag = smoothstep(0.46, 0.66, cragN * 2.4 + slope * 0.95) * (1.0 - smoothstep(0.52, 0.86, h));
-      snow *= 1.0 - crag * 0.66;
+      // (on Rainier's own cone the noise bands were what striped the ice top to bottom like wax down a candle: there
+      // the rock that breaks the glaciers is the mountain's real ridges, ridgeRock below, and the bands only fleck it)
+      snow *= 1.0 - crag * 0.66 * mix(1.0, 0.12, onR * smoothstep(0.3, 0.42, h));
       snow *= 1.0 - cleaver * 0.85;
       // the real cleavers: wherever the mountain's own surface crests into a ridge (convex across, from the mesh) or
       // drops into a headwall, the ice cannot hold and dark rock stands out between the glaciers; the summit dome
@@ -231,7 +233,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
       vec3 alb = mix(mix(rock, alpine, park), forest, tree);
       // glaciers: blue ice, wind-carved sastrugi, crevasse fields where the slope breaks
       // bare blue ice shows in streaks along the glacier, not in round blotches
-      float blueIce = mix(smoothstep(0.55, 0.8, vnoise(p * 0.004 + 9.0)), smoothstep(0.6, 0.85, qn(vec2(rr * 5.0, ang * 60.0))) * (1.0 - cleaver), onR);
+      float blueIce = mix(smoothstep(0.55, 0.8, vnoise(p * 0.004 + 9.0)), smoothstep(0.6, 0.85, qn(vec2(rr * 14.0, ang * 60.0))) * (1.0 - cleaver), onR);
       vec3 snowC = mix(vec3(0.80, 0.84, 0.90), vec3(0.58, 0.70, 0.86), blueIce * mix(0.5, 0.3, onR));
       float sast = sin(dot(p, vec2(0.80, 0.60)) * 0.55 + d2 * 9.0) * 0.5 + 0.5;
       snowC *= 0.93 + 0.07 * mix(1.0, sast, nearK);

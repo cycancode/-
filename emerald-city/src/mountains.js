@@ -15,7 +15,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
       gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader: /* glsl */ `
     varying vec3 vW; varying vec3 vN; varying float vH; varying float vCv; varying float vZoom;
-    uniform float uPeak, uHazeK;
+    uniform float uPeak, uHazeK, uWildR;
     ${ATM_GLSL}
     // quintic value noise: smooth second derivative, so close-up shading has no lattice creases
     float qn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
@@ -223,7 +223,12 @@ const mountainMat = () => new THREE.ShaderMaterial({
       vec2 cc = fract(cg) - 0.5;
       float crown = 1.0 - smoothstep(0.12, 0.42, length(cc + (vec2(fract(sin(dot(floor(cg), vec2(12.99, 78.23))) * 437.5), fract(sin(dot(floor(cg), vec2(39.3, 11.1))) * 917.3)) - 0.5) * 0.35));
       float cK = 1.0 - smoothstep(2.0, 6.0, fpw);
-      forest *= mix(1.0, 0.45 + 0.85 * crown, cK);
+      // where the wild forest stands as real trees (wildwood.js streams them round the camera) the painted crowns would
+      // be a second canopy drawn on the ground between the trunks, a polka-dot hillside: there the floor shows instead,
+      // the dark of the understory in the trees' shade
+      float wildK = (1.0 - smoothstep(uWildR * 0.78, uWildR * 0.92, length(vW.xz - cameraPosition.xz))) * step(1.0, uWildR) * onR;
+      forest *= mix(1.0, 0.45 + 0.85 * crown, cK * (1.0 - wildK));
+      forest *= mix(1.0, 0.72 + 0.2 * vnoise(p * 0.3 + 5.0), wildK);
       vec3 alpine = mix(vec3(0.075, 0.095, 0.04), vec3(0.13, 0.115, 0.06), smoothstep(0.35, 0.7, vnoise(p * 0.006 + 11.0))) * (0.8 + 0.4 * d2) * 1.1;
       alpine = mix(alpine, rock * 1.1, smoothstep(0.55, 0.8, vnoise(p * 0.02 + 4.0)) * 0.6);      // talus fans across it
       // subalpine parkland is meadow dotted with tree islands: clumps of fir and hemlock that thin out uphill

@@ -8,6 +8,7 @@
 // same noise: no crown stands on a logging road or its verge, in a fresh clear-cut, a lake, a field or a hamlet.
 // Each tile's trees are worked out once, the first time the camera comes near, and kept.
 import * as THREE from 'three';
+import { U } from './atmosphere.js';
 import { groundMeshH } from './ground.js';
 import { hamletClear } from './suburbs.js';
 import { nearBridge } from './bridges.js';
@@ -152,7 +153,7 @@ function treeAt(x, z, R, y, ny) {
 
 export function createWildwood(crownMaterial, geos) {
   const TILE = 150, SP = 8.5;
-  const uWildR = { value: 1500 };
+  const uWildR = U.uWildR; uWildR.value = 1500;
   const mat = crownMaterial('wildwood1', /* glsl */ `
     { vec2 io = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
       transformed *= smoothstep(uWildR, uWildR * 0.86, length(io - cameraPosition.xz)); }`, { uWildR });

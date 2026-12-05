@@ -5,6 +5,7 @@ import { makeDetailTexture } from './detail.js';
 
 export const U = {
   uTime: { value: 0 },
+  uWildR: { value: 0 },      // how far round the camera the wild forest stands as real trees (wildwood.js)
   uSeeT: { value: new THREE.Vector4(0, -1e5, 0, 0) },     // what the follow camera looks at (xyz) and whether to keep it in view (w)
   uSunDir: { value: new THREE.Vector3(0, 1, 0) },     // true sun direction (may be below horizon)
   uMoonDir: { value: new THREE.Vector3(0.5, 0.62, -0.6).normalize() },

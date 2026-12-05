@@ -398,7 +398,7 @@ export function createCity() {
   };
   // entrances and awnings on the faces that meet a sidewalk
   // Blender-built base bays along the street faces of a tower (see basekit.js)
-  const KIT = hasBaseKit(), basePlacements = [], cornerDone = new Set();
+  const KIT = hasBaseKit(), basePlacements = [], cornerDone = new Map();
   const baseBays = (l, blk, tint, floorH) => {
     const sy = clamp(floorH * 1.4 / BASE.h, 0.85, 1.15);
     const faces = [[-1, 0, l.x0 - blk.x0], [1, 0, blk.x1 - l.x1], [0, -1, l.z0 - blk.z0], [0, 1, blk.z1 - l.z1]];
@@ -418,8 +418,14 @@ export function createCity() {
       }
       // corner piers at both ends of a street face
       if (street) for (const e of [a0, a1]) {
-        const sg = Math.sign(e - (a0 + a1) / 2), x = dx ? f + dx * 0.05 : e + sg * 0.05, z = dx ? e + sg * 0.05 : f + dz * 0.05, key = Math.round(x * 4) + ':' + Math.round(z * 4);
-        if (cornerDone.has(key)) continue; cornerDone.add(key);
+        const sg = Math.sign(e - (a0 + a1) / 2), x = dx ? f + dx * 0.05 : e + sg * 0.05, z = dx ? e + sg * 0.05 : f + dz * 0.05;
+        // one pier per corner: two towers sharing a party wall each end their frontage there, 0.1 m apart, and two piers
+        // that close interpenetrate and fight over every pixel (the stone flickered into blue staircase patterns)
+        const gx = Math.floor(x / 2), gz = Math.floor(z / 2);
+        let near = false;
+        for (let i = -1; i <= 1 && !near; i++) for (let j = -1; j <= 1 && !near; j++) for (const [cx, cz] of cornerDone.get((gx + i) + ':' + (gz + j)) || []) if (Math.hypot(cx - x, cz - z) < 1.2) { near = true; break; }
+        if (near) continue;
+        const ck = gx + ':' + gz; if (!cornerDone.has(ck)) cornerDone.set(ck, []); cornerDone.get(ck).push([x, z]);
         basePlacements.push({ x, y: Math.min(H(x, z), H(x + dx, z + dz)) + 0.02, z, rot, sx: 1, sy, type: 5, tint });
       }
     }

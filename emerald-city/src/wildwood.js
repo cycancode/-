@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { groundMeshH } from './ground.js';
 import { hamletClear } from './suburbs.js';
 import { nearBridge } from './bridges.js';
-import { RAINIER, rainierSurface } from './world.js';
+import { RAINIER, rainierSurface, rainierHeight } from './world.js';
 
 const fr = (x) => x - Math.floor(x);
 function hash21(x, y) {
@@ -46,10 +46,57 @@ function roadDist(x, z, f, o, quick, R) {
   return Math.abs(dv) / (gl / (2 * e));
 }
 
+// Rainier's own mesh (mountains.js buildRainier: a 520 x 520 grid warped to crowd toward the summit), interpolated
+// exactly as the GPU draws it, so a tree's foot is on the slope you see. Vertex heights are worked out once and kept.
+const RN = 520, rVert = new Map();
+function rVertex(i, j) {
+  const key = j * RN + i;
+  let v = rVert.get(key);
+  if (!v) {
+    const u = i / (RN - 1) * 2 - 1, w = j / (RN - 1) * 2 - 1, k = Math.pow(Math.max(Math.abs(u), Math.abs(w)), 0.72);
+    const x = u * k * RAINIER.r, z = w * k * RAINIER.r;
+    v = [rainierSurface(x, z), rainierHeight(x, z) / RAINIER.h];
+    rVert.set(key, v);
+  }
+  return v;
+}
+/** [height of the drawn mountain surface, its 0..1 height attribute] at world (x, z), or null off the mesh */
+export function rainierMesh(x, z) {
+  const px = (x - RAINIER.x) / RAINIER.r, pz = (z - RAINIER.z) / RAINIER.r, m = Math.max(Math.abs(px), Math.abs(pz));
+  if (m >= 0.999) return null;
+  const sUV = Math.pow(m, 1 / 1.72), k = Math.pow(sUV, 0.72) || 1e-6;
+  const fi = (px / k + 1) / 2 * (RN - 1), fj = (pz / k + 1) / 2 * (RN - 1);
+  const i = Math.min(RN - 2, Math.floor(fi)), j = Math.min(RN - 2, Math.floor(fj)), fx = fi - i, fz = fj - j;
+  const a = rVertex(i, j), b = rVertex(i + 1, j), c = rVertex(i, j + 1), d = rVertex(i + 1, j + 1);
+  // triangles (a, c, b) and (b, c, d), as the index buffer lays them
+  const lerp3 = (q) => (fx + fz <= 1 ? a[q] + (b[q] - a[q]) * fx + (c[q] - a[q]) * fz : d[q] + (c[q] - d[q]) * (1 - fx) + (b[q] - d[q]) * (1 - fz));
+  return [lerp3(0), lerp3(1)];
+}
+// the forest up Rainier's flanks: the mountain shader's own tree line (mountains.js: tree = smoothstep(0.31, 0.19,
+// h + noise + slope * 0.10)), thinning out toward it, with the odd avalanche meadow left open
+function mountainTreeAt(x, z, R, ym, hA) {
+  const e = 6, hx = rainierMesh(x + e, z), hz = rainierMesh(x, z + e);
+  if (!hx || !hz) return null;
+  const gx = (hx[0] - ym) / e, gz = (hz[0] - ym) / e, ny = 1 / Math.sqrt(1 + gx * gx + gz * gz);
+  if (ny < 0.66) return null;
+  const arg = hA + (1 - ny) * 0.10 + (vnoise(x * 0.004 + 3, z * 0.004 + 3) - 0.5) * 0.06;
+  if (R() > ss(0.31, 0.22, arg)) return null;
+  if (vnoise(x * 0.0035 + 5, z * 0.0035 + 5) > 0.74) return null;
+  const k = 0.7 + 0.4 * ss(0.29, 0.15, arg), v = 0.75 + R() * 0.4;
+  const con = R() < 0.9;
+  return { y: ym, k, c: con ? [0.046 * v, 0.090 * v, 0.060 * v] : [0.064 * v, 0.104 * v, 0.036 * v], con };
+}
+
 /** Does a wild tree stand at (x, z)? Returns null, or { y, k: size, c: tint, con: conifer } */
 function treeAt(x, z, R, y, ny) {
   const dC = Math.hypot(x - 400, z - 500);
-  if (dC < 3250 || y < 4) return null;
+  if (dC < 3250) return null;
+  // round Rainier the mountain's own mesh rises through the lowland: where it is the surface, the trees stand on it
+  if (Math.abs(x - RAINIER.x) < RAINIER.r && Math.abs(z - RAINIER.z) < RAINIER.r) {
+    const rm = rainierMesh(x, z);
+    if (rm && rm[0] > y - 0.5) return rm[0] > y + 1.5 ? mountainTreeAt(x, z, R, rm[0], rm[1]) : null;
+  }
+  if (y < 4) return null;
   // how steep (the shore bluffs are bare clay and scrub, and nothing roots in a cliff)
   if (ny < 0.74 || (ny < 0.9 && y < 110)) return null;
   // the city and the Eastside (their own canopy is foliage.js's)
@@ -67,8 +114,6 @@ function treeAt(x, z, R, y, ny) {
     const lakeF = fbm3(x * 0.0019 + 70, z * 0.0019 + 70) + (vnoise(x * 0.02, z * 0.02) - 0.5) * 0.012;
     if (lakeF < 0.252) return null;
   }
-  // round Rainier's foot the mountain's own mesh rises through the lowland (and carries its own forest)
-  if ((x - RAINIER.x) ** 2 + (z - RAINIER.z) ** 2 < RAINIER.r ** 2 && rainierSurface(x - RAINIER.x, z - RAINIER.z) > y - 1) return null;
   if (hamletClear(x, z) || nearBridge(x, z, 12)) return null;
   // farmland in the valleys: open fields, but a hedgerow of alder and maple along many of the field edges
   if (ss(0.50, 0.62, fbm3(x * 0.00028 + 23, z * 0.00028 + 23)) * ss(210, 90, y) > 0.4) {

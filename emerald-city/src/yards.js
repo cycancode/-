@@ -175,7 +175,9 @@ export function createYards(placements) {
           rg = 0.85;
         } else if (sty < 1.5) {
           vec2 bq = vec2(q.x / 0.2 + 0.5 * floor(q.y / 0.1), q.y / 0.1); vec2 bf = abs(fract(bq) - 0.5);
-          float gap = 1.0 - smoothstep(0.40, 0.46, max(bf.x * 0.2 / 0.1 * 0.5, bf.y)) * smoothstep(0.44, 0.48, bf.x);
+          // (joints about 8 mm: 0.04 of a brick's length, 0.08 of its width; the old test had every pixel as joint
+          // but a thin strip, so the paving read as grey grout with a few red specks)
+          float gap = max(smoothstep(0.455, 0.475, bf.x), smoothstep(0.41, 0.45, bf.y));
           vec3 brick = mix(vec3(0.24, 0.12, 0.085), vec3(0.32, 0.20, 0.145), hash21(floor(bq))) * (0.8 + 0.4 * dt) * (1.0 - 0.25 * moss);
           c = mix(brick, mix(vec3(0.16, 0.15, 0.13), vec3(0.06, 0.09, 0.035), moss), gap * (1.0 - smoothstep(0.03, 0.08, pf)));
           rg = 0.88;
@@ -206,7 +208,7 @@ export function createYards(placements) {
             float along = eq.x < eq.y ? q.y : q.x;
             float sb = step(ed, 0.2), sj = abs(fract(along / 0.1) - 0.5);
             vec3 sold = mix(vec3(0.22, 0.11, 0.08), vec3(0.30, 0.18, 0.13), hash11(floor(along / 0.1) * 3.7 + (eq.x < eq.y ? 1.0 : 0.0))) * (0.8 + 0.4 * dt);
-            sold = mix(sold, vec3(0.15, 0.14, 0.12), (1.0 - smoothstep(0.38, 0.44, sj)) * (1.0 - smoothstep(0.03, 0.08, pf)) * 0.0 + smoothstep(0.43, 0.48, sj) * (1.0 - smoothstep(0.03, 0.08, pf)));
+            sold = mix(sold, vec3(0.15, 0.14, 0.12), smoothstep(0.43, 0.48, sj) * (1.0 - smoothstep(0.03, 0.08, pf)));
             sold = mix(sold, vec3(0.15, 0.14, 0.12), (1.0 - smoothstep(0.0, 0.012 + pf, abs(ed - 0.2))) * (1.0 - smoothstep(0.03, 0.08, pf)));
             c = mix(c, sold, sb);
             c *= mix(0.75, 1.0, smoothstep(0.0, 0.03 + pf, ed));
@@ -355,7 +357,10 @@ function patioFurniture(patios) {
   const parasol = () => {
     const mb = new MB({ color: 3 });
     mb.set('color', 0.85, 0.85, 0.85);
-    mb.lathe([[0.0, 2.42], [0.5, 2.3], [1.0, 2.12], [1.35, 2.0], [1.35, 1.92]], 16);
+    mb.lathe([[0.0, 2.42], [0.5, 2.3], [1.0, 2.12], [1.35, 2.0], [1.35, 1.92]], 32);
+    // ribs under the canvas, from the runner on the pole out to each corner of the hem
+    mb.set('color', 0.5, 0.5, 0.48);
+    for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283 + 0.2; mb.tube([0, 2.38, 0], [Math.cos(a) * 1.33, 1.99, Math.sin(a) * 1.33], 0.008, 4); mb.tube([0, 1.85, 0], [Math.cos(a) * 0.7, 2.18, Math.sin(a) * 0.7], 0.007, 4); }
     mb.set('color', 0.55, 0.55, 0.52); mb.tube([0, 0, 0], [0, 2.45, 0], 0.022, 6); mb.lathe([[0.0, 0.0], [0.22, 0.0], [0.22, 0.06], [0.0, 0.07]], 12);
     return mb.build();
   };

@@ -445,6 +445,16 @@ export function createTrees(yards) {
     if (H(x, z) < 2 || !suburbFree(x, z, H)) continue;
     if (R() < 0.78) put(con, x, z, lerp(0.75, 1.5, R()), GR); else put(dec, x, z, lerp(1.0, 1.8, R()), leaf());
   }
+  // the Magnolia bluff's crest: the park woods come right out to the edge, so a line of real trees stands along it
+  // (and clings a little way down the face), giving the cliff a ragged tree line seen from the water
+  for (let i = 0, n = 0; i < 90000 && n < 1600; i++) {
+    const a = R() * Math.PI * 2, r = Math.sqrt(R()) * 1.35, x = -1500 + Math.cos(a) * 650 * r * 1.6, z = -2700 + Math.sin(a) * 900 * r * 1.6;
+    const h = H(x, z); if (h < 18) continue;
+    let drop = 0; for (const [dx, dz] of [[18, 0], [-18, 0], [0, 18], [0, -18]]) drop = Math.max(drop, h - H(x + dx, z + dz));
+    if (drop < 7 || !suburbFree(x, z, H)) continue;
+    n++;
+    if (R() < 0.6) put(con, x, z, lerp(1.0, 1.9, R()), GR); else put(dec, x, z, lerp(1.1, 1.9, R()), leaf());
+  }
   const inst = (geo, mat, set, tint) => {
     const m = new THREE.InstancedMesh(geo, mat, set.m.length);
     set.m.forEach((mm, i) => { m.setMatrixAt(i, mm); if (tint) m.setColorAt(i, set.c[i]); });

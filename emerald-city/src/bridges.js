@@ -23,19 +23,57 @@ export const spans = () => SPANS || (SPANS = bridgeSpans());
 export function approachGLSL() {
   const S = spans();
   return `float bridgeRoad(vec2 p, out float lz){ lz = 1e3; float m = 0.0;\n` + S.map((s) =>
-    `  if (abs(p.y - ${s.z.toFixed(1)}) < ${(s.w / 2 + 4).toFixed(1)} && ((p.x > ${(s.x0 - 900).toFixed(1)} && p.x < ${(s.x0 + 20).toFixed(1)}) || (p.x > ${(s.x1 - 20).toFixed(1)} && p.x < ${(s.x1 + 900).toFixed(1)}))) { lz = abs(p.y - ${s.z.toFixed(1)}); m = 1.0; }`).join('\n') + `\n  return m; }\n`;
+    `  if (abs(p.y - ${s.z.toFixed(1)}) < ${(s.w / 2 + 4).toFixed(1)} && ((p.x > ${(s.x0 - 900).toFixed(1)} && p.x < ${(s.x0 + 20).toFixed(1)}) || (p.x > ${(s.x1 - 20).toFixed(1)} && p.x < ${(s.x1 + VIA.up0 + 90).toFixed(1)}) || (p.x > ${(s.x1 + VIA.dn0 + 50).toFixed(1)} && p.x < ${(s.x1 + 900).toFixed(1)}))) { lz = abs(p.y - ${s.z.toFixed(1)}); m = 1.0; }`).join('\n') + `\n  return m; }\n` +
+    // under the viaduct: 0..1, how deep in its shade a point on the ground lies
+    `float viaShade(vec2 p){ float k = 0.0;\n` + S.map((s) =>
+    `  if (p.x > ${(s.x1 + VIA.up0 + 60).toFixed(1)} && p.x < ${(s.x1 + VIA.dn0 + 80).toFixed(1)}) k = max(k, 1.0 - smoothstep(${(s.w / 2 - 2).toFixed(1)}, ${(s.w / 2 + 6).toFixed(1)}, abs(p.y - ${s.z.toFixed(1)})));`).join('\n') + `\n  return k; }\n`;
 }
 /** Is (x, z) on a bridge or its approach corridor (kept clear of houses)? */
 export const nearBridge = (x, z, pad = 14) => spans().some((s) => Math.abs(z - s.z) < s.w / 2 + pad && x > s.x0 - 920 && x < s.x1 + 920);
 const deckY = (x, z) => Math.max(3.4, H(x, z) + 0.25);
+// East of the lake the approach used to be painted on the ground, crossing every street of Bellevue (and Medina) at
+// grade. It is a viaduct now: up a ramp off the end of the floating span, 7.5 m over the street grid, and back down
+// before it runs out. Shared by the deck, its traffic and the ground shader (which keeps the streets under it).
+const VIA = { up0: 40, up1: 200, dn0: 760, dn1: 900, h: 7.5 };
+const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export const viaLift = (s, x) => VIA.h * ss(s.x1 + VIA.up0, s.x1 + VIA.up1, x) * (1 - ss(s.x1 + VIA.dn0, s.x1 + VIA.dn1, x));
+export const approachY = (s, x) => (x > s.x1 ? H(x, s.z) + 0.25 + viaLift(s, x) : deckY(x, s.z));
 
+// a box whose ends stand at different heights (ya at xa, yb at xb), so a deck on a grade is one smooth slab rather
+// than a staircase of level boxes. dy: centre offset from the running height, sy: thickness, cz/sz: across
+function slope(mb, xa, xb, ya, yb, dy, sy, cz, sz) {
+  const z0 = cz - sz / 2, z1 = cz + sz / 2, a0 = ya + dy - sy / 2, a1 = ya + dy + sy / 2, b0 = yb + dy - sy / 2, b1 = yb + dy + sy / 2;
+  mb.quadN([xa, a1, z0], [xb, b1, z0], [xb, b1, z1], [xa, a1, z1], null);       // top
+  mb.quadN([xa, a0, z0], [xa, a0, z1], [xb, b0, z1], [xb, b0, z0], null);       // bottom
+  mb.quadN([xa, a0, z1], [xb, b0, z1], [xb, b1, z1], [xa, a1, z1], [0, 0, 1]);
+  mb.quadN([xa, a0, z0], [xa, a1, z0], [xb, b1, z0], [xb, b0, z0], [0, 0, -1]);
+}
 export function createBridges() {
   const group = new THREE.Group();
   const deck = new MB({}), struct = new MB({ color: 3 }), lamps = new MB({});
   for (const s of spans()) {
     const step = 10, hw = s.w / 2;
-    for (let x = s.x0; x < s.x1; x += step) {
-      const y = (deckY(x, s.z) + deckY(x + step, s.z)) / 2, xc = x + step / 2;
+    for (let x = s.x0; x < s.x1 + VIA.dn1; x += step) {
+      if (x >= s.x1 && viaLift(s, x) < 0.3 && viaLift(s, x + step) < 0.3) continue;      // on the ground there: painted
+      const y = (approachY(s, x) + approachY(s, x + step)) / 2, xc = x + step / 2;
+      if (x >= s.x1) {
+        // the viaduct climbs with the hill: sloped slabs, and its own piers (below)
+        const ya = approachY(s, x), yb = approachY(s, x + step), xa = x, xb = x + step + 0.02;
+        slope(deck, xa, xb, ya, yb, -0.6, 1.2, s.z, s.w);
+        struct.set('color', 0.42, 0.42, 0.40);
+        for (const dz of [-hw + 0.25, hw - 0.25]) slope(struct, xa, xb, ya, yb, 0.45, 0.9, s.z + dz, 0.5);
+        slope(struct, xa, xb, ya, yb, 0.40, 0.8, s.z, 0.7);
+        struct.set('color', 0.55, 0.56, 0.56);
+        for (const dz of [-hw + 0.25, hw - 0.25]) slope(struct, xa, xb, ya, yb, 1.05, 0.08, s.z + dz, 0.12);
+        struct.set('color', 0.40, 0.40, 0.38);
+        slope(struct, xa, xb, ya, yb, -1.7, 1.0, s.z, s.w - 4);
+        if (Math.round(x / step) % 4 === 0 && y - H(xc, s.z) > 3.0) {
+          const gl = Math.min(H(xc, s.z - hw + 4), H(xc, s.z + hw - 4)) - 0.5;
+          struct.box(xc, y - 2.6, s.z, 1.8, 0.9, s.w - 2);
+          for (const dz of [-hw + 6, hw - 6]) struct.box(xc, (y - 3.0 + gl) / 2, s.z + dz, 1.6, y - 3.0 - gl, 1.6);
+        }
+        continue;
+      }
       deck.box(xc, y - 0.6, s.z, step + 0.05, 1.2, s.w);
       struct.set('color', 0.42, 0.42, 0.40);
       struct.box(xc, y + 0.45, s.z - hw + 0.25, step + 0.05, 0.9, 0.5);           // parapets
@@ -51,8 +89,9 @@ export function createBridges() {
       else if (y - ground > 2.2) for (const dz of [-hw + 3, hw - 3]) struct.box(xc, (y + ground) / 2 - 0.6, s.z + dz, 1.4, y - ground, 1.4);
     }
     // lamp standards on the median, every 60 m, with a head over each carriageway
-    for (let x = s.x0 + 30; x < s.x1; x += 60) {
-      const y = deckY(x, s.z);
+    for (let x = s.x0 + 30; x < s.x1 + VIA.dn0; x += 60) {
+      if (x >= s.x1 && viaLift(s, x) < 2) continue;
+      const y = approachY(s, x);
       struct.set('color', 0.30, 0.31, 0.32);
       struct.box(x, y + 5.4, s.z, 0.35, 10, 0.35);
       struct.box(x, y + 10.3, s.z, 0.25, 0.25, 7.5);
@@ -106,7 +145,7 @@ export function createBridgeTraffic() {
   for (const s of spans()) {
     const lanes = s.w > 26 ? [3.2, 7.0, 11.3] : [3.2, 7.8];
     const len = s.x1 - s.x0 + 600;                                // cars run on past the ends, out of sight down the approach
-    const yAt = []; for (let x = s.x0 - 300; x <= s.x1 + 300; x += 10) yAt.push(Math.max(3.4, H(x, s.z) + 0.25) * (x >= s.x0 && x <= s.x1 ? 1 : 0) + (x < s.x0 || x > s.x1 ? H(x, s.z) + 0.05 : 0));
+    const yAt = []; for (let x = s.x0 - 300; x <= s.x1 + 300; x += 10) yAt.push(Math.max(3.4, H(x, s.z) + 0.25) * (x >= s.x0 && x <= s.x1 ? 1 : 0) + (x < s.x0 ? H(x, s.z) + 0.05 : 0) + (x > s.x1 ? H(x, s.z) + 0.05 + viaLift(s, x) : 0));
     for (const dir of [-1, 1]) for (const lz of lanes) {
       const speed = (lz < 4 ? 31 : lz < 8 ? 27 : 23) * (0.95 + 0.1 * R());
       const n = Math.floor(len / (45 + 50 * R()));

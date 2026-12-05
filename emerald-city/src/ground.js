@@ -998,6 +998,8 @@ float busOnly(vec2 uv){
       sub = mix(sub, vec3(0.50, 0.40, 0.10), roadM * cl * smoothstep(8.0, 2.0, mpp) * 0.85);
     }
     // the lake bridges' approach roads, running inland from each end
+    // the shade under the viaduct over Bellevue's grid: the deck and its girder 7 m up keep the sky off the street
+    sub *= 1.0 - 0.55 * viaShade(p);
     float blz; float brM = bridgeRoad(p, blz);
     if (brM > 0.5) {
       float hw = blz < 14.0 ? 1.0 : 0.0;

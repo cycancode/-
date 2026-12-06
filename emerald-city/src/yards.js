@@ -2,6 +2,7 @@
 // side; cedar board fences enclosing the back gardens; patios, sheds, raised beds and shrubs behind them.
 // Everything is flat quads with the detail drawn in the shader (pickets and board gaps are cut out analytically).
 import * as THREE from 'three';
+import { nearShadowPool } from './shadowpool.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { H, addCollider, insideCollider, inGrid, inPark, AVE_PITCH, ST_PITCH, ST_Z0, SHOPS } from './world.js';
 import { groundMeshH } from './ground.js';
@@ -291,7 +292,7 @@ export function createYards(placements) {
       const fl = s.c < 0.45 ? FLOWERS[Math.floor(s.c / 0.45 * FLOWERS.length)] : [0.1, 0.3, 0.1]; im.setColorAt(i, col.setRGB(fl[0], fl[1], fl[2]));
     });
     im.castShadow = true; im.receiveShadow = true;
-    group.add(...splitInstanced(im, 220));
+    { const parts = splitInstanced(im, 220); group.add(...parts); nearShadowPool(group, parts); }
     // the leafy shell over each core: the tree crowns' own leaf cards, so the shrubs share their ragged outline and
     // light (the core underneath fills the holes with the plant's dark interior and carries the flowers)
     const lg = shrubLeafGeometry(), li = new THREE.InstancedMesh(lg, treeLeafMaterial(), shrubs.length);
@@ -371,7 +372,7 @@ function patioFurniture(patios) {
     const im = new THREE.InstancedMesh(mb.build(), mat, list.length);
     list.forEach((p, i) => { m.makeRotationY(p.rot).setPosition(p.x, p.y, p.z); im.setMatrixAt(i, m); });
     im.castShadow = true; im.receiveShadow = true;
-    group.add(...splitInstanced(im, 160));
+    { const parts = splitInstanced(im, 160); group.add(...parts); nearShadowPool(group, parts); }
   });
   // a parasol over most of the teak sets and some of the bistro sets
   const under = patios.filter((p) => (p.set % 3 === 0 && p.c < 0.75) || (p.set % 3 === 1 && p.c < 0.35));
@@ -381,7 +382,7 @@ function patioFurniture(patios) {
       frag: `diffuseColor.rgb *= 0.9 + 0.2 * vnoise(vWPos.xz * 3.0); gAmbOcc = 0.85;`, key: 'parasol' }), under.length);
     under.forEach((p, i) => { m.makeRotationY(p.rot).setPosition(p.x, p.y, p.z); pm.setMatrixAt(i, m); const k = CANVAS[Math.floor(p.c * 97) % CANVAS.length]; pm.setColorAt(i, col.setRGB(k[0], k[1], k[2])); });
     pm.castShadow = true; pm.receiveShadow = true;
-    group.add(...splitInstanced(pm, 160));
+    { const parts = splitInstanced(pm, 160); group.add(...parts); nearShadowPool(group, parts); }
   }
   return group;
 }

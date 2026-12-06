@@ -5,6 +5,7 @@ import ASSETS from './assets.gen.js';
 import { parseGLB, mergeByMaterial } from './glb.js';
 import { patch } from './atmosphere.js';
 import { rng, splitInstanced } from './util.js';
+import { nearShadowPool } from './shadowpool.js';
 
 export const houseTypes = () => ['house_a', 'house_b', 'house_c'].filter((n) => ASSETS[n]);
 export const hasHouseAssets = () => houseTypes().length > 0;
@@ -65,7 +66,7 @@ export function createHouses(placements, glows) {
         if (siding) { const k = PAINTS[p.paint % PAINTS.length]; m.setColorAt(i, c.setRGB(Math.min(1, k[0] * 1.2), Math.min(1, k[1] * 1.2), Math.min(1, k[2] * 1.2))); }      // the bake is a little under neutral: lift the paint
       });
       m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;     // glass too: the shells are hollow behind it, so without it a low sun shone through whole buildings
-      group.add(...splitInstanced(m, 200));
+      const parts = splitInstanced(m, 200); group.add(...parts); nearShadowPool(group, parts);
     }
   });
   // porch lights

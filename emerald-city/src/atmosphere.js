@@ -300,6 +300,16 @@ vec3 bumpN(vec3 n, vec3 p, float h, float k){
 
 /** Objects on this layer cast shadows only into the hero map (the main camera must enable it to see them). */
 export const HERO_LAYER = 5;
+// The shadow maps' own layers. three.js tests a shadow caster's layers against the view camera's, not the shadow
+// camera's, so the hero map (a 5 m square meant for the dragon alone) drew every caster whose bounding sphere touched
+// it: whole 200 m patches of houses, trees and hedges, 2.6M triangles a frame for nothing. A caster the shadow
+// camera's layers leave out is now skipped for that map (its draw range emptied for the one draw, then restored)
+THREE.Mesh.prototype.onBeforeShadow = function (renderer, object, camera, shadowCamera, geometry) {
+  if (!this.layers.test(shadowCamera.layers)) { this._shadowDR = geometry.drawRange.count; geometry.drawRange.count = 0; }
+};
+THREE.Mesh.prototype.onAfterShadow = function (renderer, object, camera, shadowCamera, geometry) {
+  if (this._shadowDR !== undefined) { geometry.drawRange.count = this._shadowDR; this._shadowDR = undefined; }
+};
 const HERO_R = 2.4;
 
 export function patch(mat, opt = {}) {
@@ -381,12 +391,13 @@ export class Atmosphere {
     s.camera.near = 10; s.camera.far = 2600;
     this.shadowRange = 210;
     scene.add(this.sun); scene.add(this.sun.target);
+    this.sun.shadow.camera.layers.enable(2);               // (see the shadow-layer gate below: layer 2 is the markers, rings and pearls)
     // near cascade: no light of its own, only a fine shadow map close to the action
     this.sunNear = new THREE.DirectionalLight(0x000000, 0);
     this.sunNear.castShadow = true;
     const sn = this.sunNear.shadow;
     sn.mapSize.set(4096, 4096); sn.bias = -0.00006; sn.normalBias = 0.06;
-    sn.camera.near = 10; sn.camera.far = 2600;
+    sn.camera.near = 10; sn.camera.far = 2600; sn.camera.layers.enable(2);
     this.nearRange = 56;
     scene.add(this.sunNear); scene.add(this.sunNear.target);
     // hero cascade: a tiny, fine map that renders only the HERO_LAYER (the dragon), refreshed every frame

@@ -9,6 +9,7 @@ import { createWildwood } from './wildwood.js';
 import { createFerns } from './ferns.js';
 import { patch, U } from './atmosphere.js';
 import { groundMeshH } from './ground.js';
+import { nearShadowPool } from './shadowpool.js';
 
 function canvasTex(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -494,6 +495,7 @@ export function createTrees(yards) {
   const m4 = new THREE.Matrix4(), cc = new THREE.Color();
   for (const [bark, leaf, set, base] of [[inst(G.bark, M.bark, dec, false), inst(G.leaf, M.leaf, dec, true), dec, [0.068, 0.108, 0.038]], [inst(G.fbark, M.bark, con, false), inst(G.fir, M.fir, con, true), con, [0.058, 0.108, 0.068]]]) {
     const bp = splitInstanced(bark, 260), lp = splitInstanced(leaf, 260);
+    nearShadowPool(group, bp); nearShadowPool(group, lp);
     for (let k = 0; k < lp.length; k++) {
       const part = lp[k], far = new THREE.InstancedMesh(set === dec ? ballF : coneF, crownMat, part.count);
       for (let i = 0; i < part.count; i++) {

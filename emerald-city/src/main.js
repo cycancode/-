@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { carU } from './car.js';
 import { Atmosphere, U, HERO_LAYER } from './atmosphere.js';
+import { setNearShadowLight, updateNearShadowPools } from './shadowpool.js';
 import { createGround, setStorefrontSpill } from './ground.js';
 import { createMountains } from './mountains.js';
 import { createWater } from './water.js';
@@ -84,6 +85,7 @@ function boot() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 60000);
   const atm = new Atmosphere(scene, renderer);
+  setNearShadowLight(atm.sunNear);
   const mtn = createMountains();
   scene.add(createGround(), mtn.group, createWater());
   const city = createCity(); scene.add(city.group);
@@ -758,7 +760,7 @@ function boot() {
     nightFill.intensity = 6 * smoothstep(0.2, 0.8, U.uNight.value) * (mode === 'walk' || mode === 'drive' ? 1 : 0);
     if (nightFill.intensity > 0) { camera.getWorldDirection(_b); nightFill.position.copy(_focus).addScaledVector(_b, -2.5); nightFill.position.y += 2.6; }
     updateShopLight(_focus);
-    atm.updateEnv(); atm.update(camera, _focus);
+    atm.updateEnv(); atm.update(camera, _focus); updateNearShadowPools();
     // the car's own view of the street, for its paint, glass and chrome
     if (!NORENDER && U.uNight.value < 0.25 && QUALITY[state.quality].probe && (mode === 'drive' || mode === 'walk' || mode === 'photo' || mode === 'title')) { if (mode === 'drive' || !probe.on || frames % 4 === 0) probe.update(_b.copy(player.pos).setY(player.y + 0.9), [player.root]); }
     else probe.clear();

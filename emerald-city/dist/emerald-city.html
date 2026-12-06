@@ -8169,7 +8169,7 @@ bool gPaved(vec2 p){
         }
         // an upright card facing the eye, its foot on the ground
         vec3 vd = c - cameraPosition; vec3 rt = normalize(vec3(-vd.z, 0.0, vd.x) + 1e-5);
-        float sz = 0.7 + 0.6 * aSeed;
+        float sz = 0.55 + 0.45 * aSeed;
         vec3 wp = c + rt * aCorner.x * 0.09 * sz + vec3(0.0, aCorner.y * 0.12 * sz - 0.01, 0.0);
         vec4 mv = viewMatrix * vec4(wp, 1.0);
         float d = -mv.z;
@@ -8196,8 +8196,8 @@ bool gPaved(vec2 p){
           float s2 = 0.006 + 0.004 * h2, e2 = max(s2, px * px * 0.6);
           beads += exp(-dot(dv, dv) / e2) * (s2 / e2) * step(0.0, by);
         }
-        float al = vA * min(base + beads * 0.8, 1.0) * (1.0 - a * a) * 0.5;
-        gl_FragColor = vec4((uAmb * 1.6 + uLightCol * 0.15 + vec3(0.5, 0.42, 0.3) * uNight * 0.35 + vLit) * al * 0.9, 0.0);
+        float al = vA * min(base + beads * 0.55, 1.0) * (1.0 - a * a) * 0.3;
+        gl_FragColor = vec4((uAmb * 1.15 + uLightCol * 0.1 + vec3(0.5, 0.42, 0.3) * uNight * 0.35 + vLit) * al * 0.9, 0.0);
       }`}),u=new wt(o,d);u.frustumCulled=!1,u.renderOrder=6;let c=-1;return{mesh:u,update:(p,b)=>{if(!u.visible)return;let P=!1;for(let X=0;X<1400;X++){let x=f[X*16+3],h=.22+.2*i[X*4];if(b-x<h&&x<=b)continue;let V=1.2+21*Math.pow(Math.random(),1.25),W=Math.random()*6.2832,q=p.x+Math.cos(W)*V,T=p.z+Math.sin(W)*V,y=Math.max(be(q,T),.02),m=c<0?b-Math.random()*h:b+Math.random()*.12;for(let H=0;H<4;H++)f.set([q,y,T,m],(X*4+H)*4);P=!0}c=b,P&&(v.needsUpdate=!0)}}}function jp(r,t){let e=new St,n=[...t.lights];for(let d of r.beacons)n.push({p:d,c:[7,.5,.35],s:3.2,blink:1+Math.round(d[0])%2});let f=jP(r.yards),s=NP();e.add(Um(n),Ym(),f,s,Am());let a=Im(n),i=Bm(n),o=Cm();for(let d of r.glows||[])n.push(d);return e.add(xp(r,n),qp(n)),r.blockPlacements.length&&e.add(np(r.blockPlacements)),r.basePlacements.length&&e.add(fp(r.basePlacements)),r.housePlacements.length&&e.add(Qd(r.housePlacements,n),vp(r.housePlacements)),e.add(a.group,i.group,o.mesh,qf(n)),{group:e,update:d=>{a.update(d),i.update(d),o.update(d)},trees:f,canopy:s,setTreeShadows:d=>f.children.forEach(u=>{u.castShadow=d}),ferry:o.mesh}}var _m=["body","head","arm_L","arm_R","leg_L","leg_R","tail","wing_L","wing_R","lid_L","lid_R"],$m={dragon_skin:{color:15778880,roughness:.46,clearcoat:.35,clearcoatRoughness:.45,sheen:.5},dragon_belly:{color:16510655,roughness:.55,clearcoat:.25,clearcoatRoughness:.5,sheen:.4},dragon_horn:{color:10242583,roughness:.38,clearcoat:.5,clearcoatRoughness:.3},dragon_spine:{color:11884315,roughness:.45,clearcoat:.4,clearcoatRoughness:.4},dragon_wing:{color:14185514,roughness:.5,clearcoat:.3,clearcoatRoughness:.5,side:ue},dragon_eye:{color:723469,roughness:.06,clearcoat:1,clearcoatRoughness:.03},dragon_glint:{color:16777215,roughness:.3,emissive:16777215,emissiveIntensity:.55},dragon_mouth:{color:3807762,roughness:.6},dragon_blush:{color:16093052,roughness:.6},dragon_tooth:{color:16777215,roughness:.3,clearcoat:.6},dragon_claw:{color:15983549,roughness:.4,clearcoat:.4}},ty="varying vec3 vObjP; attribute float aAO; varying float vAO;",ey=`varying vec3 vObjP; varying float vAO;
 vec3 skH3(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
 // nearest and second-nearest feature distance, plus the offset from the nearest feature (for an analytic slope)

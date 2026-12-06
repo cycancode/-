@@ -1009,7 +1009,7 @@ export function createSplashes() {
         }
         // an upright card facing the eye, its foot on the ground
         vec3 vd = c - cameraPosition; vec3 rt = normalize(vec3(-vd.z, 0.0, vd.x) + 1e-5);
-        float sz = 0.7 + 0.6 * aSeed;
+        float sz = 0.55 + 0.45 * aSeed;
         vec3 wp = c + rt * aCorner.x * 0.09 * sz + vec3(0.0, aCorner.y * 0.12 * sz - 0.01, 0.0);
         vec4 mv = viewMatrix * vec4(wp, 1.0);
         float d = -mv.z;
@@ -1037,8 +1037,8 @@ export function createSplashes() {
           float s2 = 0.006 + 0.004 * h2, e2 = max(s2, px * px * 0.6);
           beads += exp(-dot(dv, dv) / e2) * (s2 / e2) * step(0.0, by);
         }
-        float al = vA * min(base + beads * 0.8, 1.0) * (1.0 - a * a) * 0.5;
-        gl_FragColor = vec4((uAmb * 1.6 + uLightCol * 0.15 + vec3(0.5, 0.42, 0.3) * uNight * 0.35 + vLit) * al * 0.9, 0.0);
+        float al = vA * min(base + beads * 0.55, 1.0) * (1.0 - a * a) * 0.3;
+        gl_FragColor = vec4((uAmb * 1.15 + uLightCol * 0.1 + vec3(0.5, 0.42, 0.3) * uNight * 0.35 + vLit) * al * 0.9, 0.0);
       }`,
   });
   const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.renderOrder = 6;

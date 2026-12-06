@@ -170,53 +170,180 @@ function hamletHouses() {
     const t = hamletOf(cx, cz); if (!t) continue;
     const h0 = H(t.x, t.z); if (h0 < 5 || h0 > 150) continue;
     let s = Math.floor(hash21(cx + 7, cz + 7) * 1e6) + 1; const R = () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
-    const put = (al, ac, faceA) => {
+    const put = (al, ac, faceA, front) => {
       const x = t.x + t.dx * al - t.dz * ac, z = t.z + t.dz * al + t.dx * ac, y = H(x, z);
       if (y < 4 || y > 160 || Math.abs(y - h0) > 25) return;
       if (fbm3(x * 0.0019 + 70, z * 0.0019 + 70) < 0.25) return;
       const w = 9 + R() * 5, d = 7.5 + R() * 3.5, h = R() < 0.3 ? 5.6 : 3.2 + R() * 0.6;
       const sid = [[0.78, 0.76, 0.70], [0.62, 0.66, 0.68], [0.70, 0.62, 0.50], [0.50, 0.56, 0.50], [0.80, 0.74, 0.60], [0.55, 0.45, 0.38]][Math.floor(R() * 6)];
       const rf = [[0.16, 0.16, 0.17], [0.22, 0.17, 0.14], [0.14, 0.18, 0.16], [0.28, 0.26, 0.24]][Math.floor(R() * 4)];
-      out.push({ x, y: y - 0.3, z, w, d, h, rot: -faceA, sid, rf, rh: 1.8 + R() * 1.6 });
+      out.push({ x, y: y - 0.3, z, w, d, h, rot: -faceA, sid, rf, rh: 1.8 + R() * 1.6, front });
     };
     for (let al = -t.L + 10; al <= t.L - 10; al += 19) {
       const kk = Math.max(-Math.floor(t.L / 90), Math.min(Math.floor(t.L / 90), Math.round(al / 90)));
       if (Math.abs(al - kk * 90) < 12) continue;
-      for (const side of [-1, 1]) if (R() < 0.85) put(al + (R() - 0.5) * 3, side * (13.5 + R() * 4), t.a);
+      for (const side of [-1, 1]) if (R() < 0.85) put(al + (R() - 0.5) * 3, side * (13.5 + R() * 4), t.a, -side);
     }
     for (let kk = -Math.floor(t.L / 90); kk <= Math.floor(t.L / 90); kk++) for (const side of [-1, 1]) for (let ac = 22; ac < 58; ac += 17) for (const sd of [-1, 1]) {
-      if (R() < 0.75) put(kk * 90 + sd * (12.5 + R() * 3), side * ac, t.a + Math.PI / 2);
+      if (R() < 0.75) put(kk * 90 + sd * (12.5 + R() * 3), side * ac, t.a + Math.PI / 2, sd);
     }
   }
   return out;
 }
-function gableGeometry() {
-  // unit gable roof: ridge along x at y = 1, eaves at y = 0, z from -0.5 to 0.5
-  const P = [-0.5, 0, -0.5, 0.5, 0, -0.5, 0.5, 1, 0, -0.5, 1, 0,   -0.5, 1, 0, 0.5, 1, 0, 0.5, 0, 0.5, -0.5, 0, 0.5,   -0.5, 0, 0.5, -0.5, 1, 0, -0.5, 0, -0.5,   0.5, 0, -0.5, 0.5, 1, 0, 0.5, 0, 0.5];
-  const I = [0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13];
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I);
-  const n = g.toNonIndexed(); n.computeVertexNormals(); return n;
+// the hamlet houses' wall shader, in the house's own frame: lap siding, corner boards and a frieze under the eaves,
+// framed and sashed windows centred in even bays on every face, a panelled door in the middle bay of the face to the
+// street, a concrete foundation where the ground falls away. (They were plain boxes with black squares on a world
+// grid, the bands running straight off one wall and round the corner.)
+const HAM_WALL = /* glsl */ `
+      vec3 nl = normalize(vNl);
+      float sideF = 1.0 - step(0.5, abs(nl.y));
+      float onX = step(0.5, abs(nl.x));
+      float faceLen = mix(vDim.x, vDim.z, onX), along = mix(vLoc.x, vLoc.z, onX) * (onX > 0.5 ? -sign(nl.x) : sign(nl.z));
+      float hy = vLoc.y - 1.5;                                          // above the ground floor
+      float isFront = (1.0 - onX) * step(0.5, nl.z * vFront);
+      vec2 hid = floor(vHid * 0.5 + 0.5);
+      float nb = max(1.0, floor(faceLen / 2.9)), bw = faceLen / nb;
+      float u = (along + faceLen * 0.5) / bw, bay = floor(u), dx = abs(fract(u) - 0.5) * bw;
+      float sto = floor(hy / 2.7), sy = hy - sto * 2.7;
+      float topW = vDim.y - 1.5;
+      float inWall = step(0.0, hy) * step(hy, topW - 0.35) * sideF * GABLE_OFF;
+      float doorB = isFront * step(abs(bay - floor(nb * 0.5)), 0.1) * step(sto, 0.1);
+      float wid = hash21(vec2(bay + 13.0 * onX + 29.0 * step(0.0, nl.x + nl.z), sto) + hid);
+      float blank = step(wid, 0.14) * (1.0 - doorB);
+      float glass = step(dx, 0.48) * step(0.95, sy) * step(sy, 2.15) * inWall * (1.0 - blank) * (1.0 - doorB);
+      float trim = step(dx, 0.60) * step(0.83, sy) * step(sy, 2.27) * inWall * (1.0 - blank) * (1.0 - doorB) - glass;
+      float sill = step(dx, 0.70) * step(0.76, sy) * step(sy, 0.86) * inWall * (1.0 - blank) * (1.0 - doorB);
+      float door = doorB * step(dx, 0.46) * step(sy, 2.05) * inWall;
+      float doorT = doorB * step(dx, 0.58) * step(sy, 2.17) * inWall - door;
+      // the sash: a meeting rail across the middle, a glazing bar up it
+      float mun = (1.0 - smoothstep(0.015, 0.035, dx)) + (1.0 - smoothstep(0.02, 0.045, abs(sy - 1.55)));
+      // corner boards and the frieze board under the eaves
+      float corner = step(faceLen * 0.5 - 0.16, abs(along)) * sideF;
+      float frieze = step(topW - 0.28, hy) * step(hy, topW) * sideF * GABLE_OFF;
+      // behind the glass: a dark room, or curtains in a pale fabric drawn part-way
+      float curt = step(0.5, hash21(vec2(bay, sto) + hid + 3.0)) * step(0.48 - 0.25 * hash21(hid + sto + bay), dx);
+      vec3 room = mix(vec3(0.04, 0.05, 0.06), vec3(0.44, 0.40, 0.33) * (0.7 + 0.3 * wid), curt * 0.85);
+      // the sky in the glass, brighter toward the top of each pane
+      room += vec3(0.10, 0.13, 0.17) * smoothstep(0.95, 2.15, sy) * (1.0 - curt * 0.6);
+      float lap = vWPos.y * 5.0;
+      float sidK = 1.0 - smoothstep(0.25, 0.6, fwidth(lap));
+      vec3 wall = diffuseColor.rgb * mix(0.95, (0.9 + 0.1 * smoothstep(0.0, 0.85, fract(lap))) * (1.0 - 0.16 * smoothstep(0.86, 1.0, fract(lap))), sidK);
+      wall *= 0.94 + 0.10 * vnoise(vWPos.xz * 0.7 + vWPos.y);
+      vec3 trimC = vec3(0.88, 0.87, 0.82);
+      vec3 doorC = vec3[4](vec3(0.42, 0.07, 0.06), vec3(0.06, 0.15, 0.11), vec3(0.08, 0.11, 0.22), vec3(0.32, 0.21, 0.12))[int(hash21(hid + 8.0) * 3.99)];
+      float cellPx = fwidth(along) / bw + fwidth(hy) / 2.7;
+      float fineK = 1.0 - smoothstep(0.05, 0.14, cellPx);
+      float far = smoothstep(0.12, 0.5, cellPx);
+      vec3 col = mix(wall, trimC, clamp(corner + frieze, 0.0, 1.0) * fineK);
+      col = mix(col, trimC * 0.96, clamp(trim + sill + doorT, 0.0, 1.0) * fineK);
+      col = mix(col, mix(room, trimC, clamp(mun, 0.0, 1.0) * fineK), glass);
+      // the door: four panels in a frame, a brass knob
+      float dp = step(0.08, abs(fract(sy / 1.0) - 0.5)) * step(0.06, abs(dx - 0.23));
+      col = mix(col, doorC * mix(0.8, 1.0, dp * fineK), door);
+      col = mix(col, vec3(0.75, 0.6, 0.3), door * (1.0 - smoothstep(0.03, 0.05, length(vec2(dx - 0.36, sy - 1.0)))) * fineK);
+      // far off, the windows only as a darker band
+      float winA = mix(glass, 0.18 * inWall, far);
+      col = mix(col, mix(wall, vec3(0.05, 0.06, 0.07), winA * 0.85), far);
+      // the foundation, and the splash-back above it
+      col = mix(col, vec3(0.52, 0.51, 0.48) * (0.85 + 0.15 * vnoise(vWPos.xz * 3.0 + vWPos.y)), (1.0 - step(0.0, hy)) * sideF);
+      col *= mix(0.75, 1.0, smoothstep(-0.2, 0.5, hy));
+      diffuseColor.rgb = col;
+      roughnessFactor = mix(roughnessFactor, 0.12, glass * (1.0 - far));
+      float lit = step(0.55, wid) * uNight;
+      totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * winA * mix(lit * (1.0 - curt * 0.4), uNight * 0.45, far) * 1.1;
+      // the porch light by the door
+      totalEmissiveRadiance += vec3(1.0, 0.75, 0.45) * uNight * 2.0 * doorB * (1.0 - smoothstep(0.08, 0.13, length(vec2(dx - 0.75, sy - 1.95))));
+      gAmbOcc = 0.85; gEnvOcc = 0.5;`;
+const SHINGLE = /* glsl */ `
+      vec3 gn = normalize(vWNrm);
+      float cy = vWPos.y * 7.0, row = floor(cy);
+      vec2 tdir = normalize(vec2(-gn.z, gn.x) + 1e-5);
+      float ta = dot(vWPos.xz, tdir) * 1.1 + 0.5 * mod(row, 2.0);
+      float tab = hash21(vec2(floor(ta), row));
+      float edge = smoothstep(0.0, 0.12, fract(cy)) * (0.75 + 0.25 * smoothstep(0.0, 0.05, abs(fract(ta) - 0.5) * 2.0));
+      float shing = (0.90 + 0.14 * tab) * (0.88 + 0.12 * edge);
+      float mpp = fwidth(cy) + fwidth(ta);
+      float top = step(0.3, gn.y);
+      diffuseColor.rgb *= mix(1.0, mix(shing, 0.95, smoothstep(0.4, 1.2, mpp)) * (0.86 + 0.24 * vnoise(vWPos.xz * 0.35) + 0.06 * vnoise(vWPos.xz * 3.0)), top);
+      diffuseColor.rgb *= 1.0 - 0.18 * smoothstep(0.6, 0.9, vnoise(vWPos.xz * 0.9 + 17.0)) * top;
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.12, 0.06), 0.3 * smoothstep(0.6, 0.85, vnoise(vWPos.xz * 0.25)) * top);
+      // the fascia and the soffit under the overhang: painted trim
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.79, 0.75), 1.0 - top);
+      gAmbOcc = mix(0.6, 0.9, top); gEnvOcc = 0.5;`;
+// a pitched roof slab, one unit: ridge along x at y = 1, eaves at y = 0, z from -0.5 to 0.5, with a thickness for the
+// fascia and the soffit (flat-shaded)
+function slabRoofGeometry() {
+  const t = 0.07, P = [];
+  const v = (x, z, low) => [x, (1 - Math.abs(z) * 2) - (low ? t : 0), z];
+  const quad = (a, b, c, d) => P.push(...a, ...b, ...c, ...a, ...c, ...d);
+  for (const sz of [-1, 1]) {
+    const e = 0.5 * sz;
+    const A = v(-0.5, e, 0), B = v(0.5, e, 0), C = v(0.5, 0, 0), D = v(-0.5, 0, 0);
+    const a = v(-0.5, e, 1), b = v(0.5, e, 1), c = v(0.5, 0, 1), d = v(-0.5, 0, 1);
+    if (sz < 0) { quad(A, D, C, B); quad(a, b, c, d); quad(A, B, b, a); quad(A, a, d, D); quad(B, C, c, b); }
+    else { quad(A, B, C, D); quad(a, d, c, b); quad(A, a, b, B); quad(A, D, d, a); quad(B, b, c, C); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals();
+  return g;
+}
+// the gable ends: the triangles of wall under the roof at each end, one unit (base z -0.5..0.5 at y 0, apex y 1)
+function hamGableEndGeometry() {
+  const P = [0.5, 0, -0.5, 0.5, 1, 0, 0.5, 0, 0.5, -0.5, 0, 0.5, -0.5, 1, 0, -0.5, 0, -0.5];
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals();
+  return g;
 }
 function createHamlets() {
   const list = hamletHouses(), g = new THREE.Group(); if (!list.length) return g;
-  const walls = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), {
-    frag: /* glsl */ `
-      // windows: a dark pane every few metres along the wall, a band at each storey; a porch light now and then at night
-      vec3 hn = normalize(vWNrm); float sideH = 1.0 - step(0.5, abs(hn.y));
-      float alH = dot(vWPos.xz, normalize(vec2(-hn.z, hn.x) + 1e-5)), hyH = fract(vWPos.y / 2.8);
-      float win = step(0.55, fract(alH / 3.2)) * step(0.35, hyH) * step(hyH, 0.8) * sideH * (1.0 - smoothstep(0.4, 1.2, fwidth(alH)));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.06, 0.07), win);
-      totalEmissiveRadiance += vec3(1.0, 0.75, 0.45) * win * uNight * 0.5 * step(0.55, hash21(floor(vWPos.xz / 3.2)));
-      gAmbOcc = 0.85;`, key: 'hamletwall' }), list.length);
-  const roofs = new THREE.InstancedMesh(gableGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), list.length);
+  const wallMat = (gable) => patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 }), {
+    vertPars: `attribute float aFront; varying vec3 vLoc; varying vec3 vNl; varying vec3 vDim; varying vec2 vHid; varying float vFront;`,
+    vert: `vDim = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)); vLoc = position * vDim;
+      ${gable ? 'vLoc.y += 1000.0;' : ''}               // (the gable triangles stand above the walls: never foundation)
+      vNl = normal; vHid = (modelMatrix * instanceMatrix[3]).xz; vFront = aFront;`,
+    fragPars: `varying vec3 vLoc; varying vec3 vNl; varying vec3 vDim; varying vec2 vHid; varying float vFront;\n#define GABLE_OFF ${gable ? '0.0' : '1.0'}`,
+    frag: HAM_WALL, key: gable ? 'hamletgable' : 'hamletwall2' });
+  const N = list.length, fr = new Float32Array(N);
+  const walls = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), wallMat(false), N);
+  const ends = new THREE.InstancedMesh(hamGableEndGeometry(), wallMat(true), N);
+  const roofMat = patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), { frag: SHINGLE, key: 'hamletroof' });
+  const roofs = new THREE.InstancedMesh(slabRoofGeometry(), roofMat, N);
+  // chimneys and the little gabled hood over each front door
+  const boxG = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  const chim = new THREE.InstancedMesh(boxG, patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), {
+    frag: `float cr = vWPos.y * 13.0; float bk = fract(cr) ; float bx = fract(dot(vWPos.xz, vec2(0.7071)) * 4.4 + 0.5 * mod(floor(cr), 2.0));
+      float mort = (1.0 - step(0.12, bk)) + (1.0 - step(0.06, bx)) ; diffuseColor.rgb *= mix(1.0, mix(0.9 + 0.2 * hash21(floor(vec2(cr, dot(vWPos.xz, vec2(0.7071)) * 4.4))), 1.6, clamp(mort, 0.0, 1.0)), 1.0 - smoothstep(0.3, 0.8, fwidth(cr)));
+      gAmbOcc = 0.85;`, key: 'hamletchim' }), N);
+  const hood = new THREE.InstancedMesh(slabRoofGeometry(), roofMat, N);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sv = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
+  let nc = 0;
   list.forEach((hs, i) => {
     q.setFromAxisAngle(up, hs.rot);
-    walls.setMatrixAt(i, m.compose(v.set(hs.x, hs.y, hs.z), q, sv.set(hs.w, hs.h, hs.d))); walls.setColorAt(i, c.setRGB(...hs.sid));
-    roofs.setMatrixAt(i, m.compose(v.set(hs.x, hs.y + hs.h, hs.z), q, sv.set(hs.w + 0.9, hs.rh, hs.d + 0.9))); roofs.setColorAt(i, c.setRGB(...hs.rf));
+    const cs = Math.cos(hs.rot), sn = Math.sin(hs.rot);
+    const at = (lx, lz) => [hs.x + lx * cs + lz * sn, hs.z - lx * sn + lz * cs];          // the house frame to the world
+    fr[i] = hs.front;
+    // the walls run 1.5 m down into the ground so a sloping lot shows a foundation, not a gap
+    walls.setMatrixAt(i, m.compose(v.set(hs.x, hs.y - 1.5, hs.z), q, sv.set(hs.w, hs.h + 1.5, hs.d))); walls.setColorAt(i, c.setRGB(...hs.sid));
+    ends.setMatrixAt(i, m.compose(v.set(hs.x, hs.y + hs.h, hs.z), q, sv.set(hs.w, hs.rh, hs.d))); ends.setColorAt(i, c.setRGB(...hs.sid));
+    // the roof overhangs 0.45 m at the eaves and 0.35 m at the gables, its pitch carried on down past the wall
+    const oh = 0.45, k = (hs.d + 2 * oh) / hs.d;
+    roofs.setMatrixAt(i, m.compose(v.set(hs.x, hs.y + hs.h + hs.rh * (1 - k), hs.z), q, sv.set(hs.w + 0.7, hs.rh * k, hs.d + 2 * oh))); roofs.setColorAt(i, c.setRGB(...hs.rf));
+    // the hood over the door, 2.4 m up, in front of the middle bay
+    const nb = Math.max(1, Math.floor(hs.w / 2.9)), bw = hs.w / nb, bx = (Math.floor(nb / 2) + 0.5) * bw - hs.w / 2;
+    const [hx, hz] = at(bx * hs.front, hs.front * (hs.d / 2 + 0.55));
+    q.setFromAxisAngle(up, hs.rot + Math.PI / 2);
+    hood.setMatrixAt(i, m.compose(v.set(hx, hs.y + 2.45, hz), q, sv.set(1.3, 0.55, 2.2))); hood.setColorAt(i, c.setRGB(...hs.rf));
+    q.setFromAxisAngle(up, hs.rot);
+    if (hash21(hs.x * 0.37, hs.z * 0.41) < 0.6) {
+      const off = (hash21(hs.x * 0.11, hs.z * 0.13) - 0.5) * hs.w * 0.6, sd = hash21(hs.x * 0.7, hs.z * 0.9) < 0.5 ? -1 : 1;
+      const [cx, cz] = at(off, sd * hs.d * 0.2);
+      chim.setMatrixAt(nc, m.compose(v.set(cx, hs.y + hs.h, cz), q, sv.set(0.8, hs.rh * 0.6 + 1.3, 0.65)));
+      chim.setColorAt(nc++, c.setRGB(...(hash21(hs.z, hs.x) < 0.6 ? [0.46, 0.24, 0.18] : [0.50, 0.49, 0.47])));
+    }
   });
-  for (const mm of [walls, roofs]) { mm.castShadow = true; mm.receiveShadow = true; mm.computeBoundingSphere(); }
-  g.add(walls, roofs); g.userData.count = list.length;
+  chim.count = nc;
+  walls.geometry.setAttribute('aFront', new THREE.InstancedBufferAttribute(fr, 1));
+  ends.geometry.setAttribute('aFront', new THREE.InstancedBufferAttribute(fr, 1));
+  for (const mm of [walls, ends, roofs, chim, hood]) { mm.castShadow = true; mm.receiveShadow = true; mm.computeBoundingSphere(); }
+  g.add(walls, ends, roofs, chim, hood); g.userData.count = list.length;
   return g;
 }
 

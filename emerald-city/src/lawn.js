@@ -1,4 +1,4 @@
-// Grass in 3D on the suburban lawns, close round the camera. Far off the ground shader's turf reads as grass; within
+// Grass in 3D on the suburban lawns and Seattle Center's lawn, close round the camera. Far off the ground shader's turf reads as grass; within
 // the last twenty metres a flat lawn at your feet reads as green felt. Here each square metre of lawn (suburbs.js
 // lawnAt, the same rule as the painted yards) gets a tile of real blades: thin tapered triangles leaning every which
 // way, dark down among the roots and lit at the tips, swaying a little in the wind, and shrinking into the painted
@@ -7,11 +7,24 @@ import * as THREE from 'three';
 import { groundMeshH } from './ground.js';
 import { lawnAt } from './suburbs.js';
 import { patch } from './atmosphere.js';
+import { colliderAt } from './world.js';
 
 const fr = (x) => x - Math.floor(x);
 const h21 = (x, y) => fr(Math.sin(x * 127.1 + y * 311.7) * 43758.5453);
 
 const BLADES = 170, R = 22;
+
+/** Seattle Center's lawn, as the ground shader paints it (ground.js, Seattle Center): inside the superblock, clear of
+ *  the Needle's plaza, the ring path, the cross and diagonal paths and the fountain, and of every building standing on
+ *  the grass. Returns a lawn kind like suburbs.js lawnAt (0.5 = an ordinary kept lawn, 0.9 = lush), or -1. */
+function parkLawnAt(x, z) {
+  if (!(x > 211.5 && x < 488.5 && z > -228.5 && z < 108.5)) return -1;
+  const nx = x - 350, nz = z + 70, r = Math.hypot(nx, nz), ax = Math.abs(nx), az = Math.abs(nz);
+  if (r < 48.2 || Math.abs(r - 96) < 3.9 || ax < 5 || az < 5 || (Math.abs(ax - az) < 4.7 && r < 400)) return -1;
+  if (Math.hypot(x - 285, z - 30) < 18.6) return -1;
+  if (colliderAt(x, z) || colliderAt(x + 0.6, z) || colliderAt(x - 0.6, z) || colliderAt(x, z + 0.6) || colliderAt(x, z - 0.6)) return -1;
+  return 0.9;
+}
 
 // one metre square of blades. y of each vertex is 0 at the root and the blade height at the tip; the colour
 // attribute carries the root-to-tip shading (the shade among the blades, then the light catching the tips)
@@ -70,13 +83,13 @@ export function createLawn() {
     if (cache.has(key)) return cache.get(key);
     const x = i + 0.5, z = j + 0.5;
     let out = null;
-    const lt = lawnAt(x, z);
+    const park = parkLawnAt(x, z), lt = park >= 0 ? park : lawnAt(x, z);
     if (lt >= 0) {
       const y = groundMeshH(x, z), gx = (groundMeshH(x + 0.6, z) - groundMeshH(x - 0.6, z)) / 1.2, gz = (groundMeshH(x, z + 0.6) - groundMeshH(x, z - 0.6)) / 1.2;
       // the lawn's colour as ground.js turf() paints it: dark and light greens, drifting; a let-go lot is longer and straw-tinted
       const n = 0.5 * (Math.sin(x * 0.07 + 1.3) * Math.sin(z * 0.063 + 0.4)) + 0.5;
       const v = 0.85 + 0.3 * h21(i + 3, j + 3);
-      let c = [0.04 + 0.035 * n, 0.09 + 0.04 * n, 0.022 + 0.013 * n];
+      let c = park >= 0 ? [0.045 + 0.03 * n, 0.105 + 0.045 * n, 0.022 + 0.013 * n] : [0.04 + 0.035 * n, 0.09 + 0.04 * n, 0.022 + 0.013 * n];
       const tint = lt < 0.25 ? [1.25, 1.05, 0.70] : lt > 0.8 ? [0.85, 1.05, 0.9] : [1, 1, 1];
       c = c.map((q, k) => q * (1 + (tint[k] - 1) * 0.8) * v);
       const hS = (lt < 0.25 ? 1.9 : lt > 0.8 ? 0.8 : 1.0) * (0.85 + 0.3 * h21(i + 5, j + 5));

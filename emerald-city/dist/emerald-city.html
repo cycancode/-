@@ -4780,7 +4780,10 @@ float treeLamp(vec3 w, float gy){
     float sd = length(sdv), srad = mix(0.3, 0.95, st);
     // (the dithered rim narrows toward the camera: a fixed 0.22 m right in front of the lens is a band across a third
     // of the screen, and a trunk beside the camera turned into a wall of dots)
-    float occ = (1.0 - smoothstep(srad, srad + 0.03 + 0.19 * st, sd)) * (1.0 - smoothstep(0.9, 0.98, st));
+    // and never wider than a couple of pixels on screen: a trunk a few metres off the lens took even a 9 cm rim as a
+    // band of checkerboard dots tens of pixels wide
+    float srim = min(0.03 + 0.19 * st, 2.5 * fwidth(sd) + 1e-4);
+    float occ = (1.0 - smoothstep(srad, srad + srim, sd)) * (1.0 - smoothstep(0.9, 0.98, st));
     float dith = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     if (dith < occ * 1.02) discard;
   }`;function YX(){let r=(e,n)=>{let f=new Lt({map:e,alphaTest:.36,side:pe,vertexColors:!0,roughness:.82,metalness:0});return f.alphaToCoverage=!0,Mt(f,{vertBegin:hP+`

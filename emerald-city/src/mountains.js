@@ -193,7 +193,9 @@ const mountainMat = () => new THREE.ShaderMaterial({
       float ly = vW.y * 0.075 + qn(p * 0.0025) * 6.0 + qn(p * 0.012 + 2.0) * 1.2;
       ly += 0.35 * sin(ly * 1.7 + 1.3);
       float lfw = fwidth(ly);
-      float lAA = 1.0 - smoothstep(0.06, 0.20, lfw);
+      // (only while a flow is tens of pixels tall: further off its lip and overhang are a pixel or two, and the face
+      // looked pencilled over with a wire net and white scratches)
+      float lAA = 1.0 - smoothstep(0.015, 0.045, lfw);
       float lf = fract(ly), lid = floor(ly);
       // each ledge runs only so far before the face breaks it, and is thicker where more snow found a hold
       // and only some flows end in a ledge at all: a face of evenly stacked lines reads as ruled paper
@@ -201,9 +203,9 @@ const mountainMat = () => new THREE.ShaderMaterial({
       float lw = 0.04 + 0.22 * qn(vec2(p.x * 0.17 - p.y * 0.13, lid * 1.3) + 1.0) * qn(p * 0.4 + lid);
       float lrag = (qn(p * 0.9 + lid * 5.0) - 0.5) * 0.08;
       float ledge = smoothstep(0.0, 0.02 + lfw, lf + lrag) * (1.0 - smoothstep(lw, lw + 0.03 + lfw, lf + lrag)) * lAA * runs;
-      float under = smoothstep(0.86 - lfw, 0.97, lf) * lAA * runs;
+      float under = smoothstep(0.72 - lfw, 0.98, lf) * lAA * runs;
       float rkK = nearK * smoothstep(0.15, 0.35, slope) * (1.0 - tree);
-      rock *= 1.0 - 0.45 * under * rkK;
+      rock *= 1.0 - 0.35 * under * rkK;
       rock *= 1.0 + 0.25 * ledge * rkK;
       float ledgeSnow = ledge * rkK * smoothstep(0.24, 0.40, h) * smoothstep(0.75, 0.45, slope);
       vec3 forest = mix(vec3(0.022, 0.05, 0.028), vec3(0.042, 0.08, 0.034), dn) * (0.8 + 0.4 * vnoise(p * 0.11));
@@ -297,9 +299,10 @@ const mountainMat = () => new THREE.ShaderMaterial({
           float edge = sqrt(f2) - sqrt(f1), ew = fwidth(edge) + 1e-4;
           // only some of the edges are open cracks (drawn whole, every one reads as a tortoise shell); each block
           // weathered to its own shade does the rest
-          float joint = smoothstep(0.06 + ew, 0.0, edge) * (1.0 - smoothstep(0.08, 0.25, ew)) * smoothstep(0.5, 0.68, qn(p * 0.09 + 41.0)) * 0.7;
+          // (only once a crack is a few pixels wide: thinner, a face seen from a few hundred metres looked netted in ink)
+          float joint = smoothstep(0.06 + ew, 0.0, edge) * (1.0 - smoothstep(0.012, 0.04, ew)) * smoothstep(0.5, 0.68, qn(p * 0.09 + 41.0)) * 0.7;
           alb *= mix(1.0, 0.8 + 0.4 * hash21(bid + 7.0), rockK);
-          alb *= 1.0 - 0.55 * joint * rockK;
+          alb *= 1.0 - 0.45 * joint * rockK;
           // lichen-pale and iron-stained blocks among the dark
           alb *= mix(vec3(1.0), mix(vec3(1.25, 1.18, 1.08), vec3(1.15, 0.92, 0.75), step(0.5, qn(p * 0.05 + 8.0))), smoothstep(0.55, 0.75, qn(p * 0.09 + 2.0)) * rockK);
         }

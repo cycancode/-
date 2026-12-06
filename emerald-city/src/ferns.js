@@ -3,6 +3,8 @@
 // on forest floor gets a real one standing on it: a dozen arching fronds, each a strip cut into pinnae by its texture.
 import * as THREE from 'three';
 import { groundMeshH } from './ground.js';
+import { patch } from './atmosphere.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createSastrugi } from './sastrugi.js';
 import { forestFloorAt, rainierMesh, wHash21 as hash21, wHash22 as hash22, wNoise as vnoise } from './wildwood.js';
 
@@ -310,7 +312,8 @@ function createSpill() {
 
 // one boulder, a unit across: a lumpy, faceted lump of andesite, flatter than it is wide; `moss` greens its top
 function boulderGeometry(seed, moss) {
-  const g = new THREE.IcosahedronGeometry(0.5, 2), p = g.attributes.position, col = [];
+  const g0 = new THREE.IcosahedronGeometry(0.5, 3); g0.deleteAttribute('normal'); g0.deleteAttribute('uv');
+  const g = mergeVertices(g0), p = g.attributes.position, col = [];     // (shared vertices: smooth shading, the cleavages stay as planes)
   const hn = (a, b, c) => { const v = Math.sin(a * 12.9898 + b * 78.233 + c * 37.719 + seed * 4.1) * 43758.5453; return v - Math.floor(v); };
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
@@ -333,7 +336,25 @@ function boulderGeometry(seed, moss) {
 }
 function createBoulders() {
   const CAP = 900, RAD = 140, CELL = 6;
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0, flatShading: true });
+  // (they were flat-shaded grey gems: now smooth-shaded stone with its own grain and pits in bump, a pale lichen
+  // crust on the tops, dust and a dark contact shadow where they sit in the scree)
+  const mat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 }), {
+    vertPars: 'varying vec3 vObj;', vert: 'vObj = position;', fragPars: 'varying vec3 vObj;',
+    frag: /* glsl */ `
+      vec3 bq = vWPos * 1.6;
+      float gr = vnoise(bq.xz + bq.y * 0.7) * 0.5 + vnoise(bq.zy * 2.7 + 3.0) * 0.3 + vnoise(bq.xy * 6.3 + bq.z) * 0.2;
+      float camB = length(vWPos - cameraPosition);
+      diffuseColor.rgb *= 0.74 + 0.5 * gr;
+      // veins and fractures: thin darker seams through the block
+      float vein = 1.0 - smoothstep(0.0, 0.035, abs(vnoise(bq.xz * 0.8 - bq.y * 1.3 + 7.0) - 0.5));
+      diffuseColor.rgb *= 1.0 - 0.3 * vein * (1.0 - smoothstep(15.0, 40.0, camB));
+      float lich = smoothstep(0.6, 0.72, vnoise(vWPos.xz * 3.3 + vWPos.y * 1.7)) * smoothstep(0.05, 0.35, vObj.y);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.46, 0.47, 0.40), lich * 0.55);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.26, 0.21), (1.0 - smoothstep(-0.15, 0.05, vObj.y)) * 0.6);   // dust at the foot
+      diffuseColor.rgb *= mix(0.55, 1.0, smoothstep(-0.15, 0.1, vObj.y));
+      normal = bumpN(normal, -vViewPosition, (gr * 0.05 - vein * 0.02) * (1.0 - smoothstep(10.0, 35.0, camB)), 1.0);
+      gAmbOcc = mix(0.45, 1.0, smoothstep(-0.15, 0.35, vObj.y));`,
+    key: 'boulder2' });
   const kinds = [boulderGeometry(1, false), boulderGeometry(2, false), boulderGeometry(3, true), boulderGeometry(4, true)].map((geo) => {
     const im = new THREE.InstancedMesh(geo, mat, CAP); im.count = 0; im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true;
     im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -349,14 +370,19 @@ function createBoulders() {
     const [ox, oz] = hash22(i + 301, j + 301), x = (i + 0.15 + 0.7 * ox) * CELL, z = (j + 0.15 + 0.7 * oz) * CELL, h1 = hash21(i + 303, j + 303), h2 = hash21(i + 305, j + 305);
     const rm = rainierMesh(x, z);
     if (rm && rm[0] > groundMeshH(x, z) - 0.5) {
-      const hA = rm[1], talus = ss(0.27, 0.31, hA) * ss(0.46, 0.40, hA) * ss(0.4, 0.7, vnoise(x * 0.012 + 3, z * 0.012 + 3) * 0.7 + vnoise(x * 0.05, z * 0.05) * 0.3);
-      if (h1 < talus * 1.3) {
+      // in fans and spills, not sprinkled: the field is sharper, and dense where it is on
+      const hA = rm[1], talus = ss(0.27, 0.31, hA) * ss(0.46, 0.40, hA) * ss(0.5, 0.68, vnoise(x * 0.012 + 3, z * 0.012 + 3) * 0.6 + vnoise(x * 0.045, z * 0.045) * 0.4);
+      if (h1 < talus * 1.6) {
         const e = 3, a = rainierMesh(x + e, z), b = rainierMesh(x, z + e);
         if (a && b) {
           const gx = (a[0] - rm[0]) / e, gz = (b[0] - rm[0]) / e;
-          const sz = h2 < 0.15 ? 3.2 + 3.0 * hash21(i + 307, j + 307) : 1.0 + 2.0 * hash21(i + 307, j + 307);
-          const v = 0.26 + 0.12 * hash21(i + 309, j + 309);
-          out = { x, z, y: rm[0], gx, gz, sz, kind: h2 < 0.5 ? 0 : 1, c: [v * 1.12, v, v * 0.86] };
+          // mostly small stuff, a few big blocks: scree is graded, not all the one size
+          const h3 = hash21(i + 307, j + 307);
+          const sz = h2 < 0.08 ? 2.6 + 2.6 * h3 : h2 < 0.35 ? 1.0 + 1.3 * h3 : 0.35 + 0.6 * h3;
+          // andesite and its weathering: warm brown-grey, some rust-stained, a few pale
+          const v = 0.24 + 0.12 * hash21(i + 309, j + 309), tint = hash21(i + 311, j + 311);
+          const c = tint < 0.2 ? [v * 1.3, v * 1.0, v * 0.78] : tint > 0.88 ? [v * 1.25, v * 1.22, v * 1.15] : [v * 1.16, v * 1.03, v * 0.9];
+          out = { x, z, y: rm[0], gx, gz, sz, kind: h2 < 0.5 ? 0 : 1, c };
         }
       }
     } else if (h1 < 0.07 && Math.hypot(x - 400, z - 500) > 3300) {

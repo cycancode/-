@@ -29,6 +29,17 @@ const mountainMat = () => new THREE.ShaderMaterial({
     float qf(vec2 p){ return qn(p) * 0.6 + qn(p * 2.13 + 7.7) * 0.28 + qn(p * 4.31 + 3.1) * 0.12; }
     vec2 qg(vec2 p, float e){ float c = qf(p); return vec2(qf(p + vec2(e, 0.0)) - c, qf(p + vec2(0.0, e)) - c) / e; }
     const float SNOW_RELIEF = 1.8;
+    // a cliff wall's layering at (u along the face, v up): x tone, y bedding line, z rust layer, w pale layer
+    vec4 wallStrata(float u, float v0) {
+      float v = v0 + 4.0 * (qn(vec2(u * 0.015, 3.0)) - 0.5) + 1.2 * (qn(vec2(u * 0.08, 9.0)) - 0.5);
+      float s1 = qn(vec2(u * 0.012, v * 0.3)), s2 = qn(vec2(u * 0.06 + 7.0, v * 1.1));
+      float bed = abs(fract(v * 0.3 + s1 * 0.6) - 0.5) * 2.0, bw = fwidth(v * 0.3) * 2.0 + 1e-4;
+      float bedL = smoothstep(0.1 + bw, 0.02, 1.0 - bed) * (1.0 - smoothstep(0.08, 0.3, bw)) * smoothstep(0.35, 0.6, qn(vec2(u * 0.03 + 2.0, v * 0.3)));
+      // (each faded out once it is finer than a pixel or two: a mountainside of hairline stripes shimmers)
+      float aa1 = 1.0 - smoothstep(0.15, 0.5, bw * 0.5), aa2 = 1.0 - smoothstep(0.15, 0.5, bw * 1.8), aa3 = 1.0 - smoothstep(0.15, 0.5, bw * 0.25);
+      return vec4(mix(0.97, 0.72 + 0.5 * s1, aa1) + 0.25 * (s2 - 0.5) * aa2, bedL,
+        smoothstep(0.62, 0.72, qn(vec2(u * 0.004 + 3.0, v * 0.14))) * aa3, smoothstep(0.66, 0.76, qn(vec2(u * 0.005 + 11.0, v * 0.17 + 5.0))) * aa3);
+    }
     void main(){
       if (uPatch.w > 0.5 && max(abs(vW.x - uPatch.x), abs(vW.z - uPatch.y)) < uPatch.z) discard;     // the cliff patch draws here
       vec3 n = normalize(vN);
@@ -314,6 +325,24 @@ const mountainMat = () => new THREE.ShaderMaterial({
           alb *= mix(vec3(1.0), mix(vec3(1.25, 1.18, 1.08), vec3(1.15, 0.92, 0.75), step(0.5, qn(p * 0.05 + 8.0))), smoothstep(0.55, 0.75, qn(p * 0.09 + 2.0)) * rockK);
         }
       }
+      // the cliff walls: every colour pattern above is laid on the ground plane, so on a wall it ran straight down as
+      // streaks. A wall is coloured in its own plane instead: the stack of lava flows it cuts, layers a few metres
+      // thick (some rust-red, some ash-pale) with a bedding line under some, wavering along the face
+      {
+        float wallK = (1.0 - smoothstep(0.42, 0.75, n.y)) * (1.0 - snow) * (1.0 - tree) * (1.0 - park) * onR;
+        if (wallK > 0.01) {
+          // (laid on the two vertical world planes and blended by the facing, as the detail texture is: a coordinate
+          // taken along the wall's own facing jumped from triangle to triangle and zig-zagged)
+          vec2 wq = n.xz * n.xz; wq /= wq.x + wq.y + 1e-5;
+          vec4 wA = wallStrata(vW.z, vW.y), wB = wallStrata(vW.x + 517.0, vW.y);
+          vec4 wS = wA * wq.x + wB * wq.y;
+          vec3 lay = mix(mix(vec3(1.0), vec3(1.28, 0.98, 0.78), wS.z), vec3(1.25, 1.2, 1.12), wS.w);
+          float tone = wS.x, bedL = wS.y, jnt = 0.0;
+          float lum = dot(alb, vec3(0.299, 0.587, 0.114));
+          vec3 wal = lum * vec3(1.1, 1.0, 0.9) * lay * tone * (1.0 - 0.3 * bedL);
+          alb = mix(alb, wal, wallK);
+        }
+      }
       // underfoot: the finest noise here is a couple of metres across, so within a few dozen metres the ground was a
       // smear. The shared micro-detail texture (grain and crushed stone) is projected on the three world axes and
       // brought in up close, in both the albedo and the bump, at two scales
@@ -459,41 +488,59 @@ function buildCliffPatch() {
     for (let t = 0; t < 4; t++) { out[0] += BASE.nrm[q[t] * 3] * w[t]; out[1] += BASE.nrm[q[t] * 3 + 1] * w[t]; out[2] += BASE.nrm[q[t] * 3 + 2] * w[t]; out[3] += BASE.aCv[q[t]] * w[t]; }
   };
   const bo = [0, 0, 0, 0];
-  let cx = 1e9, cz = 1e9;
-  function rebuild(x0, z0) {
-    for (let j = 0; j <= G; j++) for (let i = 0; i <= G; i++) {
-      const v = j * (G + 1) + i, rm = rainierMesh(x0 - S / 2 + i * CS, z0 - S / 2 + j * CS);
-      if (!rm) return false;
-      Y[v] = rm[0]; aH[v] = rm[1];
+  let cx = 1e9, cz = 1e9, job = null;
+  // built a slice at a time (the whole patch is ~25 ms of work, a hitch every 90 m when it was done at once) into
+  // its own arrays, which are copied in only once it is complete: the old patch stays up meanwhile
+  const P2 = new Float32Array(NV * 3), N2 = new Float32Array(NV * 3), H2 = new Float32Array(NV), C2 = new Float32Array(NV);
+  function* rebuild(x0, z0) {
+    for (let j = 0; j <= G; j++) {
+      for (let i = 0; i <= G; i++) {
+        const v = j * (G + 1) + i, rm = rainierMesh(x0 - S / 2 + i * CS, z0 - S / 2 + j * CS);
+        if (!rm) return false;
+        Y[v] = rm[0]; H2[v] = rm[1];
+      }
+      if (j % 50 === 49) yield;
     }
-    for (let j = 0; j <= G; j++) for (let i = 0; i <= G; i++) {
-      const v = j * (G + 1) + i, x = x0 - S / 2 + i * CS, z = z0 - S / 2 + j * CS;
-      const i0 = Math.max(0, i - 1), i1 = Math.min(G, i + 1), j0 = Math.max(0, j - 1), j1 = Math.min(G, j + 1);
-      const gx = (Y[j * (G + 1) + i1] - Y[j * (G + 1) + i0]) / ((i1 - i0) * CS), gz = (Y[j1 * (G + 1) + i] - Y[j0 * (G + 1) + i]) / ((j1 - j0) * CS);
-      const edge = smoothstep(S / 2, S / 2 - 60, Math.max(Math.abs(x - x0), Math.abs(z - z0)));
-      D[v] = edge > 0 ? cliffDisp(x, z, Y[v], Math.hypot(gx, gz), aH[v]) * edge : 0;
+    for (let j = 0; j <= G; j++) {
+      for (let i = 0; i <= G; i++) {
+        const v = j * (G + 1) + i, x = x0 - S / 2 + i * CS, z = z0 - S / 2 + j * CS;
+        const i0 = Math.max(0, i - 1), i1 = Math.min(G, i + 1), j0 = Math.max(0, j - 1), j1 = Math.min(G, j + 1);
+        const gx = (Y[j * (G + 1) + i1] - Y[j * (G + 1) + i0]) / ((i1 - i0) * CS), gz = (Y[j1 * (G + 1) + i] - Y[j0 * (G + 1) + i]) / ((j1 - j0) * CS);
+        const edge = smoothstep(S / 2, S / 2 - 60, Math.max(Math.abs(x - x0), Math.abs(z - z0)));
+        D[v] = edge > 0 ? cliffDisp(x, z, Y[v], Math.hypot(gx, gz), H2[v]) * edge : 0;
+      }
+      if (j % 50 === 49) yield;
     }
-    for (let j = 0; j <= G; j++) for (let i = 0; i <= G; i++) {
-      const v = j * (G + 1) + i, x = x0 - S / 2 + i * CS, z = z0 - S / 2 + j * CS;
-      pos[v * 3] = x - x0; pos[v * 3 + 1] = Y[v] + D[v]; pos[v * 3 + 2] = z - z0;
-      const i0 = Math.max(0, i - 1), i1 = Math.min(G, i + 1), j0 = Math.max(0, j - 1), j1 = Math.min(G, j + 1);
-      const dx = (D[j * (G + 1) + i1] - D[j * (G + 1) + i0]) / ((i1 - i0) * CS), dz = (D[j1 * (G + 1) + i] - D[j0 * (G + 1) + i]) / ((j1 - j0) * CS);
-      base(x, z, bo);
-      const ny = Math.max(bo[1], 0.05), nx = bo[0] / ny - dx, nz = bo[2] / ny - dz, l = Math.hypot(nx, 1, nz);
-      nrm[v * 3] = nx / l; nrm[v * 3 + 1] = 1 / l; nrm[v * 3 + 2] = nz / l;
-      aCv[v] = bo[3];
+    for (let j = 0; j <= G; j++) {
+      for (let i = 0; i <= G; i++) {
+        const v = j * (G + 1) + i, x = x0 - S / 2 + i * CS, z = z0 - S / 2 + j * CS;
+        P2[v * 3] = x - x0; P2[v * 3 + 1] = Y[v] + D[v]; P2[v * 3 + 2] = z - z0;
+        const i0 = Math.max(0, i - 1), i1 = Math.min(G, i + 1), j0 = Math.max(0, j - 1), j1 = Math.min(G, j + 1);
+        const dx = (D[j * (G + 1) + i1] - D[j * (G + 1) + i0]) / ((i1 - i0) * CS), dz = (D[j1 * (G + 1) + i] - D[j0 * (G + 1) + i]) / ((j1 - j0) * CS);
+        base(x, z, bo);
+        const ny = Math.max(bo[1], 0.05), nx = bo[0] / ny - dx, nz = bo[2] / ny - dz, l = Math.hypot(nx, 1, nz);
+        N2[v * 3] = nx / l; N2[v * 3 + 1] = 1 / l; N2[v * 3 + 2] = nz / l;
+        C2[v] = bo[3];
+      }
+      if (j % 50 === 49) yield;
     }
+    pos.set(P2); nrm.set(N2); aH.set(H2); aCv.set(C2);
     for (const a of ['position', 'normal', 'aH', 'aCv']) g.attributes[a].needsUpdate = true;
     mesh.position.set(x0, 0, z0);
     cx = x0; cz = z0;
     return true;
   }
+  const off = () => { mesh.visible = false; PATCH.value.w = 0; job = null; };
   mesh.userData.update = (cam) => {
     const rm = BASE && rainierMesh(cam.x, cam.z);
-    if (!rm || rm[1] < 0.15 || cam.y - rm[0] > 600) { mesh.visible = false; PATCH.value.w = 0; return; }
-    if (!mesh.visible || Math.max(Math.abs(cam.x - cx), Math.abs(cam.z - cz)) > 90) {
-      const ok = rebuild(Math.round(cam.x / 30) * 30, Math.round(cam.z / 30) * 30);
-      mesh.visible = ok; PATCH.value.set(cx, cz, ok ? S / 2 - 1.5 : 0, ok ? 1 : 0);
+    if (!rm || rm[1] < 0.15 || cam.y - rm[0] > 600) { off(); return; }
+    const far = Math.max(Math.abs(cam.x - cx), Math.abs(cam.z - cz));
+    if (!job && (!mesh.visible || far > 90)) job = rebuild(Math.round(cam.x / 30) * 30, Math.round(cam.z / 30) * 30);
+    // a jump (a teleport, the first frame) can't wait on the old patch: it is finished at once
+    if (job) {
+      let r;
+      do r = job.next(); while (!r.done && (!mesh.visible || far > 240));
+      if (r.done) { job = null; if (r.value) { mesh.visible = true; PATCH.value.set(cx, cz, S / 2 - 1.5, 1); } else off(); }
     }
   };
   return mesh;

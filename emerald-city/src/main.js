@@ -147,7 +147,6 @@ function boot() {
     atm.setShadowQuality(q.shadow, q.range, q.near, q.nearRange); props.setTreeShadows(q.treeShadows); resize(); syncChips();
     // with the hero map on, the dragon (on foot or at the wheel) lives on its own layer: out of the coarse cascades
     grass.setEnabled(!!q.ssr);
-    if (props.canopy.userData.setDetail) props.canopy.userData.setDetail(name);         // 3D lawn grass: radius and density
     const hl = q.near > 0 ? HERO_LAYER : 0;
     for (const r of [walker.root, player.driver && player.driver.root]) if (r) r.traverse((o) => o.layers.set(hl));
   }

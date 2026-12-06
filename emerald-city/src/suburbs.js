@@ -226,9 +226,43 @@ export function suburbFree(x, z, H) {
 /** Is (x, z) suburban lawn, as the ground shader paints it close up (ground.js, the yards): clear of the streets,
  *  pavements and driveways, outside every house footprint, not a car park or the warehouse flats. Returns the lot's
  *  lawn kind (ground.js \`lt\`: < 0.25 let go and straw-coloured, > 0.8 lush and kept) or -1. For the 3D grass. */
+// the hamlets' houses on a 30 m grid, for the lawn test below (built on first use)
+let hamGrid = null;
+function hamletHouseAt(x, z) {
+  if (!hamGrid) {
+    hamGrid = new Map();
+    for (const h of hamletHouses()) {
+      const r = Math.hypot(h.w, h.d) / 2 + 1;
+      for (let gx = Math.floor((h.x - r) / 30); gx <= Math.floor((h.x + r) / 30); gx++) for (let gz = Math.floor((h.z - r) / 30); gz <= Math.floor((h.z + r) / 30); gz++) {
+        const k = gx * 65536 + gz; let a = hamGrid.get(k); if (!a) hamGrid.set(k, (a = [])); a.push(h);
+      }
+    }
+  }
+  const a = hamGrid.get(Math.floor(x / 30) * 65536 + Math.floor(z / 30)); if (!a) return false;
+  for (const h of a) {
+    // (the house is rotated by rot about y: its local x along the wall of width w)
+    const dx = x - h.x, dz = z - h.z, c = Math.cos(h.rot), s = Math.sin(h.rot);
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    if (Math.abs(lx) < h.w / 2 + 0.4 && Math.abs(lz) < h.d / 2 + 0.4) return true;
+  }
+  return false;
+}
+/** A hamlet's yards (the painted clearing round its streets), clear of the streets and the houses: a lawn kind, or -1 */
+function hamletLawn(x, z) {
+  const cx = Math.floor(x / HAM), cz = Math.floor(z / HAM), t = hamletOf(cx, cz);
+  if (!t) return -1;
+  const px = x - t.x, pz = z - t.z, al = px * t.dx + pz * t.dz, ac = -px * t.dz + pz * t.dx;
+  const dS = Math.hypot(al - Math.max(-t.L, Math.min(t.L, al)), ac);
+  if (dS + (vnoise(x * 0.02 + cx, z * 0.02 + cz) - 0.5) * 30 > 52) return -1;
+  if (Math.abs(ac) < 4.8 && Math.abs(al) < t.L + 40) return -1;
+  const kk = Math.max(-Math.floor(t.L / 90), Math.min(Math.floor(t.L / 90), Math.round(al / 90)));
+  if (Math.abs(al - kk * 90) < 4.0 && Math.abs(ac) < 60) return -1;
+  if (hamletHouseAt(x, z)) return -1;
+  return hash21(Math.floor(al / 19) + 31, Math.floor(ac / 15) + 37);
+}
 export function lawnAt(x, z) {
   if (inGrid(x, z)) return -1;
-  const dC = Math.hypot(x - 400, z - 500); if (dC > 4200) return -1;
+  const dC = Math.hypot(x - 400, z - 500); if (dC > 4200) return dC > 4300 ? hamletLawn(x, z) : -1;
   const hgt = H(x, z); if (hgt < 2) return -1;
   const urban = sstep(5600, 2300, dC + 1500 * (fbm3(x * 0.0006 + 5, z * 0.0006 + 5) - 0.5)) * sstep(260, 110, hgt) * sstep(1.5, 4.5, hgt);
   if (urban < 0.7 || indusAt(x, z) > 0.4) return -1;

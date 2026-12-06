@@ -8,7 +8,7 @@ import { patch } from './atmosphere.js';
 import { NOISE_GLSL } from './util.js';
 import { groundMeshH } from './ground.js';
 import { YARD_RECTS } from './yards.js';
-import { lawnAt } from './suburbs.js';
+import { lawnAt, hamletD } from './suburbs.js';
 
 const R = 20;                 // field radius (m)
 const B_NEAR = 150, B_FAR = 56, R_NEAR = 8;   // blades per square metre, inside / outside R_NEAR
@@ -199,7 +199,8 @@ export function createGrass() {
       const nearPark = !(cam.x < PARK.x0 - R || cam.x > PARK.x1 + R || cam.z < PARK.z0 - R || cam.z > PARK.z1 + R);
       const nearYard = cam.x > GRID.x0 - R && cam.x < GRID.x1 + R && cam.z > GRID.z0 - R && cam.z < YARD_Z + R;
       const nearSub = Math.hypot(cam.x - 400, cam.z - 500) < 4200 + R && (cam.x < GRID.x0 + R || cam.x > GRID.x1 - R || cam.z < GRID.z0 + R || cam.z > GRID.z1 - R);
-      if ((!nearPark && !nearYard && !nearSub) || cam.y - gh(Math.floor(cam.x), Math.floor(cam.z)) > R) { hide(); return; }
+      const nearHam = !nearSub && hamletD(cam.x, cam.z) < 90;   // a hamlet's yards, out toward Rainier
+      if ((!nearPark && !nearYard && !nearSub && !nearHam) || cam.y - gh(Math.floor(cam.x), Math.floor(cam.z)) > R) { hide(); return; }
       // the near ring is re-cut every metre so its edge never shows; the far ring rides along
       if (Math.abs(cam.x - lastX) < 1 && Math.abs(cam.z - lastZ) < 1) return;
       lastX = cam.x; lastZ = cam.z; rebuild(cam.x, cam.z);

@@ -597,6 +597,7 @@ function boot() {
     // recording a flight: advance exactly one film frame per request, however long the drawing takes
     if (CAPTURE) { if (!(window.__capReq > 0)) return; window.__capReq--; }
     renderer.info.reset();
+    const t0 = performance.now();
     let dt = Math.min((now - last) / 1000, 0.05); last = now;
     if (SHOT) dt = 1 / 30;
     if (CAPTURE) dt = 1 / CAPTURE;
@@ -802,6 +803,9 @@ function boot() {
     u.uShaftCol.value.copy(U.uGlow.value).multiplyScalar(0.6).addScalar(0.25);
     post.bloom.strength = lerp(0.16, 0.42, U.uNight.value) + state.rain * 0.08;
     u.uSharp.value = mode === 'fly' || mode === 'dive' ? 0.32 : 0.6;        // from the air the city is all fine detail: sharpen less
+    // the frame's own script time, before any drawing (a moving average and the worst of the last second): a test hook,
+    // and what the O overlay's frame time can't separate from the GPU's
+    { const ms = performance.now() - t0; window.__cpuMs = (window.__cpuMs || ms) * 0.95 + ms * 0.05; window.__cpuMax = Math.max((window.__cpuMax || 0) * 0.98, ms); }
     if (!NORENDER) post.render(dt);
 
     // ---------- what you can do right now ----------

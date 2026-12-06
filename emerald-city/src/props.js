@@ -1079,7 +1079,7 @@ export function createProps(city, needle) {
   if (city.housePlacements.length) group.add(createHouses(city.housePlacements, glows), createYards(city.housePlacements));
   group.add(mono.group, wf.group, ferry.mesh, makeGlows(glows));
   const update = (t) => { mono.update(t); wf.update(t); ferry.update(t); };
-  const setTreeShadows = (v) => trees.children.forEach((m) => { m.castShadow = v; });
+  const setTreeShadows = (v) => trees.children.forEach((m) => { if (m.isLOD) m.levels[0].object.children.forEach((c) => { c.castShadow = v; }); else m.castShadow = v; });   // (the near level of each patch; its far crowns never cast)
   return { group, update, trees, canopy, setTreeShadows, ferry: ferry.mesh };
 }
 void ATM_GLSL; void BLOCK_INSET;

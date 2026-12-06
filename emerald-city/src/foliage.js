@@ -405,6 +405,14 @@ export function firInstances(list) {
   return g;
 }
 
+const withTrunk = (crown, h, r) => {
+  const t = new THREE.CylinderGeometry(r * 0.7, r, h, 6, 1, true).translate(0, h / 2 - 0.3, 0).toNonIndexed();
+  const c = crown.index ? crown.toNonIndexed() : crown;
+  c.setAttribute('aTrunk', new THREE.Float32BufferAttribute(new Float32Array(c.attributes.position.count), 1));
+  t.setAttribute('aTrunk', new THREE.Float32BufferAttribute(new Float32Array(t.attributes.position.count).fill(1), 1));
+  return mergeGeometries([c, t]);
+};
+
 export function createTrees(yards) {
   const R = rng(9);
   const { G, M } = assets();
@@ -477,7 +485,32 @@ export function createTrees(yards) {
     return m;
   };
   const group = new THREE.Group();
-  for (const big of [inst(G.bark, M.bark, dec, false), inst(G.leaf, M.leaf, dec, true), inst(G.fbark, M.bark, con, false), inst(G.fir, M.fir, con, true)]) group.add(...splitInstanced(big, 260));
+  // far off, each 260 m patch of them draws a canopy crown per tree instead (a ball or a cone on a trunk, ~90
+  // triangles, shaded like the suburbs' canopy round them) in place of the ~1000 of branches and leaf cards: the
+  // city's eleven thousand trees were most of the frame's triangles, from wherever you looked
+  const crownMat = crownMaterial('treelod');
+  const ballF = withTrunk(new THREE.IcosahedronGeometry(1, 1).scale(4.9, 3.3, 4.9).translate(0, 7.0, 0), 4.2, 0.24);
+  const coneF = withTrunk(new THREE.ConeGeometry(5.6, 19, 9, 2).translate(0, 11.6, 0), 2.4, 0.32);
+  const m4 = new THREE.Matrix4(), cc = new THREE.Color();
+  for (const [bark, leaf, set, base] of [[inst(G.bark, M.bark, dec, false), inst(G.leaf, M.leaf, dec, true), dec, [0.068, 0.108, 0.038]], [inst(G.fbark, M.bark, con, false), inst(G.fir, M.fir, con, true), con, [0.058, 0.108, 0.068]]]) {
+    const bp = splitInstanced(bark, 260), lp = splitInstanced(leaf, 260);
+    for (let k = 0; k < lp.length; k++) {
+      const part = lp[k], far = new THREE.InstancedMesh(set === dec ? ballF : coneF, crownMat, part.count);
+      for (let i = 0; i < part.count; i++) {
+        part.getMatrixAt(i, m4); far.setMatrixAt(i, m4); part.getColorAt(i, cc);
+        // (the leaf cards' colour is a tint on their texture; a crown's is the leaf colour itself)
+        far.setColorAt(i, cc.setRGB(cc.r * base[0], cc.g * base[1], cc.b * base[2]));
+      }
+      far.castShadow = false; far.receiveShadow = false;
+      far.boundingSphere = part.boundingSphere.clone(); far.frustumCulled = true;
+      const lod = new THREE.LOD(), ctr = part.boundingSphere.center, a = new THREE.Group(), b = new THREE.Group();
+      a.add(part); if (bp[k]) a.add(bp[k]); b.add(far);
+      a.position.copy(ctr).negate(); b.position.copy(ctr).negate(); lod.position.copy(ctr);
+      lod.addLevel(a, 0); lod.addLevel(b, 800);
+      group.add(lod);
+    }
+    for (let k = lp.length; k < bp.length; k++) group.add(bp[k]);
+  }
   // trunks are solid (added last, so the placement tests above only ever saw the buildings)
   for (const [x, z, r] of trunks) addTrunk(x, z, r, H(x, z) + 6);
   return group;
@@ -566,13 +599,6 @@ export function createCanopy() {
   }
   // the nearer crowns stand on trunks (seen from a low flight a crown with nothing under it floats); the far
   // Eastside ones are never close enough to need one
-  const withTrunk = (crown, h, r) => {
-    const t = new THREE.CylinderGeometry(r * 0.7, r, h, 6, 1, true).translate(0, h / 2 - 0.3, 0).toNonIndexed();
-    const c = crown.index ? crown.toNonIndexed() : crown;
-    c.setAttribute('aTrunk', new THREE.Float32BufferAttribute(new Float32Array(c.attributes.position.count), 1));
-    t.setAttribute('aTrunk', new THREE.Float32BufferAttribute(new Float32Array(t.attributes.position.count).fill(1), 1));
-    return mergeGeometries([c, t]);
-  };
   ball = withTrunk(ball, 3.6, 0.26); cone = withTrunk(cone, 1.8, 0.3);
   for (const gg of [ballE, coneE]) gg.setAttribute('aTrunk', new THREE.Float32BufferAttribute(new Float32Array(gg.attributes.position.count), 1));
   const mat = crownMaterial();

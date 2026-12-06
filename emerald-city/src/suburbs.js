@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { H } from './world.js';
 import { patch } from './atmosphere.js';
-import { splitInstanced } from './util.js';
+import { splitInstanced, NOISE_GLSL } from './util.js';
 import { nearBridge } from './bridges.js';
 import { groundMeshH } from './ground.js';
 import { shrubLeafGeometry, treeLeafMaterial } from './foliage.js';
@@ -585,10 +585,14 @@ export function createSuburbs() {
         const pieces = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / 2));
         for (let k = 0; k < pieces; k++) {
           const t0 = k / pieces, t1 = (k + 1) / pieces, cx = x0 + (x1 - x0) * (t0 + t1) / 2, cz = z0 + (z1 - z0) * (t0 + t1) / 2;
-          const L = Math.hypot(x1 - x0, z1 - z0) / pieces + (isHedge ? 0.3 : 0.02), y = groundMeshH(cx, cz);
+          const L = Math.hypot(x1 - x0, z1 - z0) / pieces + (isHedge ? 0.3 : 0.02);
+          // set to the ground at both ends and sheared between them, so neighbouring pieces meet at the same height
+          const ya = groundMeshH(x0 + (x1 - x0) * t0, z0 + (z1 - z0) * t0), yb = groundMeshH(x0 + (x1 - x0) * t1, z0 + (z1 - z0) * t1);
+          const y = (ya + yb) / 2, sh = (yb - ya) * L / Math.max(0.01, L - (isHedge ? 0.3 : 0.02)) * (ex ? (z1 > z0 ? 1 : -1) : (x1 > x0 ? 1 : -1));
           const rot = ex ? 0 : Math.PI / 2;
-          if (isHedge) hedges.push({ x: cx, y: y - 0.3, z: cz, rot, sx: 0.85 + 0.2 * hash21(gx * 3 + k, gz + 7), sy: 1.5 + 0.25 * hash21(gx + k, gz * 3), sz: L, col: [0.05, 0.10 + 0.03 * hash21(gx, gz + 9), 0.035] });
-          else fences.push({ x: cx, y: y - 0.3, z: cz, rot, sx: 0.09, sy: 1.95, sz: L, col: [0.30, 0.22, 0.15].map((v) => v * (0.75 + 0.45 * hash21(gx + 61, gz + 61))) });
+          // one hedge is one planting, clipped to one size: width, height and green are the run's, not the piece's
+          if (isHedge) hedges.push({ x: cx, y: y - 0.3, z: cz, rot, sx: 0.9 + 0.25 * hash21(gx * 3 + ex, gz + 7 + side), sy: 1.45 + 0.35 * hash21(gx + ex, gz * 3 + side), sz: L, sh, col: [0.05, 0.10 + 0.03 * hash21(gx, gz + 9), 0.035] });
+          else fences.push({ x: cx, y: y - 0.3, z: cz, rot, sx: 0.09, sy: 1.95, sz: L, sh, col: [0.30, 0.22, 0.15].map((v) => v * (0.75 + 0.45 * hash21(gx + 61, gz + 61))) });
         }
         run = [];
       };
@@ -621,18 +625,65 @@ export function createSuburbs() {
         vec3 gn = normalize(vWNrm);
         float lf = vnoise(vWPos.xz * 5.0 + vWPos.y * 4.0) * 0.6 + vnoise(vWPos.xz * 13.0 - vWPos.y * 11.0) * 0.4;
         float k = 1.0 - smoothstep(0.1, 0.5, length(fwidth(vWPos)));
-        diffuseColor.rgb *= mix(0.9, 0.55 + 0.8 * lf, k) * mix(1.0, 1.25, step(0.6, gn.y));
+        diffuseColor.rgb *= mix(0.9, 0.55 + 0.8 * lf, k) * mix(1.0, 1.25, smoothstep(0.35, 0.85, gn.y));
+        // new growth on the clipped top is a fresher, yellower green; down at the roots the hedge is thin and dark
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(1.15, 1.12, 0.8), smoothstep(0.5, 0.9, gn.y) * smoothstep(0.35, 0.7, vnoise(vWPos.xz * 1.7 + 3.0)));
+        diffuseColor.rgb *= mix(0.45, 1.0, smoothstep(0.0, 0.75, vHedgeH));
         float g0 = vnoise(vWPos.xz * 3.0 + vWPos.y * 3.0);
         normal = normalize(normal + (viewMatrix * vec4(vnoise(vWPos.zy * 3.0) - 0.5, vnoise(vWPos.xz * 3.0 + 7.0) - 0.5, g0 - 0.5, 0.0)).xyz * 0.9 * k);
         gAmbOcc = 0.8; gEnvOcc = 0.35;`,
+      vertPars: NOISE_GLSL + 'varying float vHedgeH; attribute vec3 aDn;',
+      fragPars: 'varying float vHedgeH;',
+      // a clipped hedge is not a crate: its faces bulge and dip where the shears went in and out. The bumps are laid
+      // in world space, so the pieces of one hedge (overlapping a little) knit into one surface
+      vertBegin: `{
+        mat3 im3 = mat3(modelMatrix) * mat3(instanceMatrix);
+        vec3 wp = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
+        vec3 wn = im3 * (aDn / vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)));
+        wn *= 1.0 / max(length(wn), 1e-4) * step(1e-3, dot(aDn, aDn));
+        float bmp = (vnoise(wp.xz * 0.9 + wp.y * 0.7 + 3.0) - 0.5) * 0.16 + (vnoise(wp.xz * 3.1 - wp.y * 2.3) - 0.5) * 0.06;
+        float bot = smoothstep(0.02, 0.25, position.y);
+        transformed += inverse(im3) * (wn * bmp * bot);
+        vHedgeH = position.y;
+      }`,
       key: 'suburbhedge',
     });
     const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+    // the hedge's section: straight sides tapering in a little toward the top, the top corners rounded off by the
+    // shears; extruded along z in short steps so the bumps above have vertices to move
+    const hedgeGeo = (() => {
+      const prof = [];
+      prof.push([-0.5, 0]);
+      for (let i = 1; i <= 3; i++) prof.push([-0.5 + 0.02 * i / 3, 0.75 * i / 3]);
+      for (let i = 1; i <= 6; i++) { const a = Math.PI - (i / 7) * Math.PI; prof.push([Math.cos(a) * 0.48 * (1 - 0.12 * Math.sin(a) ** 4) * 1.0, 0.75 + Math.sin(a) * 0.25]); }
+      for (let i = 3; i >= 1; i--) prof.push([0.5 - 0.02 * i / 3, 0.75 * i / 3]);
+      prof.push([0.5, 0]);
+      const SZ = 8, pos = [], idx = [];
+      const np = prof.length;
+      for (let j = 0; j <= SZ; j++) for (const [x, y] of prof) pos.push(x, y, j / SZ - 0.5);
+      for (let j = 0; j < SZ; j++) for (let i = 0; i < np - 1; i++) {
+        const a = j * np + i, b = a + 1, c2 = a + np, d = c2 + 1;
+        idx.push(a, c2, b, b, c2, d);
+      }
+      const side = new THREE.BufferGeometry();
+      side.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); side.setIndex(idx); side.computeVertexNormals();
+      const nrm = Array.from(side.getAttribute('normal').array), dn = nrm.slice();
+      // end caps: their own vertices (a hard edge), a fan from the middle of the section facing out along z
+      for (const [j, nz] of [[0, -1], [SZ, 1]]) {
+        const zc = j / SZ - 0.5, ci = pos.length / 3;
+        pos.push(0, 0.4, zc); nrm.push(0, 0, nz); dn.push(0, 0, 0);
+        prof.forEach(([x, y], i) => { pos.push(x, y, zc); nrm.push(0, 0, nz); dn.push(...nrm.slice((j * np + i) * 3, (j * np + i) * 3 + 3)); });
+        for (let i = 0; i < np; i++) { const a = ci + 1 + i, b = ci + 1 + (i + 1) % np; if (nz < 0) idx.push(ci, a, b); else idx.push(ci, b, a); }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); g.setAttribute('aDn', new THREE.Float32BufferAttribute(dn, 3)); g.setIndex(idx);
+      return g;
+    })();
     const fg = new THREE.Group(); fg.userData.cullDist = 360;
     for (const [mat, items] of [[fenceMat, fences], [hedgeMat, hedges]]) {
       if (!items.length) continue;
-      const im = new THREE.InstancedMesh(box, mat, items.length);
-      items.forEach((it, i) => { im.setMatrixAt(i, m.compose(v.set(it.x, it.y, it.z), q.setFromAxisAngle(up, it.rot), sv.set(it.sx, it.sy, it.sz))); im.setColorAt(i, c.setRGB(...it.col)); });
+      const im = new THREE.InstancedMesh(mat === hedgeMat ? hedgeGeo : box, mat, items.length);
+      items.forEach((it, i) => { m.compose(v.set(it.x, it.y, it.z), q.setFromAxisAngle(up, it.rot), sv.set(it.sx, it.sy, it.sz)); m.elements[9] += it.sh || 0; im.setMatrixAt(i, m); im.setColorAt(i, c.setRGB(...it.col)); });
       im.castShadow = true; im.receiveShadow = true;
       fg.add(...splitInstanced(im, 160));
     }

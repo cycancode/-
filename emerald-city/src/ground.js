@@ -1081,6 +1081,7 @@ float busOnly(vec2 uv){
     }
     // up close the suburban streets are real surfaces: concrete pavement in slabs, and worn, patched asphalt
     vec3 walkC = vec3(0.20, 0.195, 0.185), roadC = vec3(0.055, 0.055, 0.06);
+    float subRough = 0.9;
     if (nearY > 0.01) {
       float along = ax2 < sz2 ? pw.y : pw.x;
       float slab = lineAA(abs(fract(along / 1.5 + 0.5) - 0.5) * 1.5, 0.025, mpp);
@@ -1090,6 +1091,40 @@ float busOnly(vec2 uv){
       // hairline cracks, broken into short runs, only in the tired stretches
       float crk = smoothstep(0.016, 0.0, abs(vnoise(pw * 0.9 + 7.0) - 0.5)) * smoothstep(0.62, 0.8, vnoise(pw * 0.07 + 3.0)) * smoothstep(0.35, 0.6, vnoise(pw * 0.6 + 2.0));
       asph *= 1.0 - 0.3 * crk * smoothstep(60.0, 10.0, camD);
+      // two lanes of light traffic wear a residential street too: pale polished wheel paths and a dark oil-drip line
+      // down the middle of each lane, square patches over old utility trenches edged in shiny sealant, tar snakes
+      // over the cracks, and an edge that crumbles into grit and leaf litter where there is no kerb to hold it
+      float sl = ax2 < sz2 ? mod(pw.x + 50.0, 100.0) - 50.0 : mod(pw.y - ST_Z0 + 60.0, 120.0) - 60.0;
+      float sid = ax2 < sz2 ? floor((pw.x + 50.0) / 100.0) : floor((pw.y - ST_Z0 + 60.0) / 120.0) + 57.0;
+      float sOn = step(6.5, max(ax2, sz2));
+      float slc = rd2 - 2.5;
+      float sOil = exp(-pow(slc / 0.34, 2.0)) * smoothstep(0.45, 0.8, vnoise(vec2(along * 0.4, sl * 2.0) + 9.0)) * sOn;
+      float sTyre = exp(-pow((abs(slc) - 0.85) / 0.3, 2.0)) * sOn;
+      asph *= (1.0 - 0.34 * sOil) * (1.0 + 0.16 * sTyre);
+      float sCut = 0.0, sSeam = 0.0;
+      {
+        vec2 cq = vec2(along / 11.0, (sl + 5.0) / 2.5);
+        vec2 ch = hash22(floor(cq) + sid * 13.7 + 41.0);
+        if (ch.x > 0.94 && abs(sl) < 4.6) {
+          vec2 fq = fract(cq), lo = 0.08 + ch * 0.25, hi = 0.92 - ch.yx * 0.3;
+          float e = min(min(fq.x - lo.x, hi.x - fq.x) * 11.0, min(fq.y - lo.y, hi.y - fq.y) * 2.5) + (vnoise(pw * 1.7 + 4.0) - 0.5) * 0.05;
+          float ew = fwidth(e) + 1e-4;
+          sCut = clamp(e / ew + 0.5, 0.0, 1.0);
+          sSeam = 1.0 - smoothstep(0.035, 0.035 + ew, abs(e + 0.01));
+          asph = mix(asph, mix(asph, vec3(dot(asph, vec3(0.333))), 0.5) * (0.9 + 0.12 * ch.y) * (0.94 + 0.12 * aggT), sCut);
+          asph *= 1.0 - 0.32 * sSeam;
+        }
+      }
+      vec2 sq = vec2(along, sl) + (vec2(vnoise(pw * 2.7 + 3.0), vnoise(pw * 2.7 + 11.0)) - 0.5) * 0.22;
+      float nL = vnoise(vec2(sq.x * 0.08, sq.y * 0.9) + 21.0), nT = vnoise(vec2(sq.x * 0.9, sq.y * 0.06) + 37.0);
+      float lnL = 1.0 - smoothstep(0.011, 0.011 + fwidth(nL) * 1.2, abs(nL - 0.5));
+      float lnT = 1.0 - smoothstep(0.011, 0.011 + fwidth(nT) * 1.2, abs(nT - 0.5));
+      float sSnake = max(lnL, lnT * step(0.5, vnoise(vec2(sq.x * 0.11, sid)))) * smoothstep(0.36, 0.5, vnoise(sq * vec2(0.3, 0.6) + 4.0))
+                   * smoothstep(0.4, 0.58, vnoise(pw * 0.05 + 8.0)) * smoothstep(80.0, 12.0, camD) * (1.0 - sCut);
+      asph *= 1.0 - 0.5 * sSnake;
+      float sEdge = smoothstep(4.2, 4.95, rd2 + (vnoise(pw * 1.3 + 2.0) - 0.5) * 0.7 + (vnoise(pw * 0.2 + 6.0) - 0.5) * 0.5) * sOn;
+      asph = mix(asph, vec3(0.105, 0.098, 0.085) * (0.6 + 0.8 * vnoise(pw * 5.0 + 1.0)), sEdge * 0.7);
+      subRough = 0.86 - 0.12 * sTyre - 0.18 * sOil - 0.3 * sSeam - 0.1 * sSnake + 0.06 * sEdge;
       walkC = mix(vec3(0.20, 0.195, 0.185), walkC, nearY);
       roadC = mix(roadC, asph, nearY);
     }
@@ -1102,6 +1137,8 @@ float busOnly(vec2 uv){
       float cl = lineAA(rd2, 0.08, mpp * 0.7) * step(6.5, max(ax2, sz2));
       float dashK = smoothstep(1.2, 0.3, mpp);
       cl *= mix(0.4, step(fract(cAlong / 9.0), 0.4), dashK);
+      // up close the paint is chipped: the tops of the stones show through, worst where the tyres cross it
+      cl *= mix(1.0, smoothstep(0.2, 0.42, 0.65 * vnoise(pw * 16.0 + 3.0) + 0.35 * vnoise(pw * 41.0 + 1.0) + 0.25 * (vnoise(pw * 0.5 + 8.0) - 0.5)) * (0.8 + 0.2 * vnoise(pw * 0.4 + 8.0)), smoothstep(30.0, 4.0, camD) * 0.85);
       sub = mix(sub, vec3(0.50, 0.40, 0.10), roadM * cl * smoothstep(8.0, 2.0, mpp) * 0.85);
     }
     // the lake bridges' approach roads, running inland from each end
@@ -1125,6 +1162,7 @@ float busOnly(vec2 uv){
     subAvg = mix(subAvg, vec3(0.10, 0.10, 0.105), art * 0.7 * smoothstep(120.0, 30.0, mpp));
     sub = mix(sub, subAvg, smoothstep(5.0, 26.0, mpp));
     col = mix(forest, sub, urban);
+    rough = mix(rough, subRough, roadM * urban * nearY * (1.0 - smoothstep(5.0, 26.0, mpp)));
     // steep ground is never built on: the bluffs over the Sound (Magnolia, Duwamish Head) are sandy glacial clay,
     // banded by its layers, bare where it has slumped and scored by runoff down the fall line, with alder and
     // blackberry holding on wherever it eases off. Without this the street grid was painted up the cliff face.

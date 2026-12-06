@@ -141,7 +141,11 @@ export function rampH(x, z) {
   return h;
 }
 /** What wheels roll on: terrain plus ramps. */
-export const surfaceH = (x, z) => H(x, z) + rampH(x, z);
+// The ground as drawn (ground.js registers its mesh's own interpolation): out in the country the terrain mesh is
+// coarse and lies up to a metre off H, so cars and the walker stood on H sank into it or hovered over it
+let meshH = null;
+export function setGroundMeshH(f) { meshH = f; }
+export const surfaceH = (x, z) => (meshH ? meshH(x, z) : H(x, z)) + rampH(x, z);
 
 // things that move but can be landed on (ferry, saucer, duck): { x, z, hx, hz, top, name }
 export const dynamics = [];

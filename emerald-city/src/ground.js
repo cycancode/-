@@ -1,7 +1,7 @@
 // Terrain mesh with a fully procedural street-grid shader: asphalt, lane paint,
 // crosswalks, sidewalks, puddles, lawns, and analytically reflected street lamps.
 import * as THREE from 'three';
-import { H, WORLD_GLSL, SHOPS } from './world.js';
+import { H, WORLD_GLSL, SHOPS, setGroundMeshH } from './world.js';
 import { approachGLSL } from './bridges.js';
 import { HAMLET_GLSL } from './suburbs.js';
 import { patch } from './atmosphere.js';
@@ -35,16 +35,21 @@ function groundAxes() {
   xs.sort((a, b) => a - b);
   return (AXES = { xs, zs });
 }
+let VH = null;
 const findCell = (a, v) => { let lo = 0, hi = a.length - 2; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (a[m] <= v) lo = m; else hi = m - 1; } return lo; };
 /** Height of the ground mesh as drawn (its triangles, not the smooth H): for things that must sit on it. */
 export function groundMeshH(x, z) {
   const { xs, zs } = groundAxes();
   const i = findCell(xs, x), j = findCell(zs, z);
   const fx = (x - xs[i]) / (xs[i + 1] - xs[i]), fz = (z - zs[j]) / (zs[j + 1] - zs[j]);
-  const ha = H(xs[i], zs[j]), hb = H(xs[i + 1], zs[j]), hc = H(xs[i], zs[j + 1]), hd = H(xs[i + 1], zs[j + 1]);
+  // (the corners' heights cached: cars and the walker ask this several times a frame each)
+  if (!VH) { VH = new Float32Array(xs.length * zs.length).fill(NaN); }
+  const vh = (a, b) => { const k = b * xs.length + a; let v = VH[k]; if (v !== v) v = VH[k] = H(xs[a], zs[b]); return v; };
+  const ha = vh(i, j), hb = vh(i + 1, j), hc = vh(i, j + 1), hd = vh(i + 1, j + 1);
   // triangles (a, c, b) and (b, c, d): the diagonal runs from b to c
   return fx + fz <= 1 ? ha + (hb - ha) * fx + (hc - ha) * fz : hd + (hc - hd) * (1 - fx) + (hb - hd) * (1 - fz);
 }
+setGroundMeshH(groundMeshH);
 
 // Night: the light each lit shop window throws out across the sidewalk to the kerb. A metre-a-pixel map over the
 // street grid, painted from the storefront bays buildings.js places (basekit.js draws them): bright in front of a

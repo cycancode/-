@@ -78,7 +78,7 @@ export class Player {
 
   place(x, z, heading) {
     this.placed = true;                     // traffic makes room
-    this.pos.set(x, 0, z); this.heading = heading; this.vel.set(0, 0, 0); this.vy = 0; this.y = H(x, z); this.steer = 0; this.yawRate = 0;
+    this.pos.set(x, 0, z); this.heading = heading; this.vel.set(0, 0, 0); this.vy = 0; this.y = surfaceH(x, z); this.steer = 0; this.yawRate = 0;
     this._yg = undefined; this.air = false; this.pitch = this.roll = this.pitchV = this.rollV = 0; this.airPitch = 0; this.inWater = 0; this.lift = null;
     this.update(0.001, null);
   }
@@ -266,7 +266,7 @@ export class CameraRig {
       this.camHeading += angDiff(target, this.camHeading) * (1 - Math.exp(-5.5 * dt));
       const h = this.camHeading + this.yawOff;
       const tx = p.pos.x - Math.sin(h) * dist, tz = p.pos.z - Math.cos(h) * dist;
-      let ty = Math.max(p.y + height, H(tx, tz) + 0.6);
+      let ty = Math.max(p.y + height, surfaceH(tx, tz) + 0.6);
       // keep the lens out of buildings
       let k = 1;
       for (let i = 1; i <= 8; i++) { const t = i / 8; if (insideCollider(lerp(p.pos.x, tx, t), lerp(p.pos.z, tz, t), 0.5)) { k = Math.max(0.12, (i - 1) / 8); break; } }

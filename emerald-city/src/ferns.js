@@ -3,6 +3,7 @@
 // on forest floor gets a real one standing on it: a dozen arching fronds, each a strip cut into pinnae by its texture.
 import * as THREE from 'three';
 import { groundMeshH } from './ground.js';
+import { createSastrugi } from './sastrugi.js';
 import { forestFloorAt, rainierMesh, wHash21 as hash21, wHash22 as hash22, wNoise as vnoise } from './wildwood.js';
 
 // double-sided cards lit as the clump they belong to: three flips the normal on the back face, which turns every card
@@ -381,8 +382,8 @@ export function createFerns() {
     im.count = n; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true;
   };
   // the fallen logs go with them: the same forest floor, a little further out
-  const g = new THREE.Group(), logsM = createLogs(), tufts = createTufts(), rocks = createBoulders();
-  g.add(im, logsM, tufts, rocks);
-  g.userData.update = (cam, dt = 0.016) => { im.userData.update(cam, dt); logsM.userData.update(cam, dt); tufts.userData.update(cam, dt); rocks.userData.update(cam, dt); };
+  const g = new THREE.Group(), logsM = createLogs(), tufts = createTufts(), rocks = createBoulders(), sast = createSastrugi();
+  g.add(im, logsM, tufts, rocks, sast);
+  g.userData.update = (cam, dt = 0.016) => { im.userData.update(cam, dt); logsM.userData.update(cam, dt); tufts.userData.update(cam, dt); rocks.userData.update(cam, dt); sast.userData.update(cam, dt); };
   return g;
 }

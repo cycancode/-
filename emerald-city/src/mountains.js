@@ -316,11 +316,23 @@ const mountainMat = () => new THREE.ShaderMaterial({
           vec3 wN = n * n; wN /= (wN.x + wN.y + wN.z);
           vec4 t1 = texture2D(tDetail, vW.zy / 1.7) * wN.x + texture2D(tDetail, vW.xz / 1.7) * wN.y + texture2D(tDetail, vW.xy / 1.7) * wN.z;
           vec4 t2 = texture2D(tDetail, vW.zy / 0.45 + 0.3) * wN.x + texture2D(tDetail, vW.xz / 0.45 + 0.3) * wN.y + texture2D(tDetail, vW.xy / 0.45 + 0.3) * wN.z;
-          float mg = (t1.a - 0.5) + (t2.r - 0.5) * 0.6;
+          // patches: gravel spills and finer, darker soil between them (a uniform grain read as sandpaper)
+          float mid = vnoise(vW.xz * 1.3 + 4.0) * 0.6 + vnoise(vW.xz * 4.1 + 9.0) * 0.4;
+          float gk = smoothstep(0.42, 0.62, mid);
+          float mg = (t1.a - 0.5) * mix(0.6, 1.0, gk) + (t2.r - 0.5) * mix(0.25, 1.0, gk);
+          // and pebbles: one in most quarter-metre cells of a gravel patch, each its own size and shade, a domed bump
+          vec2 pq = vW.xz * 4.0, pc = floor(pq), pf = fract(pq) - 0.5 - (hash22(pc + 17.0) - 0.5) * 0.45;
+          float prr = 0.16 + 0.22 * hash21(pc + 3.0), pd = length(pf) / prr;
+          // (only on bare ground: not through the meadow or under the trees)
+          float bare = (1.0 - park) * (1.0 - tree) * (1.0 - snow);
+          float peb = (1.0 - smoothstep(0.75, 1.0, pd)) * step(0.62, hash21(pc + 7.0)) * gk * smoothstep(0.5, 0.75, n.y) * bare;
+          alb *= mix(1.0, (0.72 + 0.4 * hash21(pc + 11.0)) * (1.0 - 0.3 * smoothstep(0.6, 1.0, pd)), peb * mK);
+          alb *= mix(1.0, mix(0.82, 1.06, gk), mK * (1.0 - snow));
           alb *= 1.0 + mg * 0.9 * mK * (1.0 - 0.7 * snow);
+          mg += peb * sqrt(max(0.0, 1.0 - pd * pd)) * 0.7;              // (the pebble's dome is in the bump only)
           vec3 dpx = dFdx(vW), dpy = dFdy(vW); float hx = dFdx(mg), hy = dFdy(mg);
           vec3 r1 = cross(dpy, nn), r2 = cross(nn, dpx); float det = dot(dpx, r1);
-          nn = normalize(mix(nn, normalize(abs(det) * nn - 0.06 * sign(det) * (hx * r1 + hy * r2)), mK));
+          nn = normalize(mix(nn, normalize(abs(det) * nn - 0.07 * sign(det) * (hx * r1 + hy * r2)), mK));
         }
       }
       float ndl = max(dot(nn, uLightDir), 0.0);

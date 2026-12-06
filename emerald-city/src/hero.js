@@ -336,6 +336,7 @@ export function createHeroJumper() {
 const WALK = 2.5, RUN = 6.6, RADIUS = 0.36, STEP = 0.55, GRAV = 23;
 const SAY_OUCH = ['咚。', '没事，我是龙。', '是那辆车的错。', '咻——哎哟。', '五星好评，还想再弹一次。', '我的尾巴！'];
 
+const _up = new THREE.Vector3(0, 1, 0), _bn = new THREE.Vector3();
 export class Walker {
   constructor(scene) {
     this.hero = createHero(); this.root = this.hero.root; this.root.visible = false; scene.add(this.root);
@@ -447,7 +448,15 @@ export class Walker {
     const r = this.root, h = this.hero;
     r.position.copy(this.pos); if (this.swimming) r.position.y += Math.sin(performance.now() * 0.004) * 0.03;
     // contact shadow on whatever is underneath, fading and spreading with height
-    { const fh = this.floorH === undefined ? this.pos.y : this.floorH, up = Math.max(0, this.pos.y - fh), k = 1 + up * 0.25; this.blob.visible = r.visible && !this.swimming && up < 14; this.blob.position.set(this.pos.x, fh + 0.04, this.pos.z); this.blob.scale.set(k, 1, k); this.blob.material.opacity = 1 / (1 + up * 0.6); }
+    { const fh = this.floorH === undefined ? this.pos.y : this.floorH, up = Math.max(0, this.pos.y - fh), k = 1 + up * 0.25; this.blob.visible = r.visible && !this.swimming && up < 14; this.blob.position.set(this.pos.x, fh + 0.04, this.pos.z); this.blob.scale.set(k, 1, k); this.blob.material.opacity = 1 / (1 + up * 0.6);
+      // lie on the slope: a flat card on a hillside sinks half into it, and the ground cuts the shadow along a hard line
+      // (a step such as a kerb is not a slope: ignore a sample that jumps)
+      if (this.blob.visible) {
+        const e = 0.5, hx0 = this.floor(this.pos.x - e, this.pos.z, fh + 1).h, hx1 = this.floor(this.pos.x + e, this.pos.z, fh + 1).h;
+        const hz0 = this.floor(this.pos.x, this.pos.z - e, fh + 1).h, hz1 = this.floor(this.pos.x, this.pos.z + e, fh + 1).h;
+        const gx = Math.abs(hx1 - hx0) < 0.6 ? (hx1 - hx0) / (2 * e) : 0, gz = Math.abs(hz1 - hz0) < 0.6 ? (hz1 - hz0) / (2 * e) : 0;
+        _bn.set(-gx, 1, -gz).normalize(); this.blob.quaternion.setFromUnitVectors(_up, _bn);
+      } }
     r.rotation.set(0, this.heading, 0);
     if (this.tumble > 0) { _q.setFromAxisAngle(this.tumbleAxis, this.tumbleA); r.quaternion.premultiply(_q); r.position.y += 0.45; }
     h.pose(dt, { speed: this.speed, run: this.input.run, air: !this.onGround && this.air > 0.06, vy: this.vel.y, glide: this.gliding, swim: this.swimming, dance: this.dance, turn: this.turnRate, tumble: this.tumble, roar: this.roar, land: this.landK });

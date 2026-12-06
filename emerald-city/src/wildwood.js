@@ -172,6 +172,8 @@ export function createWildwood(crownMaterial, geos) {
     im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
     g.add(im); return im;
   });
+  // (the far forest, 430 m and more away, has no business in the car's little reflection cube: see probe.js)
+  meshes[2].userData.probeSkip = meshes[3].userData.probeSkip = true;
   const tiles = new Map();
   const tileKey = (i, j) => i * 65536 + j;
   function buildTile(i, j) {

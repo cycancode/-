@@ -389,7 +389,19 @@ export function firInstances(list) {
   const { G, M } = assets(), R = rng(31), g = new THREE.Group();
   const a = new THREE.InstancedMesh(G.fbark, M.bark, list.length), b = new THREE.InstancedMesh(G.fir, M.fir, list.length), m = new THREE.Matrix4(), c = new THREE.Color();
   list.forEach((p, i) => { m.makeRotationY(R() * 6.283).scale(new THREE.Vector3(p.s, p.s * (0.9 + R() * 0.3), p.s)).setPosition(p.x, p.y, p.z); a.setMatrixAt(i, m); b.setMatrixAt(i, m); const v = 0.8 + R() * 0.4; b.setColorAt(i, c.setRGB(v, v, v)); });
-  for (const x of [a, b]) { x.frustumCulled = false; x.castShadow = false; x.receiveShadow = true; g.add(x); }
+  for (const x of [a, b]) { x.castShadow = false; x.receiveShadow = true; }
+  // in patches a kilometre and a half across, each culled to the view and dropped past 7 km: from the city (every
+  // patch is further than that) these were 2.2 M triangles a frame of trees under a pixel, over the mountain shader's
+  // own painted forest, which is what carries the flanks from that far
+  const parts = [splitInstanced(a, 1500), splitInstanced(b, 1500)];
+  for (let k = 0; k < parts[0].length; k++) {
+    const lod = new THREE.LOD(), pg = new THREE.Group();
+    const c1 = parts[1][k].boundingSphere.center;
+    pg.add(parts[0][k], parts[1][k]);
+    lod.position.copy(c1); pg.position.copy(c1).negate();
+    lod.addLevel(pg, 0); lod.addLevel(new THREE.Object3D(), 7000);
+    g.add(lod);
+  }
   return g;
 }
 

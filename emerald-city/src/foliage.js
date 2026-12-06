@@ -355,12 +355,14 @@ export function treeMaterials() {
       // is undefined: it flips from pixel to pixel and the furrows ran along every limb's crest as a dotted zipper
       thinB = max(thinB, 1.0 - smoothstep(0.35, 0.75, length(vWNrm.xz) / max(length(vWNrm), 1e-4)));
       ridge = mix(ridge, 0.9, thinB); tex = mix(tex, 0.5, thinB * 0.7); furrow *= 1.0 - thinB;
+      // the plate shade, the moss and the relief are also laid out by that angle, so they get the same calm
+      plate = mix(plate, 0.5, thinB);
       float gr = triDetail(vWPos, normalize(vWNrm), 0.55).a;
       diffuseColor.rgb *= (0.30 + 0.85 * ridge) * (0.78 + 0.44 * tex) * (0.75 + 0.5 * plate) * (0.8 + 0.4 * gr) * 1.9;
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.16, 0.14), 0.25 * smoothstep(0.6, 0.85, plate) * ridge);   // pale lichen-grey plates
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.13, 0.06), 0.35 * smoothstep(0.55, 0.8, vnoise(vec2(ang * 2.0, yb * 0.5 + 9.0))) * (1.0 - furrow));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.13, 0.06), 0.35 * smoothstep(0.55, 0.8, vnoise(vec2(ang * 2.0, yb * 0.5 + 9.0))) * (1.0 - furrow) * (1.0 - thinB));
       // relief from the broad furrows only: a derivative bump of the fine octaves turns into 2x2-pixel blocks
-      normal = bumpN(normal, -vViewPosition, 0.012 * smoothstep(0.0, 0.05, (n1b - 0.5) * (n1b - 0.5)) * smoothstep(60.0, 12.0, length(vWPos - cameraPosition)), 1.0);
+      normal = bumpN(normal, -vViewPosition, 0.012 * smoothstep(0.0, 0.05, (n1b - 0.5) * (n1b - 0.5)) * smoothstep(60.0, 12.0, length(vWPos - cameraPosition)) * (1.0 - thinB), 1.0);
       gAmbOcc = 0.62 + 0.3 * ridge;
       ${SEE_THROUGH}
       ${TREE_LAMP_FRAG}`,

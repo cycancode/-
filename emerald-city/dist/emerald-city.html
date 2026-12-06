@@ -5627,7 +5627,11 @@ float busOnly(vec2 uv){
     // ---------- Seattle Center ----------
     vec2 np = p - vec2(350.0, -70.0);
     float r = length(np);
-    float plaza = 1.0 - smoothstep(46.0, 47.5, r);
+    // the plaza ends at a granite kerb, a hard edge (a metre and a half of soft blend read as grey smeared into the
+    // lawn); the blades start just outside it (grass.js gPaved, r < 47.5)
+    float rw = fwidth(r) + 1e-4;
+    float plaza = 1.0 - smoothstep(47.5 - rw, 47.5 + rw, r);
+    float kerb = plaza * smoothstep(46.95 - rw, 46.95 + rw, r);
     float ring = aaStripe(r - 96.0, 3.4);
     float pathA = aaStripe(np.x, 4.5) + aaStripe(np.y, 4.5) + aaStripe(abs(np.x) - abs(np.y), 4.2) * step(r, 400.0);
     float fountain = 1.0 - smoothstep(17.0, 18.0, length(p - vec2(285.0, 30.0)));
@@ -5689,6 +5693,11 @@ float busOnly(vec2 uv){
       sett *= 1.0 + 0.10 * smoothstep(30.0, 8.0, r) - 0.12 * smoothstep(36.0, 46.0, r) * (0.5 + 0.5 * vnoise(p * 0.6));
       nOff += vec3(hash21(sid + 19.1) - 0.5, 0.0, hash21(sid + 31.7) - 0.5) * 0.04 * (1.0 - pj) * resolved * plaza;
       pav = mix(pav, sett, plaza);
+      // the kerb: long pale dressed stones, a joint every metre and a half, the top's arris catching the light
+      float ka = ang * 47.2, kj = lineAA(abs(fract(ka / 1.5 + 0.5) - 0.5) * 1.5, 0.006, pxw);
+      vec3 kc = vec3(0.40, 0.39, 0.37) * (0.9 + 0.2 * hash11(floor(ka / 1.5) + 7.0)) * (0.92 + 0.16 * n3) * (1.0 - 0.45 * kj);
+      kc *= 1.0 + 0.15 * (1.0 - smoothstep(0.0, 0.06 + rw, abs(r - 47.0)));
+      pav = mix(pav, kc, kerb);
     }
     pav = mix(pav, vec3(0.16, 0.18, 0.2), fountain * 0.7);
     // footpaths: poured concrete in 2 m slabs with saw-cut joints, a smoother border band along each edge, every
@@ -5710,6 +5719,8 @@ float busOnly(vec2 uv){
     float tr = length(p - vec2(285.0, 30.0));
     float rings = aaStripe(tr - 15.0, 0.9) + aaStripe(tr - 9.5, 0.8) + (1.0 - smoothstep(3.6, 3.8, tr));
     pav = mix(pav, mix(vec3(0.75, 0.16, 0.03), vec3(0.8, 0.78, 0.72), aaStripe(tr - 9.5, 0.8)), clamp(rings, 0.0, 1.0) * 0.9);
+    // the lawn's own edge against the kerb: a finger's width of soil and shade where the turf is trimmed back
+    grass *= 1.0 - 0.45 * (1.0 - smoothstep(47.5, 47.75 + rw, r)) * (1.0 - plaza);
     col = mix(grass, pav, paved);
     rough = mix(0.95, 0.72, paved); bump = mix((n3 - 0.5) * 1.2, (n3 - 0.5) * 0.2, paved);
     slope = mix(vec2(dgx.b, dgz.b) * 2.2, vec2(dgx.g, dgz.g) * 0.9, paved);

@@ -351,6 +351,9 @@ export function treeMaterials() {
       // (curvature = 1 / r) and calm the furrows away on anything thinner than a wrist
       float kc = length(fwidth(vWNrm)) / max(length(fwidth(vWPos)), 1e-5);
       float thinB = smoothstep(5.5, 9.0, kc);
+      // and wherever the bark faces up or down (the top and underside of a leaning bough) the angle round the vertical
+      // is undefined: it flips from pixel to pixel and the furrows ran along every limb's crest as a dotted zipper
+      thinB = max(thinB, 1.0 - smoothstep(0.35, 0.75, length(vWNrm.xz) / max(length(vWNrm), 1e-4)));
       ridge = mix(ridge, 0.9, thinB); tex = mix(tex, 0.5, thinB * 0.7); furrow *= 1.0 - thinB;
       float gr = triDetail(vWPos, normalize(vWNrm), 0.55).a;
       diffuseColor.rgb *= (0.30 + 0.85 * ridge) * (0.78 + 0.44 * tex) * (0.75 + 0.5 * plate) * (0.8 + 0.4 * gr) * 1.9;

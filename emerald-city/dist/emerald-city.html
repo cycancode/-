@@ -6844,7 +6844,9 @@ float busOnly(vec2 uv){
       snow *= 1.0 - ridgeRock * 0.92 * mix(0.5, 1.0, nearK);
       // headwalls: past ~45 degrees neither snow nor glacier ice holds, so a cirque's back wall stands as a dark cliff
       // hundreds of metres high, streaked with ice only down its couloirs and hung with a few ice cliffs (Willis Wall)
-      float couloir = smoothstep(0.55, 0.8, qn(vec2(angW * 1800.0, rr * 30.0)) * 0.7 + qn(vec2(angW * 5000.0, rr * 90.0)) * 0.3);
+      // (couloirs some tens of metres apart, laid by arc length: by angle, so near the summit, they were a metre apart
+      // and the wall shimmered with hairlines)
+      float couloir = smoothstep(0.55, 0.8, qn(vec2(arcM / 70.0, rr * 30.0)) * 0.7 + qn(vec2(arcM / 22.0, rr * 90.0)) * 0.3);
       // (only in the cirques' heads: the upper cone is that steep in places too, and bared all over it read as striped rock)
       float wallRock = smoothstep(0.26, 0.36, slope + (d2 - 0.5) * 0.08) * onR * (1.0 - 0.7 * couloir) * max(cirqueHead(rq, vec2(0.08, -1.0), 820.0, 560.0), cirqueHead(rq, vec2(-0.93, 0.37), 1100.0, 430.0));
       snow *= 1.0 - wallRock * 0.9;

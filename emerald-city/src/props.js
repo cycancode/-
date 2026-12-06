@@ -1,6 +1,7 @@
 // Street furniture, vegetation, light sprites, monorail, waterfront, ferry, rain.
 import * as THREE from 'three';
-import { MB, rng, lerp, smoothstep } from './util.js';
+import { MB, rng, lerp, smoothstep, splitInstanced } from './util.js';
+import { nearShadowPool } from './shadowpool.js';
 import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, addCollider, PARK, NEEDLE, KERRY, WHEEL, LAMP_OFF, LAMP_H, SEA_X, BLOCK_INSET } from './world.js';
 import { U, patch, ATM_GLSL } from './atmosphere.js';
 import { createTrees, createCanopy } from './foliage.js';
@@ -57,8 +58,11 @@ export function makeGlows(list) {
 function instanced(geo, mat, mats, shadow = true) {
   const m = new THREE.InstancedMesh(geo, mat, mats.length);
   for (let i = 0; i < mats.length; i++) m.setMatrixAt(i, mats[i]);
-  m.instanceMatrix.needsUpdate = true; m.castShadow = shadow; m.receiveShadow = true; m.frustumCulled = false;
-  return m;
+  m.instanceMatrix.needsUpdate = true; m.castShadow = shadow; m.receiveShadow = true;
+  // city-wide, so in 200 m patches: one mesh for the whole grid was drawn whole into the view, the car's reflection
+  // and every shadow cascade wherever you were
+  const g = new THREE.Group(), parts = splitInstanced(m, 200); g.add(...parts); if (shadow) nearShadowPool(g, parts);
+  return g;
 }
 const M4 = () => new THREE.Matrix4();
 

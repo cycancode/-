@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { MB, rng, lerp, splitInstanced } from './util.js';
 import { H, aveX, stZ, N_AVE, N_ST, inPark, PARK, NEEDLE, AVE_NAMES, SEA_X, SHOPS, addCollider } from './world.js';
 import { patch } from './atmosphere.js';
+import { nearShadowPool } from './shadowpool.js';
 import { ST_NAMES } from './hud.js';
 import { shrubLeafGeometry, treeLeafMaterial } from './foliage.js';
 
@@ -225,8 +226,10 @@ export function createFurniture(city, glows) {
   for (const k in sets) {
     const m = new THREE.InstancedMesh(geos[k], mat, Math.max(sets[k].length, 1));
     sets[k].forEach((mm, i) => m.setMatrixAt(i, mm)); m.count = sets[k].length;
-    m.instanceMatrix.needsUpdate = true; m.castShadow = k !== 'bollard' && k !== 'pay'; m.receiveShadow = true; m.frustumCulled = false;
-    group.add(m);
+    m.instanceMatrix.needsUpdate = true; m.castShadow = k !== 'bollard' && k !== 'pay'; m.receiveShadow = true;
+    if (!sets[k].length) continue;
+    // in 200 m patches, so the view, the reflection and the shadow maps draw only the patches they see
+    const parts = splitInstanced(m, 200); group.add(...parts); if (m.castShadow) nearShadowPool(group, parts);
   }
   // the planters' shrubs get the yard shrubs' leafy shell: leaf cards with a ragged outline and holes, not smooth balls
   if (sets.planter.length) {

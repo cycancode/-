@@ -941,14 +941,24 @@ float busOnly(vec2 uv){
       forest = mix(forest, vec3(0.085, 0.10, 0.05), verge * rk * 0.7);
       forest = mix(forest, gravel, max(road1, road2) * rk);
       // a hamlet (suburbs.js hamletOf, which builds its houses): a clearing of yards and lawns, asphalt streets
-      float hStreet, hOk, hGr;
-      float hClear = hamletMask(p, hStreet, hOk, hGr) * rural * smoothstep(170.0, 140.0, hgt) * smoothstep(3.0, 6.0, hgt);
+      float hStreet, hOk, hGr; vec2 hLoc;
+      float hClear = hamletMask(p, hStreet, hOk, hGr, hLoc) * rural * smoothstep(170.0, 140.0, hgt) * smoothstep(3.0, 6.0, hgt);
       if (hClear > 0.0) {
-        vec3 yard = mix(vec3(0.045, 0.075, 0.028), vec3(0.075, 0.10, 0.04), vnoise(p * 0.08)) * (0.8 + 0.4 * vnoise(p * 0.6 + 9.0));
-        // garden trees and hedges: dark crowns dotted through the yards
-        float crown = smoothstep(0.62, 0.74, vnoise(p * 0.11 + 31.0) * 0.6 + vnoise(p * 0.45 + 7.0) * 0.4);
-        yard = mix(yard, vec3(0.018, 0.04, 0.02), crown * 0.85);
-        yard = mix(yard, vec3(0.13, 0.12, 0.09), smoothstep(0.7, 0.85, vnoise(p * 0.15 + 4.0)) * 0.6);      // gravel drives, bare patches
+        // the yards are lawn like the city's (they were one flat dark green past the blades): each lot its own, as
+        // suburbs.js hamletLawn tells the 3D grass (let go and straw-coloured, watered and lush, most in between),
+        // the kept ones mown in stripes along the street, a few bare and gravel patches
+        vec3 yard = turf(p, vec3(0.04, 0.09, 0.022), vec3(0.075, 0.13, 0.035), fbm(p * 0.045), n3, grassT, camD);
+        // (the lot lines wander: nobody's lawn stops on a surveyed edge)
+        vec2 hL = hLoc + (vec2(vnoise(p * 0.2 + 3.0), vnoise(p * 0.2 + 8.0)) - 0.5) * 5.0;
+        vec2 lotI = vec2(floor(hL.x / 19.0) + 31.0, floor(hL.y / 15.0) + 37.0);
+        float lt = hash21(lotI), lh = hash21(lotI + 7.0);
+        yard *= mix(vec3(1.0), lt < 0.25 ? vec3(1.25, 1.05, 0.70) : lt > 0.8 ? vec3(0.85, 1.05, 0.9) : vec3(1.0), 0.8);
+        float dryL = step(lt, 0.25) * (0.25 + 0.25 * lh) * smoothstep(0.3, 0.7, vnoise(p * 0.35 + lotI * 3.1) + 0.2);
+        yard = mix(yard, vec3(0.15, 0.14, 0.065) * (0.8 + 0.4 * n3), dryL);
+        float mu = hLoc.x / 0.95 + 0.5 * step(0.5, lh), muf = fwidth(mu) + 1e-4;
+        float sg = smoothstep(-0.05 - muf, 0.05 + muf, abs(fract(mu) - 0.5) - 0.25) * 2.0 - 1.0;
+        yard *= 1.0 + 0.09 * sg * step(0.25, lt) * step(lh, 0.7) * (1.0 - smoothstep(0.25, 0.9, muf));
+        yard = mix(yard, vec3(0.13, 0.12, 0.09) * (0.85 + 0.3 * vnoise(p * 0.9)), smoothstep(0.74, 0.86, vnoise(p * 0.15 + 4.0)) * 0.5);      // bare patches
         forest = mix(forest, yard, hClear);
         forest = mix(forest, vec3(0.075, 0.075, 0.078) * (0.85 + 0.3 * vnoise(p * 0.3)), hStreet * hClear);
       }

@@ -124,8 +124,8 @@ export function hamletD(x, z) {
   return Math.hypot(al - alc, ac);
 }
 export const HAMLET_GLSL = /* glsl */ `
-float hamletMask(vec2 p, out float street, out float outRoad, out float outGravel) {
-  street = 0.0; outRoad = 0.0; outGravel = 0.0;
+float hamletMask(vec2 p, out float street, out float outRoad, out float outGravel, out vec2 hLoc) {
+  street = 0.0; outRoad = 0.0; outGravel = 0.0; hLoc = vec2(1e5);
   vec2 tc = floor(p / ${HAM.toFixed(1)});
   if (hash21(tc + 501.0) >= 0.35) return 0.0;
   vec2 cen = (tc + 0.5 + (vec2(hash21(tc + 503.0), hash21(tc + 509.0)) - 0.5) * 0.4) * ${HAM.toFixed(1)};
@@ -140,6 +140,7 @@ float hamletMask(vec2 p, out float street, out float outRoad, out float outGrave
                  smoothstep(5600.0, 2300.0, length(q2 - vec2(400.0, 500.0)) + 1500.0 * (fbm3(q2 * 0.0006 + 5.0) - 0.5))));
   if (uD > 0.02) return 0.0;
   float al = dot(d, dir), ac = dot(d, vec2(-dir.y, dir.x));
+  hLoc = vec2(al, ac);
   float dS = length(vec2(al - clamp(al, -L, L), ac));
   float mpx = fwidth(p.x) + fwidth(p.y) + 1e-3;
   float kk = clamp(floor(al / 90.0 + 0.5), -floor(L / 90.0), floor(L / 90.0));

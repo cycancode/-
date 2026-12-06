@@ -4896,8 +4896,8 @@ float treeLamp(vec3 w, float gy){
           if (a < 0.003) discard;
           gl_FragColor = vec4(0.0, 0.01, 0.0, a);
         }`}),$=new wt(C,A);$.frustumCulled=!1,$.renderOrder=1,l.add($)}let{G:m,M:W}=gv(),w=K=>(K.computeBoundingBox(),K.boundingBox.max.y),j=w(m.leaf),N=w(m.fir),J=320,S=new vt().makeScale(0,0,0),D=(K,C,A)=>K.map(($,B)=>{let Q=new ae($,C[B],J);return Q.count=0,Q.frustumCulled=!1,Q.castShadow=!0,Q.receiveShadow=!0,A[B]&&Q.setColorAt(0,u.setRGB(1,1,1)),l.add(Q),Q}),F=D([m.bark,m.leaf],[W.bark,W.leaf],[!1,!0]),O=D([m.fbark,m.fir],[W.bark,W.fir],[!1,!0]),L=new Map,Z=(K,C)=>Math.floor(K/100)*4096+Math.floor(C/100);for(let K of q){if(!K.part)continue;let C=Z(K.x,K.z),A=L.get(C);A||L.set(C,A=[]),A.push(K)}let E=new Set,M=1,G=1e9,_=1e9,dt=new vt,ft=new k;return l.userData.near=(K,C=.016)=>{if(x.userData.update(K,C),h.userData.update(K,C),M+=C,M<.3||(M=0,Math.abs(K.x-G)<4&&Math.abs(K.z-_)<4))return;G=K.x,_=K.z;let A=[],$=Math.floor(K.x/100),B=Math.floor(K.z/100);for(let it=-2;it<=2;it++)for(let Pt=-2;Pt<=2;Pt++){let xt=L.get(($+it)*4096+B+Pt);if(xt)for(let Xt of xt){let U=(Xt.x-K.x)**2+(Xt.z-K.z)**2+(Xt.y-K.y)**2*.5;U<170*170&&A.push([U,Xt])}}for(let it of x.userData.nearList(K,170))A.push(it);A.sort((it,Pt)=>it[0]-Pt[0]);let Q=[],g=[];for(let[,it]of A){let Pt=it.conifer?g:Q;Pt.length<J&&Pt.push(it)}let nt=new Set([...Q,...g]),at=new Set;for(let it of E)nt.has(it)||(it.wild?x.userData.hide(it,0):(it.part.setMatrixAt(it.idx,it.lod),at.add(it.part)));for(let it of nt)E.has(it)||(it.wild?x.userData.hide(it,1):(it.part.setMatrixAt(it.idx,S),at.add(it.part)));x.userData.flush();for(let it of at)it.instanceMatrix.needsUpdate=!0;for(let[it,Pt,xt]of[[F,Q,j],[O,g,N]]){Pt.forEach((Xt,U)=>{let R=(Xt.conifer?12.1:8.1)*Xt.sy/xt,rt=R*(Xt.s/Xt.sy)*(Xt.conifer?1:1.15);dt.makeRotationY(Xt.ry).scale(ft.set(rt,R,rt)).setPosition(Xt.x,Xt.y-.15,Xt.z);for(let ct of it)ct.setMatrixAt(U,dt);it[1].setColorAt(U,u.setRGB(Xt.tint[0],Xt.tint[1],Xt.tint[2]))});for(let Xt of it)Xt.count=Pt.length,Xt.instanceMatrix.needsUpdate=!0,Xt.instanceColor&&(Xt.instanceColor.needsUpdate=!0)}E=nt},l.userData.count=a.length+i.length+o.length+v.length,l.userData.east=o.length+v.length,l}function Sv(r,t){let e=(v,l)=>{let d=Math.sin(v*127.1+l*311.7)*43758.5453;return d-Math.floor(d)},n=Math.floor(r),f=Math.floor(t),s=r-n,a=t-f,i=s*s*(3-2*s),o=a*a*(3-2*a);return(e(n,f)*(1-i)+e(n+1,f)*i)*(1-o)+(e(n,f+1)*(1-i)+e(n+1,f+1)*i)*o}var Uf=r=>r-Math.floor(r);function se(r,t){let e=Uf(r*.1031),n=Uf(t*.1031),f=Uf(r*.1031),s=e*(n+33.33)+n*(f+33.33)+f*(e+33.33);return e+=s,n+=s,f+=s,Uf((e+n)*f)}function Fv(r,t){let e=Uf(r*.1031),n=Uf(t*.103),f=Uf(r*.0973),s=e*(n+33.33)+n*(f+33.33)+f*(e+33.33);return e+=s,n+=s,f+=s,[Uf((e+n)*f),Uf((e+f)*n)]}function n7(r,t){let e=Math.floor(r),n=Math.floor(t),f=r-e,s=t-n,a=f*f*(3-2*f),i=s*s*(3-2*s),o=se(e,n),v=se(e+1,n),l=se(e,n+1),d=se(e+1,n+1);return(o+(v-o)*a)*(1-i)+(l+(d-l)*a)*i}function nf(r,t){let e=0,n=.5;for(let f=0;f<3;f++)e+=n*n7(r,t),r=r*2.03+17.1,t=t*2.03+9.3,n*=.5;return e}var en=(r,t,e)=>{let n=Math.min(1,Math.max(0,(e-r)/(t-r)));return n*n*(3-2*n)},Hf=-960,om=(r,t)=>Math.max(Math.max(-20-r,r-815),Math.max(Hf-15-t,t-1695));function dn(r,t){let e=150*en(0,500,om(r,t));return[r+(nf(r*.0016+3,t*.0016+3)-.5)*e,t+(nf(r*.0016+19,t*.0016+19)-.5)*e]}var fo=(r,t)=>r>-11.5&&r<811.5&&t>-971.5&&t<1691.5,Es=(r,t)=>Math.min(Math.abs(((r+50)%100+100)%100-50),Math.abs(((t-Hf+60)%120+120)%120-60)),Rv=(r,t)=>en(1740,1900,t)*(r<=950?1:0)*(r>=-20?1:0),Ap=(r,t)=>(r%t+t)%t;function tP(r,t){let e=(r+.5)*20,n=(t+.5)*24+12;if(se(r,t)<.2)return null;let f=Fv(r+5,t+5),s=(.24+.12*f[0])*20,a=(.22+.12*f[1])*24;for(let[z,b]of[[-1,-1],[1,-1],[-1,1],[1,1]])if(Es(e+z*s,n+b*a)<9)return null;if(se(Math.floor((e+50)/100)+17,Math.floor((n-Hf+60)/120)+17)<.24)return null;let i=Ap(e+50,100)-50,o=Ap(n-Hf+60,120)-60,v=se(r+41,t+41),l=Math.abs(i)<35&&(Math.abs(o)>30||v<.5);if(!l&&Math.abs(o)>30)return null;let d=l?s:a,u=l?a:s,c=Math.abs(l?i:o);return{ax:l,s:-Math.sign(l?i:o),tx:e,tz:n,hu:d,hv:u,D:c,vc:(se(r+43,t+43)<.5?-1:1)*(u-1.6)}}var U2=(r,t,e)=>r.ax?[r.tx+r.s*t,r.tz+e]:[r.tx+e,r.tz+r.s*t];function f7(r,t,e){let n=Math.floor(r/20),f=Math.floor((t-12)/24);for(let[s,a]of[[0,0],[1,0],[-1,0],[0,1],[0,-1]]){let i=tP(n+s,f+a);if(!i)continue;let o=r-i.tx,v=t-i.tz,l=i.s*(i.ax?o:v),d=i.ax?v:o;if(Math.abs(d-i.vc)<1.45+e&&l>i.hu-.4-e&&l<i.D-5.5+e)return!0}return!1}var Qp=[[.78,.77,.73],[.62,.64,.62],[.7,.66,.56],[.46,.52,.56],[.52,.57,.48],[.8,.74,.62],[.42,.4,.38],[.66,.5,.4]];function Gp(r,t,e){let n=e(r,t),f=r-7e3,s=(t-700)*.5;return en(3800,1500,Math.hypot(f,s)+1400*(nf(r*7e-4+31,t*7e-4+31)-.5))*en(300,160,n)*en(1.5,4.5,n)}function Kp(r,t){let[e,n]=dn(r,t);if(Es(e,n)<9.5)return!1;let f=Uf(e/20)-.5,s=Uf((n-12)/24)-.5;return!(Math.abs(f)<.4&&Math.abs(s)<.38)}var zn=1800,F2=(r,t)=>en(5600,2300,Math.hypot(r-400,t-500)+1500*(nf(r*6e-4+5,t*6e-4+5)-.5));function Ev(r,t){if(se(r+501,t+501)>=.35)return null;let e=(r+.5+(se(r+503,t+503)-.5)*.4)*zn,n=(t+.5+(se(r+509,t+509)-.5)*.4)*zn;if(Math.hypot(e-400,n-500)<4300||Math.hypot(e-7e3,(n-700)*.5)<4200||nf(e*.0019+70,n*.0019+70)<.27)return null;let f=se(r+521,t+521)*Math.PI,s=200+160*se(r+523,t+523),a=Math.cos(f),i=Math.sin(f);return Math.max(F2(e,n),F2(e+a*s,n+i*s),F2(e-a*s,n-i*s))>.02?null:{x:e,z:n,dx:a,dz:i,a:f,L:s}}function jp(r,t){let e=Math.floor(r/zn),n=Math.floor(t/zn),f=Ev(e,n);if(!f)return!1;let s=r-f.x,a=t-f.z,i=s*f.dx+a*f.dz,o=-s*f.dz+a*f.dx,v=f.L;if(Math.hypot(i-Math.max(-v,Math.min(v,i)),o)+(n7(r*.02+e,t*.02+n)-.5)*30<76)return!0;let d=Math.abs(i)-v-40,u=i<0?-1:1,c=f.dx*u,z=f.dz*u,b=Math.abs(c)>.001?((c>0?(e+1)*zn:e*zn)-f.x)/c:1e5,P=Math.abs(z)>.001?((z>0?(n+1)*zn:n*zn)-f.z)/z:1e5,p=Math.max(120,Math.min(640,Math.min(b,P)-v-110)),X=(nf(i*.004,e+n*7)-.5)*60*en(0,300,d);if(d>-10&&d<p+5&&Math.abs(o-X)<8)return!0;let x=u*(v+40+p),h=(nf(x*.004,e+n*7)-.5)*60*en(0,300,p);return Math.hypot(i-x,o-h)<28}function r7(r,t){let e=Ev(Math.floor(r/zn),Math.floor(t/zn));if(!e)return 1/0;let n=r-e.x,f=t-e.z,s=n*e.dx+f*e.dz,a=-n*e.dz+f*e.dx,i=Math.max(-e.L,Math.min(e.L,s));return Math.hypot(s-i,a)}var eP=`
-float hamletMask(vec2 p, out float street, out float outRoad, out float outGravel) {
-  street = 0.0; outRoad = 0.0; outGravel = 0.0;
+float hamletMask(vec2 p, out float street, out float outRoad, out float outGravel, out vec2 hLoc) {
+  street = 0.0; outRoad = 0.0; outGravel = 0.0; hLoc = vec2(1e5);
   vec2 tc = floor(p / ${zn.toFixed(1)});
   if (hash21(tc + 501.0) >= 0.35) return 0.0;
   vec2 cen = (tc + 0.5 + (vec2(hash21(tc + 503.0), hash21(tc + 509.0)) - 0.5) * 0.4) * ${zn.toFixed(1)};
@@ -4912,6 +4912,7 @@ float hamletMask(vec2 p, out float street, out float outRoad, out float outGrave
                  smoothstep(5600.0, 2300.0, length(q2 - vec2(400.0, 500.0)) + 1500.0 * (fbm3(q2 * 0.0006 + 5.0) - 0.5))));
   if (uD > 0.02) return 0.0;
   float al = dot(d, dir), ac = dot(d, vec2(-dir.y, dir.x));
+  hLoc = vec2(al, ac);
   float dS = length(vec2(al - clamp(al, -L, L), ac));
   float mpx = fwidth(p.x) + fwidth(p.y) + 1e-3;
   float kk = clamp(floor(al / 90.0 + 0.5), -floor(L / 90.0), floor(L / 90.0));
@@ -6103,14 +6104,24 @@ float busOnly(vec2 uv){
       forest = mix(forest, vec3(0.085, 0.10, 0.05), verge * rk * 0.7);
       forest = mix(forest, gravel, max(road1, road2) * rk);
       // a hamlet (suburbs.js hamletOf, which builds its houses): a clearing of yards and lawns, asphalt streets
-      float hStreet, hOk, hGr;
-      float hClear = hamletMask(p, hStreet, hOk, hGr) * rural * smoothstep(170.0, 140.0, hgt) * smoothstep(3.0, 6.0, hgt);
+      float hStreet, hOk, hGr; vec2 hLoc;
+      float hClear = hamletMask(p, hStreet, hOk, hGr, hLoc) * rural * smoothstep(170.0, 140.0, hgt) * smoothstep(3.0, 6.0, hgt);
       if (hClear > 0.0) {
-        vec3 yard = mix(vec3(0.045, 0.075, 0.028), vec3(0.075, 0.10, 0.04), vnoise(p * 0.08)) * (0.8 + 0.4 * vnoise(p * 0.6 + 9.0));
-        // garden trees and hedges: dark crowns dotted through the yards
-        float crown = smoothstep(0.62, 0.74, vnoise(p * 0.11 + 31.0) * 0.6 + vnoise(p * 0.45 + 7.0) * 0.4);
-        yard = mix(yard, vec3(0.018, 0.04, 0.02), crown * 0.85);
-        yard = mix(yard, vec3(0.13, 0.12, 0.09), smoothstep(0.7, 0.85, vnoise(p * 0.15 + 4.0)) * 0.6);      // gravel drives, bare patches
+        // the yards are lawn like the city's (they were one flat dark green past the blades): each lot its own, as
+        // suburbs.js hamletLawn tells the 3D grass (let go and straw-coloured, watered and lush, most in between),
+        // the kept ones mown in stripes along the street, a few bare and gravel patches
+        vec3 yard = turf(p, vec3(0.04, 0.09, 0.022), vec3(0.075, 0.13, 0.035), fbm(p * 0.045), n3, grassT, camD);
+        // (the lot lines wander: nobody's lawn stops on a surveyed edge)
+        vec2 hL = hLoc + (vec2(vnoise(p * 0.2 + 3.0), vnoise(p * 0.2 + 8.0)) - 0.5) * 5.0;
+        vec2 lotI = vec2(floor(hL.x / 19.0) + 31.0, floor(hL.y / 15.0) + 37.0);
+        float lt = hash21(lotI), lh = hash21(lotI + 7.0);
+        yard *= mix(vec3(1.0), lt < 0.25 ? vec3(1.25, 1.05, 0.70) : lt > 0.8 ? vec3(0.85, 1.05, 0.9) : vec3(1.0), 0.8);
+        float dryL = step(lt, 0.25) * (0.25 + 0.25 * lh) * smoothstep(0.3, 0.7, vnoise(p * 0.35 + lotI * 3.1) + 0.2);
+        yard = mix(yard, vec3(0.15, 0.14, 0.065) * (0.8 + 0.4 * n3), dryL);
+        float mu = hLoc.x / 0.95 + 0.5 * step(0.5, lh), muf = fwidth(mu) + 1e-4;
+        float sg = smoothstep(-0.05 - muf, 0.05 + muf, abs(fract(mu) - 0.5) - 0.25) * 2.0 - 1.0;
+        yard *= 1.0 + 0.09 * sg * step(0.25, lt) * step(lh, 0.7) * (1.0 - smoothstep(0.25, 0.9, muf));
+        yard = mix(yard, vec3(0.13, 0.12, 0.09) * (0.85 + 0.3 * vnoise(p * 0.9)), smoothstep(0.74, 0.86, vnoise(p * 0.15 + 4.0)) * 0.5);      // bare patches
         forest = mix(forest, yard, hClear);
         forest = mix(forest, vec3(0.075, 0.075, 0.078) * (0.85 + 0.3 * vnoise(p * 0.3)), hStreet * hClear);
       }

@@ -7,6 +7,7 @@ import { createWater } from './water.js';
 import { createCity } from './buildings.js';
 import { createParkedCars } from './parked.js';
 import { createGrass } from './grass.js';
+import { createFootprints } from './footprints.js';
 import { createSuburbs } from './suburbs.js';
 import { createSubLamps } from './sublamps.js';
 import { createBridges, createBridgeTraffic } from './bridges.js';
@@ -100,6 +101,7 @@ function boot() {
   const plane = new Aircraft(scene);
   const diver = new Skydiver(scene);
   const walker = new Walker(scene), walkCam = new WalkCam(camera);
+  const footprints = createFootprints(); scene.add(footprints);
   const traffic = new Traffic(scene, 3.4);
   const police = new Police(scene);
   const fun = createFun(scene, props.ferry);
@@ -671,7 +673,7 @@ function boot() {
       else if (ev === 'thud') { fx.burst(16, walker.pos.x, walker.pos.y + 0.1, walker.pos.z, 3.2, 1.0, { size: 0.5, grow: 2.0, alpha: 0.26, shade: 0.4, life: 1.2 }); sound.thud(0.7); hud.say('肚子先着地。它就是为这个长的。', 3); }
       else if (ev === 'splash') { fx.burst(22, walker.pos.x, 0.1, walker.pos.z, 2.6, 5.5, { size: 0.3, grow: 0.9, alpha: 0.5, shade: 0.95, life: 0.9 }); sound.thud(0.5); hud.say('原来龙会浮在水上。', 3); }
       else if (ev === 'land') { sound.thud(0.18); if (walker.surface !== 'water') fx.burst(5, walker.pos.x, walker.pos.y + 0.05, walker.pos.z, 1.4, 0.4, { size: 0.3, grow: 1.2, alpha: 0.16, shade: 0.45, life: 0.7 }); }
-      if (walker.stepped) { walker.stepped = false; sound.step?.(walker.speed); }
+      if (walker.stepped) { walker.stepped = false; sound.step?.(walker.speed); footprints.userData.step(walker.pos, walker.heading); }
     }
     // ---- saucer, stunts, splashes, the law ----
     bridgeTraffic.update(t); parked.update(dt, camera.position); grass.update(camera.position);

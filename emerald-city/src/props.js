@@ -39,6 +39,9 @@ export function makeGlows(list) {
         if (bk > 0.5 && bk < 2.5) k *= aKind > 3.5 ? step(0.0, sin(uTime * 11.0 + bk * 3.1416)) : 0.25 + 0.75 * smoothstep(0.55, 0.75, sin(uTime * 2.4 + position.x * 0.31 + bk * 2.0) * 0.5 + 0.5);
         // keep distant lights alive as at-least-2px sparkles, conserving energy
         float minPx = 2.2; float e = px < minPx ? (px * px) / (minPx * minPx) : 1.0;
+        // the sprite below is a tight core and a faint halo; far off, where it is a sparkle of a few pixels, it keeps
+        // the light it always gave (the wide, flat-topped shape this replaced held three times the energy)
+        e *= mix(3.0, 1.0, smoothstep(2.5, 12.0, px));
         gl_PointSize = clamp(max(px, minPx), 0.0, 220.0);
         float fog = exp(-d * uFogP.x * 1.4);
         vC = color * k * e * fog;
@@ -47,8 +50,10 @@ export function makeGlows(list) {
     fragmentShader: /* glsl */ `
       varying vec3 vC;
       void main(){ vec2 q = gl_PointCoord - 0.5; float r2 = dot(q, q) * 4.0;
-        float a = exp(-r2 * 9.0) * 1.6 + exp(-r2 * 2.2) * 0.22;
-        a *= smoothstep(1.0, 0.6, r2);
+        // a lamp seen at a street's length is a small white-hot core in a soft halo, not a lit disc: the old shape
+        // saturated over half the sprite and every lamp down the hill read as a full moon
+        float a = exp(-r2 * 30.0) * 2.0 + exp(-r2 * 5.0) * 0.12;
+        a *= smoothstep(1.0, 0.7, r2);
         gl_FragColor = vec4(vC * a, 1.0); }`,
   });
   const p = new THREE.Points(g, mat); p.frustumCulled = false; p.renderOrder = 5;

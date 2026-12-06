@@ -211,7 +211,10 @@ const mountainMat = () => new THREE.ShaderMaterial({
       float wallRock = smoothstep(0.26, 0.36, slope + (d2 - 0.5) * 0.08) * onR * (1.0 - 0.7 * couloir) * max(cirqueHead(rq, vec2(0.08, -1.0), 820.0, 560.0), cirqueHead(rq, vec2(-0.93, 0.37), 1100.0, 430.0));
       // and hanging glaciers: shelves of ice clinging to the wall in patches, ending in ice cliffs (Willis Wall is as
       // much ice as rock seen from the city; bared whole it read as a dark hole in the mountain)
-      float hang = smoothstep(0.52, 0.68, qn(vec2(arcM / 260.0, rr * 70.0)) * 0.75 + qn(vec2(arcM / 70.0, rr * 200.0)) * 0.25);
+      // (shelves lie along the contours, long across the wall and short down it, and their lower edges are ice cliffs cut
+      // straight across: noise as round across as down left the wall in round rock and ice blotches, like camouflage)
+      float hq = qn(vec2(arcM / 520.0, rr * 170.0)) * 0.7 + qn(vec2(arcM / 120.0, rr * 420.0)) * 0.3;
+      float hang = smoothstep(0.44, 0.54, hq) * smoothstep(0.25, 0.5, qn(vec2(arcM / 900.0, rr * 40.0) + 17.0));
       snow *= 1.0 - wallRock * 0.9 * (1.0 - hang);
       // up close, snow only holds on the gentler micro-facets
       snow *= mix(1.0, smoothstep(0.66, 0.34, slopeD + (d2 - 0.5) * 0.22), nearK * 0.85 * (1.0 - 0.6 * glacK));

@@ -600,7 +600,12 @@ float busOnly(vec2 uv){
       float dR = abs(fract(r / cw + 0.5) - 0.5) * cw, dA = abs(fract(sa + 0.5) - 0.5) * sl;
       float pj = max(lineAA(dR, 0.009, fwJ), lineAA(dA, 0.009, fwJ)) * smoothstep(140.0, 25.0, camD);
       float resolved = 1.0 - smoothstep(0.08, 0.35, pxw);                   // stones bigger than a few pixels
-      float bandC = step(mod(ci, 7.0), 0.5) + step(abs(mod(ci, 7.0) - 3.0), 0.5) * 0.5;
+      // the darker courses, filtered by how many pixels a course spans: stepped per course they were one or two pixel
+      // rows across the plaza at a walker's eye height, and drew as jagged stair-steps; past that they blend to their mean
+      float cu = r / cw, fu = fwidth(cu) + 1e-4;
+      float bd0 = 1.0 - smoothstep(0.5 - fu, 0.5 + fu, abs(mod(cu - 0.5 + 3.5, 7.0) - 3.5));
+      float bd3 = 1.0 - smoothstep(0.5 - fu, 0.5 + fu, abs(mod(cu - 3.5 + 3.5, 7.0) - 3.5));
+      float bandC = mix(bd0 + bd3 * 0.5, 1.5 / 7.0, smoothstep(0.35, 0.9, fu));
       vec3 gr = mix(vec3(0.325, 0.315, 0.295), vec3(0.205, 0.20, 0.195), clamp(bandC, 0.0, 1.0));
       float stoneT = mix(1.0, 0.84 + 0.32 * hash21(sid + 5.3), resolved);
       float grain = (smoothstep(0.62, 0.8, vnoise(p * 47.0)) * 0.20 - smoothstep(0.66, 0.84, vnoise(p * 29.0 + 3.0)) * 0.16) * smoothstep(22.0, 4.0, camD);

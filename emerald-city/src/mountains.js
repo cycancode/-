@@ -240,7 +240,10 @@ const mountainMat = () => new THREE.ShaderMaterial({
       vec3 rock = mix(vec3(0.10, 0.095, 0.105), vec3(0.17, 0.15, 0.14), fine);
       float strata = vnoise(vec2(vW.y * 0.05 + d1 * 3.0, 3.0));
       vec3 rockN = mix(vec3(0.12, 0.11, 0.105), vec3(0.23, 0.195, 0.165), d2);
-      rockN = mix(rockN, vec3(0.30, 0.20, 0.14), smoothstep(0.58, 0.78, strata) * 0.55);
+      // (the rusty flows come and go along their strike: unbroken, every one ran right round the cone as a tan contour
+      // band, and between the snowfields they read as brown smears)
+      float strike = smoothstep(0.45, 0.7, qn(p * 0.004 + vec2(vW.y * 0.01, 23.0)));
+      rockN = mix(rockN, vec3(0.30, 0.20, 0.14), smoothstep(0.58, 0.78, strata) * mix(0.55, 0.3 * strike, onR));
       rockN = mix(rockN, vec3(0.07, 0.07, 0.075), smoothstep(0.30, 0.18, strata) * 0.5);
       rockN *= 0.72 + 0.56 * d3;
       rock = mix(rock, rockN, nearK);

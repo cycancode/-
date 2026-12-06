@@ -191,6 +191,11 @@ export class Traffic {
   draw(cam) {
     const cx = cam ? cam.position.x : 0, cy = cam ? cam.position.y : 0, cz = cam ? cam.position.z : 0;
     for (const s of this.sets) { s.far.n = 0; if (s.mid) s.mid.n = 0; s.bn = 0; }
+    // the far cars (every model is one instanced batch across town, so three.js cannot cull them) are left out when
+    // they are behind or beside the camera; the near ones stay, for their shadows and the car's reflection
+    const fr = this._fr || (this._fr = new THREE.Frustum()), sph = this._sph || (this._sph = new THREE.Sphere(new THREE.Vector3(), 9));
+    // (a generous sphere: the camera may still move after this, so a car must not pop in at the edge of a fast turn)
+    if (cam) fr.setFromProjectionMatrix(this._pm = (this._pm || new THREE.Matrix4()).multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     for (let pass = 0; pass < 2; pass++) {
       const list = pass ? this.cars : this.parked, lim = pass ? 400 : 260;
       for (let i = 0; i < list.length; i++) {
@@ -200,6 +205,7 @@ export class Traffic {
         // the chase camera can end up inside a car stopped right behind the player: seen from within, only its
         // wheels and mirrors would float in the frame, so a car the camera is inside is not drawn
         if (cam && dx * dx + dz * dz < 3.4 * 3.4 && cy - c.m.elements[13] < 2.4) continue;
+        if (cam && dx * dx + dz * dz > 40 * 40) { sph.center.set(c.m.elements[12], c.m.elements[13] + 0.8, c.m.elements[14]); if (!fr.intersectsSphere(sph)) continue; }
         const L = s.mid && d2 < 36 * 36 && s.mid.n < s.mid.cap ? s.mid : s.far, k = L.n++;
         L.paint.setMatrixAt(k, c.m); L.rest.setMatrixAt(k, c.m); L.paint.setColorAt(k, c.col);
         if (d2 < 260 * 260) s.blob.setMatrixAt(s.bn++, c.m);

@@ -28,6 +28,11 @@ const mountainMat = () => new THREE.ShaderMaterial({
       return mix(mix(hash21(i), hash21(i + vec2(1, 0)), u.x), mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), u.x), u.y); }
     float qf(vec2 p){ return qn(p) * 0.6 + qn(p * 2.13 + 7.7) * 0.28 + qn(p * 4.31 + 3.1) * 0.12; }
     vec2 qg(vec2 p, float e){ float c = qf(p); return vec2(qf(p + vec2(e, 0.0)) - c, qf(p + vec2(0.0, e)) - c) / e; }
+    // a crevasse field's line q (one crevasse per unit) cut into slots along it (sq: position along, in slot lengths):
+    // x = this slot is open, y = its opening (0 at the ends, 1 mid-way), z = its offset across, so neighbours stand en echelon
+    vec3 crevSeg(float q, float sq){ float lid = floor(q); sq += hash21(vec2(lid, 1.7)) * 13.0; float sid = floor(sq), t = fract(sq);
+      float lens = pow(max(sin(3.14159 * t), 0.0), 0.6);
+      return vec3(step(0.4, hash21(vec2(lid, sid) + 5.3)) * smoothstep(0.0, 0.25, lens), lens, (hash21(vec2(sid, lid) + 9.1) - 0.5) * 0.24); }
     const float SNOW_RELIEF = 1.8;
     // a cliff wall's layering at (u along the face, v up): x tone, y bedding line, z rust layer, w pale layer
     vec4 wallStrata(float u, float v0) {
@@ -155,12 +160,20 @@ const mountainMat = () => new THREE.ShaderMaterial({
         nn = normalize(nn - vec3(dr.x + sg.x, 0.0, dr.y + sg.y) * nearK * SNOW_RELIEF);
       }
       float slopeD = 1.0 - covN.y;
-      float moraine = smoothstep(0.035, 0.0, abs(ribD - 0.02 - 0.03 * qn(vec2(rr * 40.0, ang * 13.0)))) * smoothstep(0.08, 0.2, rr) * smoothstep(0.7, 0.45, rr) * onR;
+      // (one band down each ice stream, wandering off its centre line, ragged, and thinning out and back in along its
+      // length: measured as the unsigned distance from the centre it came out as a pair of ruled lines, like tram tracks)
+      float morC = (ribs - 0.5) * 2.0 - 0.06 * (qn(vec2(rr * 6.0, floor(ang * 13.0 + wob * 13.0) * 3.1)) - 0.5) - 0.012 * (qn(vec2(rr * 45.0, ang * 90.0)) - 0.5);
+      float morW = 1e-3 + 0.03 * smoothstep(0.25, 0.65, qn(vec2(rr * 11.0, floor(ang * 13.0 + wob * 13.0) * 1.9 + 5.0)));
+      float moraine = smoothstep(morW, morW * 0.2, abs(morC)) * (0.55 + 0.45 * qn(vec2(rr * 120.0, ang * 400.0))) * smoothstep(0.08, 0.2, rr) * smoothstep(0.7, 0.45, rr) * onR;
       float icefall = smoothstep(0.5, 0.0, abs(fract(rr * 18.0 + wob * 6.0) - 0.5)) * smoothstep(0.55, 0.8, qn(vec2(ang * 40.0, rr * 6.0)));
       // crevasse lines are drawn at least a pixel wide and dimmed as they widen, then dropped where several would
       // share a pixel: thinner than that they broke up into blue speckle and dashes across the glaciers
       float crq = rr * 260.0 + qn(vec2(ang * 40.0, rr * 8.0)) * 1.5 + qn(vec2(ang * 400.0, rr * 60.0)) * 0.12, crw = fwidth(crq);   // (a 2.5-line wobble at 300 drew squiggles)
-      float crevR = smoothstep(0.08 + crw, 0.0, abs(fract(crq) - 0.5)) * (0.08 / (0.08 + crw)) * (1.0 - smoothstep(0.3, 0.6, crw)) * icefall * onR * smoothstep(5000.0, 600.0, cd) * (1.0 - cleaver) * smoothstep(0.06, 0.12, rr);
+      // (each a slot of its own, ~90 m long, widest in the middle and pinched shut at the ends, a little out of line with
+      // its neighbours: unbroken lines round the mountain read as contour lines inked on the snow)
+      float arcM = ang * 6.28318 * rr * ${RAINIER.r.toFixed(1)};
+      vec3 sR = crevSeg(crq, arcM / 90.0);
+      float crevR = smoothstep(0.08 * sR.y + crw, 0.0, abs(fract(crq) - 0.5 - sR.z)) * (0.08 / (0.08 + crw)) * sR.x * (1.0 - smoothstep(0.3, 0.6, crw)) * icefall * onR * smoothstep(5000.0, 600.0, cd) * (1.0 - cleaver) * smoothstep(0.06, 0.12, rr);
       float snowLine = 0.31 + (dn - 0.5) * 0.22;
       // snow holds by altitude and lets go on steep ground; the edge is ragged, not a contour line
       // high on the cone the glaciers are ice, not lying snow: they flow down slopes that would shed a snowfield, so
@@ -280,13 +293,15 @@ const mountainMat = () => new THREE.ShaderMaterial({
       float zone = smoothstep(0.42, 0.62, qn(vec2(ang * 22.0, rr * 3.5) + 13.0)) * smoothstep(0.12, 0.2, slope) * (1.0 - smoothstep(0.5, 0.65, slope));
       zone *= onR * smoothstep(0.08, 0.16, rr) * smoothstep(0.8, 0.6, rr) * (1.0 - cleaver) * (1.0 - moraine);
       float cq2 = rr * 115.0 + qn(vec2(ang * 30.0, rr * 6.0)) * 1.2 + qn(vec2(ang * 300.0, rr * 40.0)) * 0.12 + (d2 - 0.5) * 0.08, cw2 = fwidth(cq2);   // gently curving arcs: the old wobble drew them as squiggles
-      float runs2 = smoothstep(0.35, 0.55, qn(vec2(ang * 40.0, floor(cq2) * 1.7)));
-      float line2 = smoothstep(0.07 + cw2, 0.0, abs(fract(cq2) - 0.5)) * (0.07 / (0.07 + cw2)) * (1.0 - smoothstep(0.35, 0.7, cw2)) * runs2;
+      // each crevasse a lens-shaped slot 150-300 m long, en echelon with the next: open at the middle, closing at the ends
+      vec3 sg2 = crevSeg(cq2, arcM / (150.0 + 150.0 * hash21(vec2(floor(cq2), 4.0))));
+      float runs2 = sg2.x;
+      float line2 = smoothstep(0.07 * sg2.y + cw2, 0.0, abs(fract(cq2) - 0.5 - sg2.z)) * (0.07 / (0.07 + cw2)) * (1.0 - smoothstep(0.35, 0.7, cw2)) * runs2;
       float tone2 = 0.11 * smoothstep(0.25, 0.7, cw2);
       float crevF = zone * max(line2, tone2) * smoothstep(14000.0, 1500.0, cd);
       snowC = mix(snowC, vec3(0.12, 0.27, 0.42), crevF * 0.85);
       // and the lip on the downhill side of each catches the sun: a thin bright rim
-      snowC *= 1.0 + 0.12 * zone * smoothstep(0.07 + cw2, 0.0, abs(fract(cq2 + 0.12) - 0.5)) * (1.0 - smoothstep(0.2, 0.5, cw2)) * runs2;
+      snowC *= 1.0 + 0.12 * zone * smoothstep(0.07 * sg2.y + cw2, 0.0, abs(fract(cq2 + 0.12) - 0.5 - sg2.z)) * (1.0 - smoothstep(0.2, 0.5, cw2)) * runs2;
       snowC = mix(snowC, vec3(0.22, 0.20, 0.19), moraine * 0.55);                         // medial moraine: a grey stripe down the ice
       snowC *= 1.0 - 0.10 * icefall * onR;                                                // broken, shadowed ice in the icefalls
       snowC *= mix(vec3(1.0), vec3(0.76, 0.84, 1.0), leeSh);

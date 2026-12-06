@@ -592,9 +592,23 @@ export function createCanopy() {
       if (near) { const e = { x, y, z, s, sy, ry, conifer, tint: au >= 0 ? TINT[au].map((t) => t * v) : [v, v, v], lod: m.clone() }; swap.push(e); byKey.set(keyOf(x, z), e); }
     });
     im.castShadow = false; im.receiveShadow = false; im.frustumCulled = false;
-    const parts = splitInstanced(im, 2000);
+    const parts = splitInstanced(im, near ? 800 : 2000);
     if (near) for (const part of parts) for (let i = 0; i < part.count; i++) { part.getMatrixAt(i, m); const e = byKey.get(keyOf(m.elements[12], m.elements[14])); if (e) { e.part = part; e.idx = i; } }
-    g.add(...parts);
+    if (!near) { g.add(...parts); continue; }
+    // the near crowns (trunk and all, 92 triangles) only where they can be told apart: a patch whose centre is more
+    // than 1.3 km off draws the coarse Eastside crown instead, half the triangles, with no trunk to see at that range
+    const coarse = conifer ? coneE : ballE;
+    for (const part of parts) {
+      const far = new THREE.InstancedMesh(coarse, mat, part.count);
+      for (let i = 0; i < part.count; i++) { part.getMatrixAt(i, m); far.setMatrixAt(i, m); part.getColorAt(i, c); far.setColorAt(i, c); }
+      far.castShadow = false; far.receiveShadow = false;
+      far.boundingSphere = part.boundingSphere.clone(); far.frustumCulled = true;
+      const lod = new THREE.LOD(), ctr = part.boundingSphere.center;
+      const a = new THREE.Group(), b = new THREE.Group(); a.add(part); b.add(far);
+      a.position.copy(ctr).negate(); b.position.copy(ctr).negate(); lod.position.copy(ctr);
+      lod.addLevel(a, 0); lod.addLevel(b, 1300);
+      g.add(lod);
+    }
   }
   // their shadows: the crowns are far too many for the shadow map (which only covers the player's surroundings), so
   // each casts a soft ellipse on the ground, thrown away from the sun by the crown's height (a ball's shadow

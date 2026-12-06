@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MB, rng, lerp, smoothstep, splitInstanced } from './util.js';
-import { suburbFree, canopyFree, eastAt, lotFree, inBellevueCore } from './suburbs.js';
+import { suburbFree, canopyFree, eastAt, lotFree, inBellevueCore, hamletTrees } from './suburbs.js';
 import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, addTrunk, PARK, NEEDLE, SHOPS, WORLD_GLSL } from './world.js';
 import { createWildwood } from './wildwood.js';
 import { createFerns } from './ferns.js';
@@ -538,6 +538,8 @@ export function createCanopy() {
     const y = H(px, pz); if (y < 2.5 || y > 330 || !canopyFree(px, pz, H)) continue;
     (R() < 0.4 ? con : dec).push([px, y, pz, 1.0 + R() * 0.7]);
   }
+  // the hamlets' yard trees, out in the country (the forest is kept off their clearings)
+  for (const [x, y, z, sc, isCon] of hamletTrees()) (isCon ? con : dec).push([x, y, z, sc]);
   // the Eastside across the lake: its neighbourhoods sit under as much canopy as Seattle's, but it is only ever
   // seen kilometres off, so its crowns are coarser (the same material, fewer facets) and a little sparser
   const decE = [], conE = [];

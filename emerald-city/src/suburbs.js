@@ -397,6 +397,36 @@ function hamletLawn(x, z) {
   if (hamletHouseAt(x, z)) return -1;
   return hash21(Math.floor(al / 19) + 31, Math.floor(ac / 15) + 37);
 }
+/** Yard trees for the hamlets (their clearings keep the forest out): tall firs and cedars behind the houses, a maple
+ *  or fruit tree in the front yards, in loose groups. [x, y, z, scale, conifer] for the canopy (foliage.js). */
+export function hamletTrees() {
+  const out = [];
+  for (let cz = Math.floor(-6000 / HAM); cz <= Math.floor(16000 / HAM); cz++) for (let cx = Math.floor(-12000 / HAM); cx <= Math.floor(14000 / HAM); cx++) {
+    const t = hamletOf(cx, cz); if (!t) continue;
+    const h0 = H(t.x, t.z); if (h0 < 5 || h0 > 150) continue;
+    const C = 9;
+    for (let al = -t.L - 45; al <= t.L + 45; al += C) for (let ac = -52; ac <= 52; ac += C) {
+      const [jx, jz] = hash22(Math.round(al / C) + cx * 977 + 3, Math.round(ac / C) + cz * 911 + 5);
+      const a = al + (jx - 0.5) * C * 0.9, c = ac + (jz - 0.5) * C * 0.9;
+      const x = t.x + t.dx * a - t.dz * c, z = t.z + t.dz * a + t.dx * c;
+      // in groups: dense behind the houses, sparse in the front yards
+      const back = Math.abs(c) > 30 || Math.abs(a) > t.L;
+      const grp = vnoise(x * 0.03 + 11, z * 0.03 + 7);
+      if (hash21(x * 0.31 + 1, z * 0.29 + 2) > (back ? 0.75 : 0.32) * sstep(0.3, 0.6, grp)) continue;
+      if (Math.abs(c) < 9 && Math.abs(a) < t.L + 40) continue;                                   // the main street and its verge
+      const kk = Math.max(-Math.floor(t.L / 90), Math.min(Math.floor(t.L / 90), Math.round(a / 90)));
+      if (Math.abs(a - kk * 90) < 8 && Math.abs(c) < 62) continue;                               // the cross streets
+      if (hamletLawn(x, z) < 0) continue;                                                        // out in the clearing, off a house
+      let clear = true;
+      for (const [ox, oz] of [[3.5, 0], [-3.5, 0], [0, 3.5], [0, -3.5]]) if (hamletHouseAt(x + ox, z + oz)) { clear = false; break; }
+      if (!clear) continue;
+      const y = H(x, z); if (y < 4) continue;
+      const con = hash21(x * 0.7, z * 0.9) < (back ? 0.75 : 0.35);
+      out.push([x, y, z, con ? 1.1 + hash21(x, z + 3) * 0.8 : 0.85 + hash21(x + 3, z) * 0.6, con]);
+    }
+  }
+  return out;
+}
 export function lawnAt(x, z) {
   if (inGrid(x, z)) return -1;
   const dC = Math.hypot(x - 400, z - 500); if (dC > 4200) return dC > 4300 ? hamletLawn(x, z) : -1;

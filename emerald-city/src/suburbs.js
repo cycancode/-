@@ -12,15 +12,19 @@ import { shrubLeafGeometry, treeLeafMaterial } from './foliage.js';
 
 // --- JS twins of the GLSL noise used by the ground shader (util.js NOISE_GLSL) ---
 const fr = (x) => x - Math.floor(x);
+// The hashes in float32, step for step as the GPU runs them: on inputs of a few hundred the double-precision
+// version drifts from the shader's by up to 0.07 (the rounding of x * 0.1031 is amplified ~3e4 times), which put
+// each hamlet's painted streets ~40 m off the houses built along them
+const F = Math.fround, ff = (x) => F(x - Math.floor(x)), K1 = F(0.1031), K2 = F(0.1030), K3 = F(0.0973), K33 = F(33.33);
 function hash21(x, y) {
-  let a = fr(x * 0.1031), b = fr(y * 0.1031), c = fr(x * 0.1031);
-  const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33); a += d; b += d; c += d;
-  return fr((a + b) * c);
+  const a = ff(F(F(x) * K1)), b = ff(F(F(y) * K1)), c = a;
+  const d = F(F(F(a * F(b + K33)) + F(b * F(c + K33))) + F(c * F(a + K33)));
+  return ff(F(F(F(a + d) + F(b + d)) * F(c + d)));
 }
 function hash22(x, y) {
-  let a = fr(x * 0.1031), b = fr(y * 0.1030), c = fr(x * 0.0973);
-  const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33); a += d; b += d; c += d;
-  return [fr((a + b) * c), fr((a + c) * b)];
+  let a = ff(F(F(x) * K1)), b = ff(F(F(y) * K2)), c = ff(F(F(x) * K3));
+  const d = F(F(F(a * F(b + K33)) + F(b * F(c + K33))) + F(c * F(a + K33))); a = F(a + d); b = F(b + d); c = F(c + d);
+  return [ff(F(F(a + b) * c)), ff(F(F(a + c) * b))];
 }
 function vnoise(x, y) {
   const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
@@ -165,7 +169,7 @@ float hamletMask(vec2 p, out float street, out float outRoad, out float outGrave
   outGravel = max(outGravel, 1.0 - smoothstep(20.0 - mpx, 20.0 + mpx, dL));
   return 1.0 - smoothstep(48.0, 72.0, dS + (vnoise(p * 0.02 + tc) - 0.5) * 30.0);
 }`;
-function hamletHouses() {
+export function hamletHouses() {
   const out = [];
   for (let cz = Math.floor(-6000 / HAM); cz <= Math.floor(16000 / HAM); cz++) for (let cx = Math.floor(-12000 / HAM); cx <= Math.floor(14000 / HAM); cx++) {
     const t = hamletOf(cx, cz); if (!t) continue;
@@ -200,13 +204,13 @@ const HAM_WALL = /* glsl */ `
       float sideF = 1.0 - step(0.5, abs(nl.y));
       float onX = step(0.5, abs(nl.x));
       float faceLen = mix(vDim.x, vDim.z, onX), along = mix(vLoc.x, vLoc.z, onX) * (onX > 0.5 ? -sign(nl.x) : sign(nl.z));
-      float hy = vLoc.y - 1.5;                                          // above the ground floor
+      float hy = vLoc.y - 2.1;                                          // above the ground floor (raised 0.6 m: a stoop up to the door)
       float isFront = (1.0 - onX) * step(0.5, nl.z * vFront);
       vec2 hid = floor(vHid * 0.5 + 0.5);
       float nb = max(1.0, floor(faceLen / 2.9)), bw = faceLen / nb;
       float u = (along + faceLen * 0.5) / bw, bay = floor(u), dx = abs(fract(u) - 0.5) * bw;
       float sto = floor(hy / 2.7), sy = hy - sto * 2.7;
-      float topW = vDim.y - 1.5;
+      float topW = vDim.y - 2.1;
       float inWall = step(0.0, hy) * step(hy, topW - 0.35) * sideF * GABLE_OFF;
       float doorB = isFront * step(abs(bay - floor(nb * 0.5)), 0.1) * step(sto, 0.1);
       float wid = hash21(vec2(bay + 13.0 * onX + 29.0 * step(0.0, nl.x + nl.z), sto) + hid);
@@ -314,37 +318,49 @@ function createHamlets() {
       float mort = (1.0 - step(0.12, bk)) + (1.0 - step(0.06, bx)) ; diffuseColor.rgb *= mix(1.0, mix(0.9 + 0.2 * hash21(floor(vec2(cr, dot(vWPos.xz, vec2(0.7071)) * 4.4))), 1.6, clamp(mort, 0.0, 1.0)), 1.0 - smoothstep(0.3, 0.8, fwidth(cr)));
       gAmbOcc = 0.85;`, key: 'hamletchim' }), N);
   const hood = new THREE.InstancedMesh(slabRoofGeometry(), roofMat, N);
+  // the porch posts under the hood and the concrete stoop and step up to the door
+  const bits = new THREE.InstancedMesh(boxG, patch(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), {
+    frag: `diffuseColor.rgb *= 0.9 + 0.2 * vnoise(vWPos.xz * 4.0 + vWPos.y * 3.0); gAmbOcc = 0.8;`, key: 'hamletbits' }), N * 4);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sv = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
-  let nc = 0;
+  let nc = 0, nb2 = 0;
   list.forEach((hs, i) => {
     q.setFromAxisAngle(up, hs.rot);
     const cs = Math.cos(hs.rot), sn = Math.sin(hs.rot);
     const at = (lx, lz) => [hs.x + lx * cs + lz * sn, hs.z - lx * sn + lz * cs];          // the house frame to the world
     fr[i] = hs.front;
     // the walls run 1.5 m down into the ground so a sloping lot shows a foundation, not a gap
-    walls.setMatrixAt(i, m.compose(v.set(hs.x, hs.y - 1.5, hs.z), q, sv.set(hs.w, hs.h + 1.5, hs.d))); walls.setColorAt(i, c.setRGB(...hs.sid));
-    ends.setMatrixAt(i, m.compose(v.set(hs.x, hs.y + hs.h, hs.z), q, sv.set(hs.w, hs.rh, hs.d))); ends.setColorAt(i, c.setRGB(...hs.sid));
+    // (and the floor stands 0.6 m up: the walls are that much taller than the house's storey height)
+    const hT = hs.h + 0.6;
+    walls.setMatrixAt(i, m.compose(v.set(hs.x, hs.y - 1.5, hs.z), q, sv.set(hs.w, hT + 1.5, hs.d))); walls.setColorAt(i, c.setRGB(...hs.sid));
+    ends.setMatrixAt(i, m.compose(v.set(hs.x, hs.y + hT, hs.z), q, sv.set(hs.w, hs.rh, hs.d))); ends.setColorAt(i, c.setRGB(...hs.sid));
     // the roof overhangs 0.45 m at the eaves and 0.35 m at the gables, its pitch carried on down past the wall
     const oh = 0.45, k = (hs.d + 2 * oh) / hs.d;
-    roofs.setMatrixAt(i, m.compose(v.set(hs.x, hs.y + hs.h + hs.rh * (1 - k), hs.z), q, sv.set(hs.w + 0.7, hs.rh * k, hs.d + 2 * oh))); roofs.setColorAt(i, c.setRGB(...hs.rf));
+    roofs.setMatrixAt(i, m.compose(v.set(hs.x, hs.y + hT + hs.rh * (1 - k), hs.z), q, sv.set(hs.w + 0.7, hs.rh * k, hs.d + 2 * oh))); roofs.setColorAt(i, c.setRGB(...hs.rf));
     // the hood over the door, 2.4 m up, in front of the middle bay
     const nb = Math.max(1, Math.floor(hs.w / 2.9)), bw = hs.w / nb, bx = (Math.floor(nb / 2) + 0.5) * bw - hs.w / 2;
     const [hx, hz] = at(bx * hs.front, hs.front * (hs.d / 2 + 0.55));
     q.setFromAxisAngle(up, hs.rot + Math.PI / 2);
-    hood.setMatrixAt(i, m.compose(v.set(hx, hs.y + 2.45, hz), q, sv.set(1.3, 0.55, 2.2))); hood.setColorAt(i, c.setRGB(...hs.rf));
+    hood.setMatrixAt(i, m.compose(v.set(hx, hs.y + 0.6 + 2.45, hz), q, sv.set(1.3, 0.55, 2.2))); hood.setColorAt(i, c.setRGB(...hs.rf));
     q.setFromAxisAngle(up, hs.rot);
+    for (const e of [-0.95, 0.95]) {
+      const [px, pz] = at(bx * hs.front + e, hs.front * (hs.d / 2 + 1.05));
+      bits.setMatrixAt(nb2, m.compose(v.set(px, hs.y + 0.6, pz), q, sv.set(0.14, 2.45, 0.14))); bits.setColorAt(nb2++, c.setRGB(0.86, 0.85, 0.80));
+    }
+    const [sx1, sz1] = at(bx * hs.front, hs.front * (hs.d / 2 + 0.6)), [sx2, sz2] = at(bx * hs.front, hs.front * (hs.d / 2 + 1.45));
+    bits.setMatrixAt(nb2, m.compose(v.set(sx1, hs.y - 0.6, sz1), q, sv.set(2.1, 1.2, 1.2))); bits.setColorAt(nb2++, c.setRGB(0.55, 0.54, 0.51));
+    bits.setMatrixAt(nb2, m.compose(v.set(sx2, hs.y - 0.6, sz2), q, sv.set(1.5, 1.05, 0.5))); bits.setColorAt(nb2++, c.setRGB(0.52, 0.51, 0.48));
     if (hash21(hs.x * 0.37, hs.z * 0.41) < 0.6) {
       const off = (hash21(hs.x * 0.11, hs.z * 0.13) - 0.5) * hs.w * 0.6, sd = hash21(hs.x * 0.7, hs.z * 0.9) < 0.5 ? -1 : 1;
       const [cx, cz] = at(off, sd * hs.d * 0.2);
-      chim.setMatrixAt(nc, m.compose(v.set(cx, hs.y + hs.h, cz), q, sv.set(0.8, hs.rh * 0.6 + 1.3, 0.65)));
+      chim.setMatrixAt(nc, m.compose(v.set(cx, hs.y + hT, cz), q, sv.set(0.8, hs.rh * 0.6 + 1.3, 0.65)));
       chim.setColorAt(nc++, c.setRGB(...(hash21(hs.z, hs.x) < 0.6 ? [0.46, 0.24, 0.18] : [0.50, 0.49, 0.47])));
     }
   });
-  chim.count = nc;
+  chim.count = nc; bits.count = nb2;
   walls.geometry.setAttribute('aFront', new THREE.InstancedBufferAttribute(fr, 1));
   ends.geometry.setAttribute('aFront', new THREE.InstancedBufferAttribute(fr, 1));
-  for (const mm of [walls, ends, roofs, chim, hood]) { mm.castShadow = true; mm.receiveShadow = true; mm.computeBoundingSphere(); }
-  g.add(walls, ends, roofs, chim, hood); g.userData.count = list.length;
+  for (const mm of [walls, ends, roofs, chim, hood, bits]) { mm.castShadow = true; mm.receiveShadow = true; mm.computeBoundingSphere(); }
+  g.add(walls, ends, roofs, chim, hood, bits); g.userData.count = list.length;
   return g;
 }
 
@@ -382,6 +398,10 @@ function hamletHouseAt(x, z) {
     const dx = x - h.x, dz = z - h.z, c = Math.cos(h.rot), s = Math.sin(h.rot);
     const lx = dx * c - dz * s, lz = dx * s + dz * c;
     if (Math.abs(lx) < h.w / 2 + 0.4 && Math.abs(lz) < h.d / 2 + 0.4) return true;
+    // the stoop and step in front of the door (createHamlets)
+    const nb = Math.max(1, Math.floor(h.w / 2.9)), bx = ((Math.floor(nb / 2) + 0.5) * (h.w / nb) - h.w / 2) * h.front;
+    const fz = lz * h.front;
+    if (Math.abs(lx - bx) < 1.25 && fz > 0 && fz < h.d / 2 + 1.9) return true;
   }
   return false;
 }

@@ -900,6 +900,7 @@ float busOnly(vec2 uv){
     // the working forest from the air is a patchwork of blocks cut and replanted in different years: old stands
     // dark, young ones a brighter green, fresh clear-cuts tan with slash and stumps. Without it the lowland toward the
     // mountain read as one flat grey-green under the haze
+    float hamK = 0.0;                        // a hamlet's clearing here (the farmland below keeps off it)
     {
       vec2 cq = (p + (vec2(fbm3(p * 0.0011 + 81.0), fbm3(p * 0.0011 + 93.0)) - 0.5) * 360.0) / vec2(380.0, 290.0);
       vec2 cid = floor(cq);
@@ -943,6 +944,7 @@ float busOnly(vec2 uv){
       // a hamlet (suburbs.js hamletOf, which builds its houses): a clearing of yards and lawns, asphalt streets
       float hStreet, hOk, hGr; vec2 hLoc;
       float hClear = hamletMask(p, hStreet, hOk, hGr, hLoc) * rural * smoothstep(170.0, 140.0, hgt) * smoothstep(3.0, 6.0, hgt);
+      hamK = hClear;
       if (hClear > 0.0) {
         // the yards are lawn like the city's (they were one flat dark green past the blades): each lot its own, as
         // suburbs.js hamletLawn tells the 3D grass (let go and straw-coloured, watered and lush, most in between),
@@ -975,7 +977,7 @@ float busOnly(vec2 uv){
     lakeM = lake * (1.0 - urban);
     // farmland in the valleys: a quilt of pasture, crops and fallow, bent by the same drift
     vec2 fq = (p + (vec2(fbm3(p * 0.0009 + 41.0), fbm3(p * 0.0009 + 57.0)) - 0.5) * 420.0) / vec2(210.0, 150.0);
-    float fh = hash21(floor(fq)), farm = smoothstep(0.50, 0.62, fbm3(p * 0.00028 + 23.0)) * smoothstep(210.0, 90.0, hgt) * (1.0 - lake);
+    float fh = hash21(floor(fq)), farm = smoothstep(0.50, 0.62, fbm3(p * 0.00028 + 23.0)) * smoothstep(210.0, 90.0, hgt) * (1.0 - lake) * (1.0 - hamK);
     vec3 fieldC = fh < 0.4 ? vec3(0.07, 0.115, 0.04) : fh < 0.65 ? vec3(0.115, 0.125, 0.05) : fh < 0.85 ? vec3(0.15, 0.125, 0.07) : vec3(0.05, 0.09, 0.045);
     vec2 ff = abs(fract(fq) - 0.5);
     fieldC *= (0.9 + 0.2 * step(0.5, fract((fq.x + fq.y * (fh - 0.5) * 3.0) * 9.0))) * (1.0 - 0.35 * smoothstep(0.47, 0.5, max(ff.x, ff.y)));

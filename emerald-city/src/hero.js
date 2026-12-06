@@ -6,6 +6,7 @@ import { patch } from './atmosphere.js';
 import { parseGLB } from './glb.js';
 import ASSETS from './assets.gen.js';
 import { H, surfaceH, groundHeight, collidersNear, insideCollider, dynamicAt } from './world.js';
+import { groundMeshH } from './ground.js';
 import { clamp, damp, lerp, smoothstep } from './util.js';
 import { blobMaterial } from './car.js';
 
@@ -353,7 +354,10 @@ export class Walker {
   }
   /** Highest thing under (x, z) that the feet at height `feet` can stand on. */
   floor(x, z, feet) {
-    let h = groundHeight(x, z), kind = 'ground', ride = null;
+    // stand on the ground as drawn: out in the country the terrain mesh is coarse and lies up to a metre off H, which
+    // sank the dragon to its horns in the hamlets (Rainier's dome has its own surface, above H)
+    const gh = groundHeight(x, z);
+    let h = gh > H(x, z) + 0.01 ? gh : groundMeshH(x, z), kind = 'ground', ride = null;
     const sh = surfaceH(x, z); if (sh > h) h = sh;
     const list = collidersNear(x, z);
     for (let i = 0; i < list.length; i++) { const c = list[i]; if (c.top < 1e8 && !c.trunk && x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1 && c.top <= feet + STEP && c.top > h) { h = c.top; kind = 'roof'; } }
@@ -491,7 +495,7 @@ export class WalkCam {
     this.cur = want < this.cur ? want : damp(this.cur, want, 3.5, dt);
     const c = this.camera;
     c.position.set(this.target.x + dx * this.cur, this.target.y + dy * this.cur, this.target.z + dz * this.cur);
-    const gy = Math.max(groundHeight(c.position.x, c.position.z), -0.3) + 0.22; if (c.position.y < gy) c.position.y = gy;
+    const gy = Math.max(groundHeight(c.position.x, c.position.z), groundMeshH(c.position.x, c.position.z), -0.3) + 0.22; if (c.position.y < gy) c.position.y = gy;
     // when the boom is lying on the ground, look up past the dragon rather than into its back
     const lift = Math.max(0, c.position.y - (this.target.y + dy * this.cur)) + Math.max(0, -this.pitch) * 2.2;
     c.up.set(0, 1, 0); c.lookAt(this.target.x - dx * lift * 1.5, this.target.y + 0.12 + lift * 1.6, this.target.z - dz * lift * 1.5);

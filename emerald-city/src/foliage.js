@@ -247,7 +247,9 @@ const SEE_THROUGH = `
     vec3 sa = cameraPosition, sb = uSeeT.xyz - sa; float st = clamp(dot(vWPos - sa, sb) / max(dot(sb, sb), 1e-4), 0.0, 1.0);
     vec3 sdv = vWPos - sa - sb * st; sdv.y *= sdv.y > 0.0 ? 1.5 : 0.6;   // the hero hangs below the look-at point
     float sd = length(sdv), srad = mix(0.3, 0.95, st);
-    float occ = (1.0 - smoothstep(srad, srad + 0.22, sd)) * (1.0 - smoothstep(0.9, 0.98, st));
+    // (the dithered rim narrows toward the camera: a fixed 0.22 m right in front of the lens is a band across a third
+    // of the screen, and a trunk beside the camera turned into a wall of dots)
+    float occ = (1.0 - smoothstep(srad, srad + 0.03 + 0.19 * st, sd)) * (1.0 - smoothstep(0.9, 0.98, st));
     float dith = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     if (dith < occ * 1.02) discard;
   }`;

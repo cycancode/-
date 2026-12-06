@@ -5928,7 +5928,10 @@ float busOnly(vec2 uv){
     float rk = resid * (1.0 - smoothstep(0.838 - rkW, 0.838 + rkW, rkV)) * (1.0 - kerryLawn * smoothstep(15.0, 16.0, dRoad));   // Kerry's own banks are lawn
     if (rk > 0.0) {
       vec2 rq = vec2(alongA, vWPos.y * 1.2) / 0.78;
-      vec2 ri = floor(rq), rf = fract(rq);
+      // the cells are found in a gently warped copy of the wall, so the joints wander and bow round each boulder
+      // instead of running as the straight sides of polygons (which read as cartoon crazy paving)
+      vec2 rqw = rq + (vec2(vnoise(rq * 1.7 + 3.0), vnoise(rq * 1.7 + 11.0)) - 0.5) * 0.34 + (vec2(vnoise(rq * 4.3 + 7.0), vnoise(rq * 4.3 + 19.0)) - 0.5) * 0.07;
+      vec2 ri = floor(rqw), rf = fract(rqw);
       // additively weighted cells: a big boulder claims more of the wall than its neighbours and the joints between
       // them curve, so the wall reads as stacked rounded stones of mixed size, not as crazy paving
       float F1 = 9.0, F2 = 9.0, rw = 0.0, rD = 9.0; vec2 rid = vec2(0.0), rd1 = vec2(0.0);
@@ -6000,14 +6003,14 @@ float busOnly(vec2 uv){
       // (split by a random line across the stone), with only a little rounding where the faces meet
       vec2 sdir = normalize(hash22(rid + 71.0) - 0.5 + 1e-3);
       float sideF = dot(-rd1, sdir) + 0.12 * (hash21(rid + 73.0) - 0.5);
-      vec2 tiltA = (hash22(rid + 61.0) - 0.5) * 0.9, tiltB = (hash22(rid + 67.0) - 0.5) * 0.9 + sdir * 0.25;
+      vec2 tiltA = (hash22(rid + 61.0) - 0.5) * 0.6, tiltB = (hash22(rid + 67.0) - 0.5) * 0.6 + sdir * 0.2;
       vec2 facet = mix(tiltA, tiltB, smoothstep(-0.03, 0.03, sideF));
       float crease = 1.0 - smoothstep(0.0, 0.05 + rpx, abs(sideF));
       stone *= mix(1.0, 0.84, crease * rAA);
       // rough relief over the faces: the gradient of a hand-scale noise, fading before it can shimmer
       vec2 rgq = rq * 4.0 + rid * 3.3;
       vec2 rough2 = vec2(vnoise(rgq + vec2(0.35, 0.0)) - vnoise(rgq - vec2(0.35, 0.0)), vnoise(rgq + vec2(0.0, 0.35)) - vnoise(rgq - vec2(0.0, 0.35)));
-      vec2 fN = dome * 0.4 + facet + rough2 * 0.9 * (1.0 - smoothstep(0.1, 0.3, rpx));
+      vec2 fN = dome * 0.6 + facet + rough2 * 0.9 * (1.0 - smoothstep(0.1, 0.3, rpx));
       nOff = (rT * fN.x + rB * fN.y) * (1.0 - gap) * rAA * rk * (1.0 - spill);
       slope *= 1.0 - rk;
       bump = mix(bump, 0.0, rk);

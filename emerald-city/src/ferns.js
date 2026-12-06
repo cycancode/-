@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { groundMeshH } from './ground.js';
 import { patch } from './atmosphere.js';
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createSastrugi } from './sastrugi.js';
 import { forestFloorAt, rainierMesh, wHash21 as hash21, wHash22 as hash22, wNoise as vnoise } from './wildwood.js';
 
@@ -319,10 +319,11 @@ function boulderGeometry(seed, moss) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
     // big planar cleavages (a few random planes shave it), then small knobs
     let r = 1 + 0.18 * (hn(Math.round(x * 3), Math.round(y * 3), Math.round(z * 3)) - 0.5);
-    for (let k = 0; k < 4; k++) {
-      const nx = hn(k, 1, 2) - 0.5, ny = hn(k, 3, 4) - 0.5, nz = hn(k, 5, 6) - 0.5, l = Math.hypot(nx, ny, nz);
-      const d = (x * nx + y * ny + z * nz) / l;
-      if (d > 0.32) r *= 0.32 / d + (1 - 0.32 / d) * 0.25;
+    // seven cleavage planes cut it to a blocky, broken shape: each shaves the sphere flat beyond its plane
+    for (let k = 0; k < 7; k++) {
+      const nx = hn(k, 1, 2) - 0.5, ny = (hn(k, 3, 4) - 0.5) * 0.8, nz = hn(k, 5, 6) - 0.5, l = Math.hypot(nx, ny, nz);
+      const d = (x * nx + y * ny + z * nz) / l, c0 = 0.26 + 0.12 * hn(k, 8, 9);
+      if (d > c0) r *= c0 / d;
     }
     p.setXYZ(i, x * r, Math.max(-0.15, y * r * 0.8), z * r);
     const up = Math.max(0, y * 2);
@@ -331,14 +332,14 @@ function boulderGeometry(seed, moss) {
     col.push(b * (1 - m) + 0.28 * m, b * (1 - m) + 0.50 * m, b * (1 - m) + 0.14 * m);
   }
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.computeVertexNormals();
-  return g;
+  // sharp where the planes meet, smooth across each face's own curve
+  return toCreasedNormals(g, 0.6);
 }
 function createBoulders() {
   const CAP = 900, RAD = 140, CELL = 6;
   // (they were flat-shaded grey gems: now smooth-shaded stone with its own grain and pits in bump, a pale lichen
   // crust on the tops, dust and a dark contact shadow where they sit in the scree)
-  const mat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 }), {
+  const mat = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1.0, metalness: 0 }), {
     vertPars: 'varying vec3 vObj;', vert: 'vObj = position;', fragPars: 'varying vec3 vObj;',
     frag: /* glsl */ `
       vec3 bq = vWPos * 1.6;
@@ -353,8 +354,8 @@ function createBoulders() {
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.26, 0.21), (1.0 - smoothstep(-0.15, 0.05, vObj.y)) * 0.6);   // dust at the foot
       diffuseColor.rgb *= mix(0.55, 1.0, smoothstep(-0.15, 0.1, vObj.y));
       normal = bumpN(normal, -vViewPosition, (gr * 0.05 - vein * 0.02) * (1.0 - smoothstep(10.0, 35.0, camB)), 1.0);
-      gAmbOcc = mix(0.45, 1.0, smoothstep(-0.15, 0.35, vObj.y));`,
-    key: 'boulder2' });
+      gAmbOcc = mix(0.45, 1.0, smoothstep(-0.15, 0.35, vObj.y)); gEnvOcc = 0.35;`,
+    key: 'boulder3' });
   const kinds = [boulderGeometry(1, false), boulderGeometry(2, false), boulderGeometry(3, true), boulderGeometry(4, true)].map((geo) => {
     const im = new THREE.InstancedMesh(geo, mat, CAP); im.count = 0; im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true;
     im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -380,7 +381,7 @@ function createBoulders() {
           const h3 = hash21(i + 307, j + 307);
           const sz = h2 < 0.08 ? 2.6 + 2.6 * h3 : h2 < 0.35 ? 1.0 + 1.3 * h3 : 0.35 + 0.6 * h3;
           // andesite and its weathering: warm brown-grey, some rust-stained, a few pale
-          const v = 0.24 + 0.12 * hash21(i + 309, j + 309), tint = hash21(i + 311, j + 311);
+          const v = 0.15 + 0.08 * hash21(i + 309, j + 309), tint = hash21(i + 311, j + 311);
           const c = tint < 0.2 ? [v * 1.3, v * 1.0, v * 0.78] : tint > 0.88 ? [v * 1.25, v * 1.22, v * 1.15] : [v * 1.16, v * 1.03, v * 0.9];
           out = { x, z, y: rm[0], gx, gz, sz, kind: h2 < 0.5 ? 0 : 1, c };
         }

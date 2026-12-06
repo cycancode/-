@@ -15,7 +15,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
       gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader: /* glsl */ `
     varying vec3 vW; varying vec3 vN; varying float vH; varying float vCv; varying float vZoom;
-    uniform float uPeak, uHazeK, uWildR;
+    uniform float uPeak, uHazeK, uWildR; uniform sampler2D tDetail;
     ${ATM_GLSL}
     // quintic value noise: smooth second derivative, so close-up shading has no lattice creases
     float qn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
@@ -305,6 +305,22 @@ const mountainMat = () => new THREE.ShaderMaterial({
           alb *= 1.0 - 0.45 * joint * rockK;
           // lichen-pale and iron-stained blocks among the dark
           alb *= mix(vec3(1.0), mix(vec3(1.25, 1.18, 1.08), vec3(1.15, 0.92, 0.75), step(0.5, qn(p * 0.05 + 8.0))), smoothstep(0.55, 0.75, qn(p * 0.09 + 2.0)) * rockK);
+        }
+      }
+      // underfoot: the finest noise here is a couple of metres across, so within a few dozen metres the ground was a
+      // smear. The shared micro-detail texture (grain and crushed stone) is projected on the three world axes and
+      // brought in up close, in both the albedo and the bump, at two scales
+      {
+        float mK = 1.0 - smoothstep(25.0, 90.0, length(cameraPosition - vW));
+        if (mK > 0.01) {
+          vec3 wN = n * n; wN /= (wN.x + wN.y + wN.z);
+          vec4 t1 = texture2D(tDetail, vW.zy / 1.7) * wN.x + texture2D(tDetail, vW.xz / 1.7) * wN.y + texture2D(tDetail, vW.xy / 1.7) * wN.z;
+          vec4 t2 = texture2D(tDetail, vW.zy / 0.45 + 0.3) * wN.x + texture2D(tDetail, vW.xz / 0.45 + 0.3) * wN.y + texture2D(tDetail, vW.xy / 0.45 + 0.3) * wN.z;
+          float mg = (t1.a - 0.5) + (t2.r - 0.5) * 0.6;
+          alb *= 1.0 + mg * 0.9 * mK * (1.0 - 0.7 * snow);
+          vec3 dpx = dFdx(vW), dpy = dFdy(vW); float hx = dFdx(mg), hy = dFdy(mg);
+          vec3 r1 = cross(dpy, nn), r2 = cross(nn, dpx); float det = dot(dpx, r1);
+          nn = normalize(mix(nn, normalize(abs(det) * nn - 0.06 * sign(det) * (hx * r1 + hy * r2)), mK));
         }
       }
       float ndl = max(dot(nn, uLightDir), 0.0);

@@ -679,7 +679,7 @@ export function createCanopy() {
           gl_FragColor = vec4(0.0, 0.01, 0.0, a);
         }`,
     });
-    const shm = new THREE.Mesh(qg, sm); shm.frustumCulled = false; shm.renderOrder = 1;
+    const shm = new THREE.Mesh(qg, sm); shm.frustumCulled = false; shm.renderOrder = 1; shm.userData.probeSkip = true;     // soft blobs: nothing a car reflection shows
     g.add(shm);
   }
   // close to the eye (a low flight, a drive out past the grid) the nearest crowns become real trees: the same

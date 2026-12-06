@@ -340,7 +340,7 @@ export function patch(mat, opt = {}) {
       .replace('#include <fog_fragment>', (opt.final || '') + '\ngl_FragColor.rgb = applyFog(gl_FragColor.rgb, vWPos);\n#ifdef OPAQUE\ngl_FragColor.a = 1.0 - gSSR;\n#endif');
   };
   const key = strHash((opt.mat || '') + (opt.vertPars || '') + (opt.vertBegin || '') + (opt.vert || '') + (opt.fragPars || '') + (opt.frag || '') + (opt.post || '') + (opt.final || '') + (opt.key || ''));
-  mat.customProgramCacheKey = () => key;
+  mat.customProgramCacheKey = () => key; mat.userData.key = opt.key || mat.userData.key;
   return mat;
 }
 

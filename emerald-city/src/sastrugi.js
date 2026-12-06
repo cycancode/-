@@ -52,8 +52,12 @@ export function createSastrugi() {
       void main() {
         // one right at the camera would stand as a white wall across the lens: it settles into the snow as you come up
         vec3 o = (modelMatrix * instanceMatrix[3]).xyz;
-        float sq = smoothstep(2.0, 6.0, length(cameraPosition.xz - o.xz));
-        vec4 w = modelMatrix * instanceMatrix * vec4(position.x, position.y * sq, position.z, 1.0);
+        float dO = length(cameraPosition.xz - o.xz), sq = smoothstep(2.0, 6.0, dO);
+        // and further off each sinks back into the snow: seen low across the dome from a few dozen metres, a ridge
+        // brighter than the snowfield round it read as a white dash, a field of them as scraps of paper
+        float sink = 1.0 - smoothstep(30.0, ${(RAD - 8).toFixed(1)}, dO);
+        vec4 w = modelMatrix * instanceMatrix * vec4(position.x, position.y * sq * sink, position.z, 1.0);
+        w.y -= (1.0 - sink) * 0.25;
         vW = w.xyz;
         vN = normalize(mat3(modelMatrix) * transpose(inverse(mat3(instanceMatrix))) * normal);   // (the ridge is scaled very unevenly)
         vFade = 1.0 - smoothstep(${(RAD - 25).toFixed(1)}, ${RAD.toFixed(1)}, length(cameraPosition.xz - w.xz));

@@ -668,6 +668,11 @@ function boot() {
     for (let i = 0; i < 2; i++) player.update(sdt / 2, traffic);
     traffic.update(sdt, player, camera);
     for (let i = 0; i < 2; i++) plane.update(sdt / 2);
+    {
+      // the floats' waterline foam and wake (water.js): only while the plane sits in the water, easing in and out
+      const fw = U.uFloat.value, on = mode === 'fly' && plane.root.visible && plane.pos.y - KEEL < 0.5 ? 1 : 0;
+      fw.set(plane.pos.x, plane.pos.z, plane.heading, lerp(fw.w, on, 1 - Math.exp(-4 * sdt))); U.uFloatS.value = plane.speed;
+    }
     if (mode === 'walk') {
       for (let i = 0; i < 2; i++) walker.update(sdt / 2, traffic, player);
       const ev = walker.event; walker.event = null;

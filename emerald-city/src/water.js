@@ -13,6 +13,7 @@ export function createWater() {
     fragmentShader: /* glsl */ `
       varying vec3 vW;
       ${ATM_GLSL}
+      uniform vec4 uFloat; uniform float uFloatS;
       vec2 waveGrad(vec2 p, float t, float fp){
         // sum of directional sine waves; each one fades out once it is smaller than a couple of pixels
         vec2 g = vec2(0.0);
@@ -137,9 +138,42 @@ export function createWater() {
           col += lc * lights * uNight * (0.12 + fres) * 0.80;
           col += vec3(1.0, 0.70, 0.38) * lampL * uNight * (0.35 + 0.5 * fres) * 1.25;
         }
+        // the seaplane's floats sit in the water, not on a mirror: a ragged collar of foam where each hull cuts the
+        // surface, the water round it stirred dark, and once it moves, white water off the sterns and the two arms of a
+        // wake opening behind at the classic ~19 degrees, fading as they spread
+        float foamM = 0.0;
+        if (uFloat.w > 0.01) {
+          vec2 dp = p - uFloat.xy; float ch = cos(uFloat.z), sh = sin(uFloat.z);
+          vec2 lp = vec2(dot(dp, vec2(ch, -sh)), dot(dp, vec2(sh, ch)));     // across, along the hull (forward +)
+          if (dot(lp, lp) < 220.0 * 220.0) {
+            float sp = uFloatS, mv = smoothstep(0.5, 4.0, sp), foam = 0.0, stir = 0.0;
+            for (int k = 0; k < 2; k++) {
+              vec2 q = vec2(lp.x - (k == 0 ? -1.42 : 1.42), lp.y);
+              float d = length(vec2(q.x, q.y - clamp(q.y, -3.6, 3.1))) - 0.30;
+              float ad = max(d, 0.0);
+              foam += exp(-ad / (0.10 + 0.22 * mv)) * (1.0 + mv * smoothstep(2.0, 3.4, q.y));   // bow wave piles up
+              stir += exp(-ad / 1.4);
+              float b = -3.6 - q.y;                               // metres astern of this float
+              if (b > 0.0) {
+                float arm = exp(-pow((abs(q.x) - 0.36 * b - 0.25) / (0.22 + 0.05 * b), 2.0)) * exp(-b / (10.0 + 2.5 * sp));
+                float trail = exp(-pow(q.x / (0.28 + 0.07 * b), 2.0)) * exp(-b / (4.0 + 1.8 * sp));
+                foam += (arm * 0.9 + trail * 1.3) * mv;
+                stir += trail * mv;
+              }
+            }
+            // foam is never a smooth smear: lace of bubbles torn by the chop, drifting slowly
+            float lace = vnoise(p * 2.3 + vec2(t * 0.35, -t * 0.2)) * 0.5 + vnoise(p * 6.1 - vec2(t * 0.5, 0.0)) * 0.3 + vnoise(p * 17.0 + t * 0.8) * 0.2;
+            float lw = fwidth(foam * lace) + 0.02;
+            // dense right at the hull, opening into veins and holes as it trails away
+            foamM = smoothstep(0.55 - lw, 0.62 + lw, foam * (0.15 + 1.5 * lace)) * min(foam, 1.0) * uFloat.w * (1.0 - smoothstep(60.0, 220.0, dist));
+            col *= 1.0 - 0.3 * clamp(stir, 0.0, 1.0) * uFloat.w * (1.0 - foamM);
+            vec3 foamC = vec3(0.70, 0.75, 0.77) * (uAmb + uLightCol * max(uLightDir.y, 0.0) * 0.8);
+            col = mix(col, foamC, foamM * 0.8);
+          }
+        }
         col = applyFog(col, vW);
         // ask the reflection pass for the skyline, the ferry and the wheel, strongest at grazing angles
-        gl_FragColor = vec4(col, 1.0 - clamp(fres * 1.1, 0.0, 0.8) * smoothstep(2600.0, 500.0, length(vW - cameraPosition)));
+        gl_FragColor = vec4(col, mix(1.0 - clamp(fres * 1.1, 0.0, 0.8) * smoothstep(2600.0, 500.0, length(vW - cameraPosition)), 1.0, foamM));
       }`,
   });
   const m = new THREE.Mesh(g, mat);

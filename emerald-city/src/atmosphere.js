@@ -22,6 +22,8 @@ export const U = {
   uWet: { value: 0.35 },
   uRain: { value: 0 },
   uCar: { value: new THREE.Vector4(1e5, 0, 1e5, 0) },   // the player's car (x, ground y, z, heading): it hides what lies behind it in puddles
+  uFloat: { value: new THREE.Vector4(1e5, 1e5, 0, 0) },  // the seaplane on the water (x, z, heading, how far it sits in it) for its foam and wake
+  uFloatS: { value: 0 },
   uCloud: { value: 0.40 },
   uSunDisc: { value: 1 },
   tDetail: { value: makeDetailTexture() },

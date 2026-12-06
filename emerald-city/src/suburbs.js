@@ -223,6 +223,31 @@ export function suburbFree(x, z, H) {
   return !(Math.abs(fx) < (big ? 0.46 : 0.40) && Math.abs(fz) < (big ? 0.45 : 0.38));
 }
 
+/** Is (x, z) suburban lawn, as the ground shader paints it close up (ground.js, the yards): clear of the streets,
+ *  pavements and driveways, outside every house footprint, not a car park or the warehouse flats. Returns the lot's
+ *  lawn kind (ground.js \`lt\`: < 0.25 let go and straw-coloured, > 0.8 lush and kept) or -1. For the 3D grass. */
+export function lawnAt(x, z) {
+  if (inGrid(x, z)) return -1;
+  const dC = Math.hypot(x - 400, z - 500); if (dC > 4200) return -1;
+  const hgt = H(x, z); if (hgt < 2) return -1;
+  const urban = sstep(5600, 2300, dC + 1500 * (fbm3(x * 0.0006 + 5, z * 0.0006 + 5) - 0.5)) * sstep(260, 110, hgt) * sstep(1.5, 4.5, hgt);
+  if (urban < 0.7 || indusAt(x, z) > 0.4) return -1;
+  const [wx, wz] = warp(x, z);
+  if (roadD(wx, wz) < 7.9) return -1;
+  const bh = hash21(Math.floor((wx + 50) / 100) + 17, Math.floor((wz - ST_Z0 + 60) / 120) + 17);
+  if (bh >= 0.10 && bh < 0.17) return -1;                                     // a car park
+  const gx = Math.floor(wx / 20), gz = Math.floor((wz - 12) / 24);
+  if (bh >= 0.10 && hash21(gx, gz) >= 0.20) {
+    const tx = (gx + 0.5) * 20, tz = (gz + 0.5) * 24 + 12, h22 = hash22(gx + 5, gz + 5);
+    const hx = (0.24 + 0.12 * h22[0]) * 20, hz = (0.22 + 0.12 * h22[1]) * 24;
+    let built = true;
+    for (const [cx, cz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) if (roadD(tx + cx * hx, tz + cz * hz) < 9) { built = false; break; }
+    if (built && Math.abs(wx - tx) < hx + 0.3 && Math.abs(wz - tz) < hz + 0.3) return -1;
+  }
+  if (bh >= 0.10 && onDrive(wx, wz, 0.15)) return -1;
+  return bh < 0.10 ? 0.5 : hash21(gx + 23, gz + 23);
+}
+
 const placementMemo = new Map();
 export function suburbPlacements(maxR = 4200) {
   if (!placementMemo.has(maxR)) placementMemo.set(maxR, placeSuburbs(maxR));

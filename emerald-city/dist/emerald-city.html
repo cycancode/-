@@ -6719,6 +6719,10 @@ float busOnly(vec2 uv){
       // length all round the cone, which from a few km off read as a stretched texture, like melted wax. Real gullies
       // wander: bend the angle they are laid along by two scales of noise, and break them into shorter runs
       float angW = ang + (qn(vec2(rr * 5.0, ang * 18.0)) - 0.5) * 0.014 + (qn(vec2(rr * 19.0, ang * 70.0 + 3.0)) - 0.5) * 0.005;
+      // the fall-line textures (gullies, ice combing, crag bands, drift breaks) laid by arc length: by angle they ran
+      // the same count round the cone at every height, so up near the summit, where the circle is small, they were a few
+      // metres apart and smeared into fine brown streaks like a stretched texture (angA matches angW at mid-flank, rr 0.4)
+      float angA = angW * rr / 0.4;
       float ribW = 0.14 + 0.12 * qn(vec2(floor(ang * 13.0 + wob * 13.0), 9.0));
       float ribD = abs(ribs - 0.5) * 2.0;                                                // 1 at the cleaver crest
       float cleaver = smoothstep(1.0 - ribW, 1.0 - ribW * 0.35, ribD) * smoothstep(0.05, 0.14, rr) * smoothstep(0.78, 0.5, rr) * onR * smoothstep(0.25, 0.6, qn(vec2(rr * 7.0, ang * 13.0 + 3.0)) + 0.3);
@@ -6727,7 +6731,7 @@ float busOnly(vec2 uv){
       float side = sign(ribs - 0.5);
       // on the mountain the ice is combed downhill: swap most of the blotchy relief for ridges along the fall line
       vec3 iso = nn - n;
-      float comb = (qn(vec2(rr * 55.0, angW * 240.0)) - 0.5) * 0.08 + (qn(vec2(rr * 150.0, angW * 900.0)) - 0.5) * 0.08 * nearK;
+      float comb = (qn(vec2(rr * 55.0, angA * 240.0)) - 0.5) * 0.08 + (qn(vec2(rr * 150.0, angA * 900.0)) - 0.5) * 0.08 * nearK;
       // the summit dome too is wind-planed snow, not a field of lumps: calm the relief there as well (only the combing,
       // whose directions all converge on the top, is left out near it)
       nn = normalize(mix(nn, n + iso * 0.2 + vec3(tang.x, 0.0, tang.y) * comb * smoothstep(0.04, 0.1, rr), onR));
@@ -6825,13 +6829,13 @@ float busOnly(vec2 uv){
       float glacK = smoothstep(0.42, 0.66, h);
       // on the mountain the lingering snow below the ice lies in the gullies: long tongues down the fall line, held in
       // the hollows (isotropic noise thresholded here left round white spots, a polka-dot hillside)
-      float gully = qn(vec2(angW * 900.0, rr * 80.0)) * 0.65 + qn(vec2(angW * 2300.0, rr * 160.0)) * 0.35;
+      float gully = qn(vec2(angA * 900.0, rr * 80.0)) * 0.65 + qn(vec2(angA * 2300.0, rr * 160.0)) * 0.35;
       // (up on the ice there are no gully tongues: a glacier is one broad white stream between its cleavers)
       float patchN = mix((fine - 0.5) * 0.05 + (d2 - 0.5) * 0.05, (gully - 0.5) * 0.12 * (1.0 - 0.8 * glacK) + (d2 - 0.5) * 0.03 - vCv * 0.025, onR);
       float snow = smoothstep(snowLine - 0.05, snowLine + 0.08, h - slope * mix(0.42, 0.22, glacK) + patchN + (d3 - 0.5) * 0.025 * nearK);
       // dark cleavers and rock bands breaking through the ice
       // (on the cone the rock bands run down the fall line too; round noise here left round islands of snow on the rock)
-      float cragN = mix(qn(p * 0.0042 + 2.0) * qn(p * 0.0125 + 7.0), qn(vec2(angW * 260.0 + 2.0, rr * 30.0)) * qn(vec2(angW * 520.0 + 7.0, rr * 90.0)), onR);
+      float cragN = mix(qn(p * 0.0042 + 2.0) * qn(p * 0.0125 + 7.0), qn(vec2(angA * 260.0 + 2.0, rr * 30.0)) * qn(vec2(angA * 520.0 + 7.0, rr * 90.0)), onR);
       float crag = smoothstep(0.46, 0.66, cragN * 2.4 + slope * 0.95) * (1.0 - smoothstep(0.52, 0.86, h));
       // (on Rainier's own cone the noise bands were what striped the ice top to bottom like wax down a candle: there
       // the rock that breaks the glaciers is the mountain's real ridges, ridgeRock below, and the bands only fleck it)
@@ -6974,7 +6978,7 @@ float busOnly(vec2 uv){
       snow *= 1.0 - tree * 0.9;
       snowC = mix(snowC, vec3(0.40, 0.38, 0.36) * (0.8 + 0.4 * d2), smoothstep(snowLine + 0.13, snowLine - 0.02, h) * 0.6 * onR);
       // near the snowline the tongues break up along their length into separate drifts, not unbroken ribbons
-      float brk = qn(vec2(ang * 300.0 + 11.0, rr * 70.0)) * 0.7 + qn(vec2(ang * 900.0, rr * 160.0)) * 0.3;
+      float brk = qn(vec2(angA * 300.0 + 11.0, rr * 70.0)) * 0.7 + qn(vec2(angA * 900.0, rr * 160.0)) * 0.3;
       snow *= mix(1.0, smoothstep(0.32, 0.56, brk), smoothstep(snowLine + 0.16, snowLine + 0.03, h) * onR);
       alb = mix(alb, snowC, snow);
       // bare rock up close: blocky, fractured andesite, not a smooth brown strip. Facets a few metres to tens of metres

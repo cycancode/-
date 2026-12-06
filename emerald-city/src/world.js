@@ -184,6 +184,15 @@ export function colliderAt(x, z) {
 }
 
 /** Mount Rainier's surface, relative to its own centre (metres). */
+function cirque(px, pz, ux, uz, a0, a1, w0, D) {
+  const l = Math.hypot(ux, uz); ux /= l; uz /= l;
+  const a = px * ux + pz * uz;
+  if (a < a0 - 200 || a > a1) return 0;
+  const c = -px * uz + pz * ux + (ridged(px * 0.0016 + 31, pz * 0.0016 + 7, 3) - 0.5) * 260;
+  const prof = smoothstep(a0 - 90, a0 + 230, a) * (1 - smoothstep(a1 - 1100, a1, a)) * (0.85 + 0.3 * ridged(px * 0.002 + 3, pz * 0.002 + 61, 2));
+  const q = c / (w0 + 0.2 * Math.max(a - a0, 0));
+  return D * prof * Math.exp(-q * q * q * q);
+}
 export function rainierHeight(px, pz) {
   const R = RAINIER.r, r = Math.hypot(px, pz) / R;
   if (r >= 1) return 0;
@@ -216,6 +225,11 @@ export function rainierHeight(px, pz) {
   h += (ridged(px * 0.011 + 1, pz * 0.011 + 5, 2) - 0.5) * 0.014 * flank * iceCap;
   const dc = Math.hypot(px, pz), dw = Math.hypot(px + 330, pz - 120);
   h += -0.013 * Math.exp(-((dc / 150) ** 2)) + 0.007 * Math.exp(-(((dc - 215) / 75) ** 2)) - 0.008 * Math.exp(-((dw / 110) ** 2));
+  // cirques: the cone is not turned on a lathe. Glaciers have bitten great amphitheatres out of its flanks, each walled
+  // at its head by a cliff hundreds of metres high (Willis Wall on the north face, toward the city; Sunset Amphitheater
+  // on the west), floored with ice that pours out through the gap. Each is a trough along a direction from the summit:
+  // a steep headwall where it begins, a broad floor widening downhill, steep sides, a ragged rim
+  h -= cirque(px, pz, 0.08, -1, 820, 3600, 560, 0.17) + cirque(px, pz, -0.93, 0.37, 1100, 3300, 430, 0.12);
   const foot = smoothstep(0.22, 0.6, r);
   h += foot * 0.17 * ridged(px * 0.00042 + 50, pz * 0.00042 + 20, 5);
   h *= 1 - smoothstep(0.82, 1.0, r);

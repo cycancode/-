@@ -237,6 +237,77 @@ function createTufts() {
   return im;
 }
 
+// the unmown fringe along the top of Queen Anne's rockeries: where a yard's lawn breaks over the edge of the wall
+// (the ground shader's rockery starts where the slope's normal drops below 0.838), long grass and weeds the mower
+// can't reach spill out over the top stones, leaning down the face. Without them the lawn met the wall in a ruled line.
+function createSpill() {
+  const CAP = 2600, RAD = 60, CELL = 0.8, NY = 0.838;
+  const mat = bothFacesUp(new THREE.MeshStandardMaterial({ map: bladeTexture(), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.9, metalness: 0 }));
+  const im = new THREE.InstancedMesh(tuftGeometry(), mat, CAP);
+  im.count = 0; im.frustumCulled = false; im.castShadow = false; im.receiveShadow = true;
+  im.setColorAt(0, new THREE.Color(1, 1, 1)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const cache = new Map();
+  const grad = (x, z, e) => [(groundMeshH(x + e, z) - groundMeshH(x - e, z)) / (2 * e), (groundMeshH(x, z + e) - groundMeshH(x, z - e)) / (2 * e)];
+  const nyAt = (x, z) => { const [gx, gz] = grad(x, z, 0.5); return 1 / Math.sqrt(1 + gx * gx + gz * gz); };
+  function tuft(i, j) {
+    const key = i * 100003 + j;
+    if (cache.has(key)) return cache.get(key);
+    let out = null;
+    const [ox, oz] = hash22(i + 411, j + 411), x = (i + 0.1 + 0.8 * ox) * CELL, z = (j + 0.1 + 0.8 * oz) * CELL;
+    // Queen Anne's yards (ground.js resid), inside the grid, off the street and its sidewalk
+    const dRoad = Math.min(Math.abs(((x + 50) % 100 + 100) % 100 - 50), Math.abs(((z + 1020) % 120 + 120) % 120 - 60));
+    const kerry = x > 111.5 && x < 188.5 && z > -708.5 && z < -611.5;
+    if (z < -340 && z > -971 && x > -11.5 && x < 811.5 && dRoad > 11.6 && !(kerry && dRoad > 15.5)) {   // (Kerry Park's block is lawn, but its street banks are rockery too)
+      const ny = nyAt(x, z);
+      if (ny >= NY - 0.02) {
+        const [gx, gz] = grad(x, z, 1.2), gl = Math.hypot(gx, gz);
+        if (gl > 0.05) {
+          // the wall's top: the slope steepens past the rockery's threshold within a metre and a half downhill
+          const dx = -gx / gl, dz = -gz / gl;
+          let edge = -1;
+          for (const t of [0.5, 1.0, 1.5]) if (nyAt(x + dx * t, z + dz * t) < NY) { edge = t; break; }
+          const h1 = hash21(i + 413, j + 413);
+          // in runs and gaps (a gardener strims some walls; others are let go), never an even row of little bushes
+          const run = vnoise(x * 0.35 + 3, z * 0.35 + 3) * 0.7 + vnoise(x * 1.3, z * 1.3) * 0.3;
+          if (edge > 0 && h1 < (run - 0.32) * 2.4) {
+            const v = 0.55 + 0.4 * hash21(i + 417, j + 417), dry = hash21(i + 419, j + 419);
+            const straw = dry > 0.7 ? (dry - 0.7) * 2.5 : 0;
+            out = { x: x + dx * (edge - 0.35), z: z + dz * (edge - 0.35), dx, dz, s: 0.35 + 0.75 * Math.pow(hash21(i + 415, j + 415), 1.6), a: h1 * 40 + i * 0.7,
+              c: [(0.42 + 0.35 * straw) * v, (0.56 + 0.08 * straw) * v, (0.27 + 0.02 * straw) * v] };
+            out.y = groundMeshH(out.x, out.z) - 0.04;
+          }
+        }
+      }
+    }
+    if (cache.size > 120000) cache.clear();
+    cache.set(key, out);
+    return out;
+  }
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), sv = new THREE.Vector3(), tv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), ax = new THREE.Vector3(), col = new THREE.Color();
+  let lastX = 1e9, lastZ = 1e9, acc = 1;
+  im.userData.update = (cam, dt) => {
+    acc += dt; if (acc < 0.2) return; acc = 0;
+    if (Math.abs(cam.x - lastX) < 2 && Math.abs(cam.z - lastZ) < 2) return;
+    lastX = cam.x; lastZ = cam.z;
+    let n = 0;
+    if (cam.z < -340 + RAD && cam.y - groundMeshH(cam.x, cam.z) < 60) {
+      const i0 = Math.floor((cam.x - RAD) / CELL), i1 = Math.floor((cam.x + RAD) / CELL), j0 = Math.floor((cam.z - RAD) / CELL), j1 = Math.floor((cam.z + RAD) / CELL);
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1 && n < CAP; i++) {
+        const c = tuft(i, j); if (!c) continue;
+        const d = Math.hypot(c.x - cam.x, c.z - cam.z); if (d > RAD) continue;
+        const grow = ss(RAD, RAD - 8, d);
+        // leaning out over the wall: tipped about the axis along the wall's top, toward the street
+        ax.set(c.dz, 0, -c.dx); q.setFromAxisAngle(ax, 0.75 + 0.35 * ((c.a * 0.37) % 1));
+        q2.setFromAxisAngle(up, c.a); q.multiply(q2);
+        sv.set(c.s * 1.5 * grow, c.s * grow, c.s * 1.5 * grow); tv.set(c.x, c.y, c.z);
+        im.setMatrixAt(n, m4.compose(tv, q, sv)); im.setColorAt(n, col.setRGB(c.c[0], c.c[1], c.c[2])); n++;
+      }
+    }
+    im.count = n; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true;
+  };
+  return im;
+}
+
 // one boulder, a unit across: a lumpy, faceted lump of andesite, flatter than it is wide; `moss` greens its top
 function boulderGeometry(seed, moss) {
   const g = new THREE.IcosahedronGeometry(0.5, 2), p = g.attributes.position, col = [];
@@ -382,8 +453,8 @@ export function createFerns() {
     im.count = n; im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true;
   };
   // the fallen logs go with them: the same forest floor, a little further out
-  const g = new THREE.Group(), logsM = createLogs(), tufts = createTufts(), rocks = createBoulders(), sast = createSastrugi();
-  g.add(im, logsM, tufts, rocks, sast);
-  g.userData.update = (cam, dt = 0.016) => { im.userData.update(cam, dt); logsM.userData.update(cam, dt); tufts.userData.update(cam, dt); rocks.userData.update(cam, dt); sast.userData.update(cam, dt); };
+  const g = new THREE.Group(), logsM = createLogs(), tufts = createTufts(), rocks = createBoulders(), sast = createSastrugi(), spill = createSpill();
+  g.add(im, logsM, tufts, rocks, sast, spill);
+  g.userData.update = (cam, dt = 0.016) => { im.userData.update(cam, dt); logsM.userData.update(cam, dt); tufts.userData.update(cam, dt); rocks.userData.update(cam, dt); sast.userData.update(cam, dt); spill.userData.update(cam, dt); };
   return g;
 }

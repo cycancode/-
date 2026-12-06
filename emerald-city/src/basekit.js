@@ -10,6 +10,36 @@ import { shopAtlas } from './shopatlas.js';
 export const BASE = { w: 6, h: 5.4, names: ['base_lobby', 'base_retail', 'base_glass', 'base_stone', 'base_garage', 'base_corner'] };
 export const hasBaseKit = () => !!ASSETS.base_kit;
 
+// The kit bakes every awning in one navy stripe, so every street read as one chain store. Each shop picks its own
+// canvas: plain dyed colours (forest green, burgundy, black, tan, terracotta, teal, the navy) or a classic two-tone
+// stripe on cream. The bake's two stripe tones become the mask, and its weave and grime carry over as a shade.
+const AWNING_FRAG = /* glsl */ `
+  if (vWPos.y - vBase > 2.4) {
+    vec3 c0 = diffuseColor.rgb;
+    // the awning's navy in the atlas: blue well above green, green above red, and only up where the awnings hang
+    float awK = smoothstep(1.35, 1.6, c0.b / max(c0.g, 1e-3)) * smoothstep(1.15, 1.4, c0.g / max(c0.r, 1e-3)) * smoothstep(0.08, 0.11, c0.b) * (1.0 - smoothstep(0.32, 0.4, c0.b))
+              * smoothstep(2.4, 2.7, vWPos.y - vBase);
+    float lum = dot(c0, vec3(0.30, 0.59, 0.11));
+    float stK = smoothstep(0.092, 0.108, lum);
+    float shade = clamp(lum / mix(0.0858, 0.1138, stK), 0.5, 1.6);
+    float pick = floor(hash21(floor(vOrg / 12.0) + 77.0) * 10.0);
+    vec3 a, b;
+    if (pick < 1.0)      { a = vec3(0.030, 0.095, 0.050); b = a * 1.25; }          // forest green
+    else if (pick < 2.0) { a = vec3(0.180, 0.025, 0.035); b = a * 1.25; }          // burgundy
+    else if (pick < 3.0) { a = vec3(0.020, 0.020, 0.022); b = a * 1.4; }           // black
+    else if (pick < 4.0) { a = vec3(0.050, 0.090, 0.160); b = vec3(0.070, 0.120, 0.200); }   // the navy
+    else if (pick < 5.0) { a = vec3(0.300, 0.235, 0.140); b = a * 1.12; }          // tan canvas
+    else if (pick < 6.0) { a = vec3(0.340, 0.040, 0.030); b = vec3(0.600, 0.560, 0.460); }   // red and cream
+    else if (pick < 7.0) { a = vec3(0.030, 0.130, 0.060); b = vec3(0.600, 0.570, 0.470); }   // green and cream
+    else if (pick < 8.0) { a = vec3(0.040, 0.065, 0.150); b = vec3(0.620, 0.610, 0.570); }   // navy and white
+    else if (pick < 9.0) { a = vec3(0.330, 0.100, 0.045); b = a * 1.15; }          // terracotta
+    else                 { a = vec3(0.020, 0.110, 0.120); b = a * 1.2; }           // teal
+    vec3 cloth = mix(a, b, stK) * shade;
+    // sun-faded along the top of the slope, where the light falls all day
+    cloth = mix(cloth, cloth * 0.75 + vec3(dot(cloth, vec3(0.33))) * 0.35 + 0.01, 0.35 * smoothstep(0.3, 0.9, normalize(vWNrm).y));
+    diffuseColor.rgb = mix(c0, cloth, awK);
+  }`;
+
 /** placements: [{ x, y, z, rot, sx, sy, type (index into BASE.names), tint: [r, g, b] }] */
 export function createBaseKit(placements) {
   const group = new THREE.Group(); if (!hasBaseKit() || !placements.length) return group;
@@ -75,9 +105,9 @@ export function createBaseKit(placements) {
           // the foot of the wall: rain splash and street grime darken the bottom hand-span, and where the street slopes
           // the foundation below the bay's base line shows as the same dark plinth instead of a pale sliver of texture
           diffuseColor.rgb *= mix(0.42, 1.0, smoothstep(-0.02, 0.35, hyB)) * mix(0.85, 1.0, smoothstep(0.2, 0.9, hyB + 0.25 * triDetail(vWPos * 0.3, normalize(vWNrm), 1.0).a));
-          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.74, 0.48) * uNight * (0.16 * exp(-hyB / 6.0) + 0.10 * exp(-hyB / 1.8) + 0.02);`,
-        vertPars: `flat varying float vBase;`, vert: `vBase = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y;`, fragPars: `flat varying float vBase;`,
-        key: 'basebody' });
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.74, 0.48) * uNight * (0.16 * exp(-hyB / 6.0) + 0.10 * exp(-hyB / 1.8) + 0.02);` + AWNING_FRAG,
+        vertPars: `flat varying float vBase; flat varying vec2 vOrg;`, vert: `vec4 o4 = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0); vBase = o4.y; vOrg = o4.xz;`, fragPars: `flat varying float vBase; flat varying vec2 vOrg;`,
+        key: 'basebody2' });
       const m = new THREE.InstancedMesh(geometry, mat, list.length), mm = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), c = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
       list.forEach((p, i) => {
         mm.compose(v.set(p.x, p.y, p.z), q.setFromAxisAngle(up, p.rot), s.set(p.sx, p.sy, 1)); m.setMatrixAt(i, mm);

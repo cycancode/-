@@ -23,6 +23,9 @@ export class Particles {
       fragmentShader: /* glsl */ `uniform vec3 uLightCol, uAmb; uniform float uNight; varying float vA; varying float vShade;
         void main(){ vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0; if (r > 1.0) discard;
           float soft = (1.0 - r * r); soft *= soft;
+          // a puff is never a clean disc: break it into clumps (fixed per sprite by its screen position at birth)
+          vec2 cq = q * 6.0 + vShade * 13.0 + floor(gl_FragCoord.xy / 4096.0);
+          soft *= 0.55 + 0.45 * sin(cq.x * 1.7 + sin(cq.y * 2.3)) * sin(cq.y * 1.9 + sin(cq.x * 1.3));
           vec3 lit = uAmb * 1.6 + uLightCol * 0.16 * (1.0 - uNight) + vec3(0.06, 0.05, 0.04) * uNight;
           gl_FragColor = vec4(mix(vec3(0.55, 0.53, 0.50), vec3(1.0), vShade) * lit, vA * soft); }`,
     });

@@ -781,7 +781,16 @@ function boot() {
         else fx.emit(wx, player.y + 0.1, wz, player.vel.x * 0.55 + (Math.random() - 0.5) * 2, 1.2 + Math.random() * 1.6, player.vel.z * 0.55 + (Math.random() - 0.5) * 2, { size: 0.35, grow: 1.6, alpha: 0.22, shade: 0.75, life: 0.7 + Math.random() * 0.4 });
       }
     }
-    if (mode === 'fly' && plane.spray > 0.15) for (let k = 0; k < 3; k++) fx.emit(plane.pos.x + (Math.random() - 0.5) * 3, 0.3, plane.pos.z + (Math.random() - 0.5) * 3, plane.vel.x * 0.4 + (Math.random() - 0.5) * 4, 2 + Math.random() * 3 * plane.spray, plane.vel.z * 0.4 + (Math.random() - 0.5) * 4, { size: 0.8, grow: 3, alpha: 0.35, shade: 0.9, life: 1.1 });
+    // spray thrown off each float's step and sides (not one big puff between the floats, where a sprite the size of a
+    // car cut flat into the water and read as a soft grey box)
+    if (mode === 'fly' && plane.spray > 0.15) {
+      const h = plane.heading, fx0 = Math.sin(h), fz0 = Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h);
+      for (let k = 0; k < 4; k++) {
+        const side = k & 1 ? 1 : -1, out = side * (1.42 + 0.3 * (Math.random() < 0.5 ? -1 : 1)), along = -0.5 - Math.random() * 3;
+        const sx = plane.pos.x + rx * out + fx0 * along, sz = plane.pos.z + rz * out + fz0 * along, kick = 1.5 + Math.random() * 2.5 * plane.spray;
+        fx.emit(sx, 0.45, sz, plane.vel.x * 0.5 + rx * side * kick, 1.5 + Math.random() * 3 * plane.spray, plane.vel.z * 0.5 + rz * side * kick, { size: 0.3, grow: 1.4, alpha: 0.28, shade: 0.9, life: 0.7 + Math.random() * 0.4 });
+      }
+    }
     fx.update(sdt, glowU.uPx.value);
     rain.visible = state.rain > 0.02;
     splashes.mesh.visible = rain.visible; splashes.update(camera.position, t);

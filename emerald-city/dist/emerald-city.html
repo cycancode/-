@@ -6125,7 +6125,24 @@ float busOnly(vec2 uv){
         yard *= 1.0 + 0.09 * sg * step(0.25, lt) * step(lh, 0.7) * (1.0 - smoothstep(0.25, 0.9, muf));
         yard = mix(yard, vec3(0.13, 0.12, 0.09) * (0.85 + 0.3 * vnoise(p * 0.9)), smoothstep(0.74, 0.86, vnoise(p * 0.15 + 4.0)) * 0.5);      // bare patches
         forest = mix(forest, yard, hClear);
-        forest = mix(forest, vec3(0.075, 0.075, 0.078) * (0.85 + 0.3 * vnoise(p * 0.3)), hStreet * hClear);
+        // the streets: old country asphalt, its two wheel tracks polished darker, the edge crumbling into a gravel
+        // shoulder, sealed cracks and patches, a faded dashed centre line on the main street
+        float onMain = step(abs(hLoc.y), 4.6);
+        float kkH = floor(hLoc.x / 90.0 + 0.5);
+        float acr = mix(hLoc.x - kkH * 90.0, hLoc.y, onMain), alg = mix(hLoc.y, hLoc.x, onMain), hw = mix(3.2, 4.0, onMain);
+        float mpH = fwidth(p.x) + fwidth(p.y) + 1e-3;
+        vec3 asp = vec3(0.078, 0.077, 0.079) * (0.86 + 0.28 * vnoise(p * 0.3)) * (0.93 + 0.14 * vnoise(p * 2.3 + 5.0));
+        float trk = 0.0; for (int k = 0; k < 2; k++) { float c0 = (k == 0 ? -1.0 : 1.0) * hw * 0.5; trk += exp(-pow((abs(acr - c0) - 0.85) / 0.35, 2.0)); }
+        asp *= 1.0 - 0.13 * trk * (1.0 - smoothstep(0.3, 1.5, mpH));
+        float ptc = step(0.78, hash21(floor(vec2(alg / 7.0, acr / 2.2)) + 61.0)) * (1.0 - smoothstep(0.8, 2.0, mpH));
+        asp = mix(asp, vec3(0.055, 0.056, 0.06), ptc * 0.8);                                                  // patched squares, newer and darker
+        float cr = abs(vnoise(vec2(alg * 0.35, acr * 0.9) + 13.0) - 0.5) + 0.06 * vnoise(p * 3.0);
+        asp *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.012 + mpH * 0.3, cr - 0.035)) * (1.0 - smoothstep(0.15, 0.5, mpH));   // sealed cracks
+        float edgeR = abs(acr) - hw + 0.25 + (vnoise(vec2(alg * 0.6, 3.0)) - 0.5) * 0.5;
+        asp = mix(asp, vec3(0.16, 0.145, 0.12) * (0.8 + 0.4 * vnoise(p * 1.7)), smoothstep(-0.25, 0.1, edgeR));   // gravel shoulder
+        float dash = onMain * lineAA(abs(acr), 0.06, mpH) * step(0.55, fract(alg / 9.0)) * (0.55 + 0.45 * vnoise(p * 0.8));
+        asp = mix(asp, vec3(0.34, 0.27, 0.07), dash * 0.8);
+        forest = mix(forest, asp, hStreet * hClear);
       }
       forest = mix(forest, vec3(0.085, 0.084, 0.082) * (0.85 + 0.3 * vnoise(p * 0.3)), hOk * rk * smoothstep(3.0, 6.0, hgt));
       forest = mix(forest, vec3(0.175, 0.16, 0.13) * (0.85 + 0.3 * vnoise(p * 0.5)), hGr * rural * smoothstep(3.0, 6.0, hgt) * smoothstep(0.8, 0.9, normalize(vWNrm).y));

@@ -5,9 +5,15 @@ import { RAINIER, rainierHeight, rainierSurface, groundHeight } from './world.js
 import { U, ATM_GLSL, patch } from './atmosphere.js';
 import { fbm, ridged, smoothstep, rng, lerp, MB } from './util.js';
 import { firInstances } from './foliage.js';
+import { rainierMesh } from './wildwood.js';
+import { cliffDisp } from './cliffs.js';
+
+// the cliff patch's square (centre x, z, half size, on): the mountain mesh is cut away inside it
+const PATCH = { value: new THREE.Vector4(0, 0, 0, 0) };
+let BASE = null;           // the mountain mesh's smoothed normals and convexity, for the patch to carry on
 
 const mountainMat = () => new THREE.ShaderMaterial({
-  uniforms: { ...U, uPeak: { value: RAINIER.h }, uHazeK: { value: 1 } },
+  uniforms: { ...U, uPeak: { value: RAINIER.h }, uHazeK: { value: 1 }, uPatch: { value: new THREE.Vector4(0, 0, 0, 0) } },
   vertexShader: /* glsl */ `
     varying vec3 vW; varying vec3 vN; varying float vH; varying float vCv; varying float vZoom;
     attribute float aH; attribute float aCv;
@@ -15,7 +21,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
       gl_Position = projectionMatrix * viewMatrix * w; }`,
   fragmentShader: /* glsl */ `
     varying vec3 vW; varying vec3 vN; varying float vH; varying float vCv; varying float vZoom;
-    uniform float uPeak, uHazeK, uWildR; uniform sampler2D tDetail;
+    uniform float uPeak, uHazeK, uWildR; uniform sampler2D tDetail; uniform vec4 uPatch;
     ${ATM_GLSL}
     // quintic value noise: smooth second derivative, so close-up shading has no lattice creases
     float qn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
@@ -24,6 +30,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
     vec2 qg(vec2 p, float e){ float c = qf(p); return vec2(qf(p + vec2(e, 0.0)) - c, qf(p + vec2(0.0, e)) - c) / e; }
     const float SNOW_RELIEF = 1.8;
     void main(){
+      if (uPatch.w > 0.5 && max(abs(vW.x - uPatch.x), abs(vW.z - uPatch.y)) < uPatch.z) discard;     // the cliff patch draws here
       vec3 n = normalize(vN);
       vec2 p = vW.xz;
       float h = vH;                       // 0..1 of summit height
@@ -418,10 +425,78 @@ function buildRainier() {
       na.set(tmp);
     }
   }
-  const m = new THREE.Mesh(g, mountainMat());
+  BASE = { N, nrm: g.attributes.normal.array, aCv };
+  const mat = mountainMat(); mat.uniforms.uPatch = PATCH;
+  const m = new THREE.Mesh(g, mat);
   m.position.set(RAINIER.x, 0, RAINIER.z);
   m.frustumCulled = false;
   return m;
+}
+
+// The cliff patch: a 600 m square of 3 m cells round the camera on Rainier's flanks, on the mountain mesh's own
+// surface (rainierMesh) carved by cliffs.js, shaded by the same material with the mesh's smoothed normals and
+// convexity carried over (so its edge doesn't show) and the carving's own slope added. It fades back to the mesh
+// over its outer 60 m, and the mesh is cut away under it.
+function buildCliffPatch() {
+  const G = 200, S = 600, CS = S / G, NV = (G + 1) * (G + 1), R = RAINIER.r;
+  const pos = new Float32Array(NV * 3), nrm = new Float32Array(NV * 3), aH = new Float32Array(NV), aCv = new Float32Array(NV);
+  const Y = new Float32Array(NV), D = new Float32Array(NV);
+  const idx = new Uint32Array(G * G * 6); let k = 0;
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) { const a = j * (G + 1) + i, b = a + 1, c = a + G + 1, d = c + 1; idx[k++] = a; idx[k++] = c; idx[k++] = b; idx[k++] = b; idx[k++] = c; idx[k++] = d; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  g.setAttribute('aH', new THREE.BufferAttribute(aH, 1)); g.setAttribute('aCv', new THREE.BufferAttribute(aCv, 1));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  const mesh = new THREE.Mesh(g, mountainMat()); mesh.frustumCulled = false; mesh.visible = false;
+  // the mesh's normal and convexity at a point, bilinear on its warped grid (as rainierMesh finds the cell)
+  const base = (x, z, out) => {
+    const N = BASE.N, px = (x - RAINIER.x) / R, pz = (z - RAINIER.z) / R, m = Math.max(Math.abs(px), Math.abs(pz));
+    const kk = Math.pow(Math.pow(m, 1 / 1.72), 0.72) || 1e-6;
+    const fi = (px / kk + 1) / 2 * (N - 1), fj = (pz / kk + 1) / 2 * (N - 1);
+    const i = Math.max(0, Math.min(N - 2, Math.floor(fi))), j = Math.max(0, Math.min(N - 2, Math.floor(fj))), fx = fi - i, fz = fj - j;
+    const w = [(1 - fx) * (1 - fz), fx * (1 - fz), (1 - fx) * fz, fx * fz], q = [j * N + i, j * N + i + 1, (j + 1) * N + i, (j + 1) * N + i + 1];
+    out[0] = out[1] = out[2] = out[3] = 0;
+    for (let t = 0; t < 4; t++) { out[0] += BASE.nrm[q[t] * 3] * w[t]; out[1] += BASE.nrm[q[t] * 3 + 1] * w[t]; out[2] += BASE.nrm[q[t] * 3 + 2] * w[t]; out[3] += BASE.aCv[q[t]] * w[t]; }
+  };
+  const bo = [0, 0, 0, 0];
+  let cx = 1e9, cz = 1e9;
+  function rebuild(x0, z0) {
+    for (let j = 0; j <= G; j++) for (let i = 0; i <= G; i++) {
+      const v = j * (G + 1) + i, rm = rainierMesh(x0 - S / 2 + i * CS, z0 - S / 2 + j * CS);
+      if (!rm) return false;
+      Y[v] = rm[0]; aH[v] = rm[1];
+    }
+    for (let j = 0; j <= G; j++) for (let i = 0; i <= G; i++) {
+      const v = j * (G + 1) + i, x = x0 - S / 2 + i * CS, z = z0 - S / 2 + j * CS;
+      const i0 = Math.max(0, i - 1), i1 = Math.min(G, i + 1), j0 = Math.max(0, j - 1), j1 = Math.min(G, j + 1);
+      const gx = (Y[j * (G + 1) + i1] - Y[j * (G + 1) + i0]) / ((i1 - i0) * CS), gz = (Y[j1 * (G + 1) + i] - Y[j0 * (G + 1) + i]) / ((j1 - j0) * CS);
+      const edge = smoothstep(S / 2, S / 2 - 60, Math.max(Math.abs(x - x0), Math.abs(z - z0)));
+      D[v] = edge > 0 ? cliffDisp(x, z, Y[v], Math.hypot(gx, gz), aH[v]) * edge : 0;
+    }
+    for (let j = 0; j <= G; j++) for (let i = 0; i <= G; i++) {
+      const v = j * (G + 1) + i, x = x0 - S / 2 + i * CS, z = z0 - S / 2 + j * CS;
+      pos[v * 3] = x - x0; pos[v * 3 + 1] = Y[v] + D[v]; pos[v * 3 + 2] = z - z0;
+      const i0 = Math.max(0, i - 1), i1 = Math.min(G, i + 1), j0 = Math.max(0, j - 1), j1 = Math.min(G, j + 1);
+      const dx = (D[j * (G + 1) + i1] - D[j * (G + 1) + i0]) / ((i1 - i0) * CS), dz = (D[j1 * (G + 1) + i] - D[j0 * (G + 1) + i]) / ((j1 - j0) * CS);
+      base(x, z, bo);
+      const ny = Math.max(bo[1], 0.05), nx = bo[0] / ny - dx, nz = bo[2] / ny - dz, l = Math.hypot(nx, 1, nz);
+      nrm[v * 3] = nx / l; nrm[v * 3 + 1] = 1 / l; nrm[v * 3 + 2] = nz / l;
+      aCv[v] = bo[3];
+    }
+    for (const a of ['position', 'normal', 'aH', 'aCv']) g.attributes[a].needsUpdate = true;
+    mesh.position.set(x0, 0, z0);
+    cx = x0; cz = z0;
+    return true;
+  }
+  mesh.userData.update = (cam) => {
+    const rm = BASE && rainierMesh(cam.x, cam.z);
+    if (!rm || rm[1] < 0.15 || cam.y - rm[0] > 600) { mesh.visible = false; PATCH.value.w = 0; return; }
+    if (!mesh.visible || Math.max(Math.abs(cam.x - cx), Math.abs(cam.z - cz)) > 90) {
+      const ok = rebuild(Math.round(cam.x / 30) * 30, Math.round(cam.z / 30) * 30);
+      mesh.visible = ok; PATCH.value.set(cx, cz, ok ? S / 2 - 1.5 : 0, ok ? 1 : 0);
+    }
+  };
+  return mesh;
 }
 
 // the cap cloud Rainier makes for itself
@@ -489,6 +564,7 @@ function buildRange({ cx, cz, radius, a0, a1, height, depth, seed, snow }) {
 export function createMountains() {
   const grp = new THREE.Group();
   grp.add(buildRainier());
+  const cliffPatch = buildCliffPatch(); grp.add(cliffPatch); grp.userData.cliffPatch = cliffPatch;
   // summit: find the true high point, plant a cairn and a flag there
   let best = [0, 0, 0];
   for (let x = -400; x <= 400; x += 20) for (let z = -400; z <= 400; z += 20) { const h = rainierHeight(x, z); if (h > best[2]) best = [x, z, h]; }

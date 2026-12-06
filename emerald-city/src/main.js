@@ -676,7 +676,7 @@ function boot() {
       if (walker.stepped) { walker.stepped = false; sound.step?.(walker.speed); footprints.userData.step(walker.pos, walker.heading); }
     }
     // ---- saucer, stunts, splashes, the law ----
-    bridgeTraffic.update(t); parked.update(dt, camera.position); grass.update(camera.position);
+    bridgeTraffic.update(t); parked.update(dt, camera.position); grass.update(camera.position); mtn.group.userData.cliffPatch.userData.update(camera.position);
     const fe = fun.update(sdt, t, { car: mode === 'drive' ? player : null, plane: mode === 'fly' ? plane.pos : null });
     player.lift = fe.lift || null;
     if (fe.abductStart) hud.say('糟了……', 4); if (fe.abductEnd) { hud.say('被送回来了。保修作废。', 5); player.lift = null; }

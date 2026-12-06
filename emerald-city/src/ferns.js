@@ -6,6 +6,7 @@ import { groundMeshH } from './ground.js';
 import { patch } from './atmosphere.js';
 import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createSastrugi } from './sastrugi.js';
+import { cliffDisp } from './cliffs.js';
 import { forestFloorAt, rainierMesh, wHash21 as hash21, wHash22 as hash22, wNoise as vnoise } from './wildwood.js';
 
 // double-sided cards lit as the clump they belong to: three flips the normal on the back face, which turns every card
@@ -376,14 +377,19 @@ function createBoulders() {
       if (h1 < talus * 1.6) {
         const e = 3, a = rainierMesh(x + e, z), b = rainierMesh(x, z + e);
         if (a && b) {
-          const gx = (a[0] - rm[0]) / e, gz = (b[0] - rm[0]) / e;
+          let gx = (a[0] - rm[0]) / e, gz = (b[0] - rm[0]) / e;
+          // on the cliff patch's carved surface (cliffs.js), and none on its walls: scree rests on the benches
+          const st = Math.hypot(gx, gz), d0 = cliffDisp(x, z, rm[0], st, hA);
+          gx += (cliffDisp(x + 1.5, z, rm[0] + gx * 1.5, st, hA) - d0) / 1.5; gz += (cliffDisp(x, z + 1.5, rm[0] + gz * 1.5, st, hA) - d0) / 1.5;
+          if (Math.hypot(gx, gz) < Math.max(1.1, st * 1.3)) {
           // mostly small stuff, a few big blocks: scree is graded, not all the one size
           const h3 = hash21(i + 307, j + 307);
           const sz = h2 < 0.08 ? 2.6 + 2.6 * h3 : h2 < 0.35 ? 1.0 + 1.3 * h3 : 0.35 + 0.6 * h3;
           // andesite and its weathering: warm brown-grey, some rust-stained, a few pale
           const v = 0.15 + 0.08 * hash21(i + 309, j + 309), tint = hash21(i + 311, j + 311);
           const c = tint < 0.2 ? [v * 1.3, v * 1.0, v * 0.78] : tint > 0.88 ? [v * 1.25, v * 1.22, v * 1.15] : [v * 1.16, v * 1.03, v * 0.9];
-          out = { x, z, y: rm[0], gx, gz, sz, kind: h2 < 0.5 ? 0 : 1, c };
+          out = { x, z, y: rm[0] + d0, gx, gz, sz, kind: h2 < 0.5 ? 0 : 1, c };
+          }
         }
       }
     } else if (h1 < 0.07 && Math.hypot(x - 400, z - 500) > 3300) {

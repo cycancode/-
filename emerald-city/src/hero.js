@@ -7,6 +7,7 @@ import { parseGLB } from './glb.js';
 import ASSETS from './assets.gen.js';
 import { H, surfaceH, groundHeight, collidersNear, insideCollider, dynamicAt } from './world.js';
 import { groundMeshH } from './ground.js';
+import { cliffAt } from './cliffs.js';
 import { clamp, damp, lerp, smoothstep } from './util.js';
 import { blobMaterial } from './car.js';
 
@@ -357,7 +358,7 @@ export class Walker {
     // stand on the ground as drawn: out in the country the terrain mesh is coarse and lies up to a metre off H, which
     // sank the dragon to its horns in the hamlets (Rainier's dome has its own surface, above H)
     const gh = groundHeight(x, z);
-    let h = gh > H(x, z) + 0.01 ? gh : groundMeshH(x, z), kind = 'ground', ride = null;
+    let h = gh > H(x, z) + 0.01 ? gh + cliffAt(x, z) : groundMeshH(x, z), kind = 'ground', ride = null;
     const sh = surfaceH(x, z); if (sh > h) h = sh;
     const list = collidersNear(x, z);
     for (let i = 0; i < list.length; i++) { const c = list[i]; if (c.top < 1e8 && !c.trunk && x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1 && c.top <= feet + STEP && c.top > h) { h = c.top; kind = 'roof'; } }

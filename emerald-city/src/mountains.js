@@ -140,8 +140,10 @@ const mountainMat = () => new THREE.ShaderMaterial({
         // each kept only while it spans a few pixels, with snow filling the hollows a shade bluer
         float pxs = length(fwidth(lp));
         float f1 = (1.0 - smoothstep(0.35, 0.7, pxs * 0.8)) * closeK, f2 = (1.0 - smoothstep(0.35, 0.7, pxs * 3.1)) * closeK;
-        vec2 g1 = qg(lp * 0.8 + 17.0, 0.3) * 0.8 * 0.22 * f1, g2 = qg(lp * 3.1 + 5.0, 0.3) * 3.1 * 0.035 * f2;
-        cavSh = (0.5 - qf(lp * 0.8 + 17.0)) * f1 + (0.5 - qf(lp * 3.1 + 5.0)) * 0.5 * f2;
+        vec2 g1 = qg(lp * 0.8 + 17.0, 0.3) * 0.8 * 0.085 * f1, g2 = qg(lp * 3.1 + 5.0, 0.3) * 3.1 * 0.014 * f2;
+        // (low swells, a few centimetres: at a quarter of a metre per metre, under a low sun every lump lit or fell
+        // dark and with its blue hollow the snow underfoot was a camouflage of blotches)
+        cavSh = (0.5 - qf(lp * 0.8 + 17.0)) * 0.4 * f1 + (0.5 - qf(lp * 3.1 + 5.0)) * 0.5 * f2;
         // grain: the crust's own few-centimetre texture, only right at the feet
         float f3 = (1.0 - smoothstep(0.35, 0.7, pxs * 14.0)) * closeK;
         vec2 g3 = qg(lp * 14.0 + 3.0, 0.3) * 14.0 * 0.0045 * f3;

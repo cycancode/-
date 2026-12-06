@@ -365,8 +365,14 @@ const mountainMat = () => new THREE.ShaderMaterial({
           alb *= mix(1.0, (0.72 + 0.4 * hash21(pc + 11.0)) * (1.0 - 0.3 * smoothstep(0.6, 1.0, pd)), peb * mK);
           alb *= mix(1.0, mix(0.82, 1.06, gk), mK * (1.0 - snow));
           alb *= 1.0 + mg * 0.9 * mK * (1.0 - 0.7 * snow);
-          mg += peb * sqrt(max(0.0, 1.0 - pd * pd)) * 0.7;              // (the pebble's dome is in the bump only)
-          vec3 dpx = dFdx(vW), dpy = dFdy(vW); float hx = dFdx(mg), hy = dFdy(mg);
+          // (the grain in the bump only while a pixel is finer than it: a few-centimetre relief on a millimetre texture,
+          // once the pixel was coarser than the grain, turned every pixel's normal its own way, a gold-and-black speckle)
+          vec3 dpx = dFdx(vW), dpy = dFdy(vW);
+          float fwm = max(length(dpx), length(dpy));
+          mg *= 0.35 * (1.0 - smoothstep(0.0006, 0.002, fwm));
+          float dm = max(0.0, 1.0 - pd * pd);
+          mg += step(0.62, hash21(pc + 7.0)) * gk * bare * smoothstep(0.5, 0.75, n.y) * dm * dm * 0.45;   // the pebble's dome, in the bump only (flat at its rim: a dome steep at the edge drew each pebble as a ring)
+          float hx = dFdx(mg), hy = dFdy(mg);
           vec3 r1 = cross(dpy, nn), r2 = cross(nn, dpx); float det = dot(dpx, r1);
           nn = normalize(mix(nn, normalize(abs(det) * nn - 0.07 * sign(det) * (hx * r1 + hy * r2)), mK));
         }

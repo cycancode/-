@@ -6,7 +6,7 @@ import { groundMeshH } from './ground.js';
 import { patch } from './atmosphere.js';
 import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createSastrugi } from './sastrugi.js';
-import { cliffDisp } from './cliffs.js';
+import { cliffDisp, cliffFoot } from './cliffs.js';
 import { forestFloorAt, rainierMesh, wHash21 as hash21, wHash22 as hash22, wNoise as vnoise } from './wildwood.js';
 
 // double-sided cards lit as the clump they belong to: three flips the normal on the back face, which turns every card
@@ -374,8 +374,10 @@ function createBoulders() {
     if (rm && rm[0] > groundMeshH(x, z) - 0.5) {
       // in fans and spills, not sprinkled: the field is sharper, and dense where it is on
       const hA = rm[1], talus = ss(0.27, 0.31, hA) * ss(0.46, 0.40, hA) * ss(0.5, 0.68, vnoise(x * 0.012 + 3, z * 0.012 + 3) * 0.6 + vnoise(x * 0.045, z * 0.045) * 0.4);
-      if (h1 < talus * 1.6) {
-        const e = 3, a = rainierMesh(x + e, z), b = rainierMesh(x, z + e);
+      const e = 3, a = rainierMesh(x + e, z), b = rainierMesh(x, z + e);
+      // and heaped along the foot of each cliff wall, what has fallen off it
+      const foot = a && b ? cliffFoot(x, z, rm[0], Math.hypot(a[0] - rm[0], b[0] - rm[0]) / e, hA) : 0;
+      if (h1 < talus * 1.6 + foot * 1.3) {
         if (a && b) {
           let gx = (a[0] - rm[0]) / e, gz = (b[0] - rm[0]) / e;
           // on the cliff patch's carved surface (cliffs.js), and none on its walls: scree rests on the benches

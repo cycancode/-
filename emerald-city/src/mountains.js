@@ -33,7 +33,7 @@ const mountainMat = () => new THREE.ShaderMaterial({
     // the head of one of world.js's cirques (along direction u from the summit, headwall at a0, half-width w0): 1 on its
     // back wall and the first stretch of its sides, 0 elsewhere
     float cirqueHead(vec2 rq, vec2 u, float a0, float w0){ u = normalize(u); float a = dot(rq, u), c = abs(rq.x * u.y - rq.y * u.x);
-      return smoothstep(a0 - 400.0, a0 - 150.0, a) * smoothstep(a0 + 900.0, a0 + 500.0, a) * smoothstep(w0 * 1.6 + 300.0, w0 * 1.1, c); }
+      return smoothstep(a0 - 400.0, a0 - 150.0, a) * smoothstep(a0 + 800.0, a0 + 400.0, a) * smoothstep(w0 * 1.15 + 150.0, w0 * 0.8, c); }
     vec3 crevSeg(float q, float sq){ float lid = floor(q); sq += hash21(vec2(lid, 1.7)) * 13.0; float sid = floor(sq), t = fract(sq);
       float lens = pow(max(sin(3.14159 * t), 0.0), 0.6);
       return vec3(step(0.4, hash21(vec2(lid, sid) + 5.3)) * smoothstep(0.0, 0.25, lens), lens, (hash21(vec2(sid, lid) + 9.1) - 0.5) * 0.24); }
@@ -209,7 +209,10 @@ const mountainMat = () => new THREE.ShaderMaterial({
       float couloir = smoothstep(0.55, 0.8, qn(vec2(arcM / 70.0, rr * 30.0)) * 0.7 + qn(vec2(arcM / 22.0, rr * 90.0)) * 0.3);
       // (only in the cirques' heads: the upper cone is that steep in places too, and bared all over it read as striped rock)
       float wallRock = smoothstep(0.26, 0.36, slope + (d2 - 0.5) * 0.08) * onR * (1.0 - 0.7 * couloir) * max(cirqueHead(rq, vec2(0.08, -1.0), 820.0, 560.0), cirqueHead(rq, vec2(-0.93, 0.37), 1100.0, 430.0));
-      snow *= 1.0 - wallRock * 0.9;
+      // and hanging glaciers: shelves of ice clinging to the wall in patches, ending in ice cliffs (Willis Wall is as
+      // much ice as rock seen from the city; bared whole it read as a dark hole in the mountain)
+      float hang = smoothstep(0.52, 0.68, qn(vec2(arcM / 260.0, rr * 70.0)) * 0.75 + qn(vec2(arcM / 70.0, rr * 200.0)) * 0.25);
+      snow *= 1.0 - wallRock * 0.9 * (1.0 - hang);
       // up close, snow only holds on the gentler micro-facets
       snow *= mix(1.0, smoothstep(0.66, 0.34, slopeD + (d2 - 0.5) * 0.22), nearK * 0.85 * (1.0 - 0.6 * glacK));
       // a real snow edge is sharp: drifted snow ends in a crisp, ragged line against the rock rather than thinning out.

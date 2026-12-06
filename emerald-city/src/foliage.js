@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MB, rng, lerp, smoothstep, splitInstanced } from './util.js';
-import { suburbFree, eastAt, lotFree, inBellevueCore } from './suburbs.js';
+import { suburbFree, canopyFree, eastAt, lotFree, inBellevueCore } from './suburbs.js';
 import { H, aveX, stZ, N_AVE, N_ST, inPark, inGrid, insideCollider, addTrunk, PARK, NEEDLE, SHOPS, WORLD_GLSL } from './world.js';
 import { createWildwood } from './wildwood.js';
 import { createFerns } from './ferns.js';
@@ -444,7 +444,7 @@ export function createTrees(yards) {
     if (side < 0.5) { x = lerp(835, 1750, Math.pow(R(), 1.5)); z = lerp(-1700, 2400, R()); }
     else if (side < 0.78) { x = lerp(-20, 1500, R()); z = lerp(-1010, -1900, Math.pow(R(), 1.4)); }
     else { x = lerp(-20, 1500, R()); z = lerp(1730, 2700, Math.pow(R(), 1.4)); }
-    if (H(x, z) < 2 || !suburbFree(x, z, H)) continue;
+    if (H(x, z) < 2 || !canopyFree(x, z, H)) continue;
     if (R() < 0.78) put(con, x, z, lerp(0.75, 1.5, R()), GR); else put(dec, x, z, lerp(1.0, 1.8, R()), leaf());
   }
   // the Magnolia bluff's crest: the park woods come right out to the edge, so a line of real trees stands along it
@@ -514,7 +514,8 @@ export function createCanopy() {
   const dec = [], con = [];
   for (let z = cz - maxR; z < cz + maxR; z += step) for (let x = cx - maxR; x < cx + maxR; x += step) {
     const px = x + (R() - 0.5) * step * 0.9, pz = z + (R() - 0.5) * step * 0.9;
-    if ((px - cx) ** 2 + (pz - cz) ** 2 > maxR * maxR || outD(px, pz) < 160) continue;
+    // (in to 60 m of the playable grid: further out it left a bare band of white roofs round the city from the air)
+    if ((px - cx) ** 2 + (pz - cz) ** 2 > maxR * maxR || outD(px, pz) < 60) continue;
     // canopy is patchy: leafy streets and ravines, then open blocks
     let dens = 0.22 + 0.75 * smoothstep(0.34, 0.62, vn(px * 0.004 + 3, pz * 0.004 + 3) * 0.6 + vn(px * 0.017, pz * 0.017) * 0.4);
     // the Magnolia headland is mostly park woodland (fir, maple and madrona right out to the bluff's edge), not a
@@ -522,7 +523,7 @@ export function createCanopy() {
     const mag = 1 - smoothstep(700, 1100, Math.hypot((px + 1500) / 0.75, pz + 2700));
     dens = Math.max(dens, mag * (0.55 + 0.4 * smoothstep(0.3, 0.5, vn(px * 0.006 + 51, pz * 0.006 + 51))));
     if (R() > dens) continue;
-    const y = H(px, pz); if (y < 2.5 || y > 330 || !suburbFree(px, pz, H)) continue;
+    const y = H(px, pz); if (y < 2.5 || y > 330 || !canopyFree(px, pz, H)) continue;
     (R() < 0.4 ? con : dec).push([px, y, pz, 1.0 + R() * 0.7]);
   }
   // the Eastside across the lake: its neighbourhoods sit under as much canopy as Seattle's, but it is only ever

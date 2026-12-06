@@ -248,6 +248,24 @@ export function lawnAt(x, z) {
   return bh < 0.10 ? 0.5 : hash21(gx + 23, gz + 23);
 }
 
+/** Where a yard tree may stand: like suburbFree, but the lot is kept clear only round the house that really stands on
+ *  it (its footprint and 2 m), not across the whole middle of the lot. With the old rule only a thin strip along the
+ *  lot lines was left, and from the air the neighbourhoods read as bare lawns dotted with white boxes. */
+export function canopyFree(x, z, H) {
+  if (suburbFree(x, z, H)) return true;
+  if (hamletD(x, z) < 75) return false;
+  const [wx, wz] = warp(x, z);
+  if (roadD(wx, wz) < 9.5 || indusAt(x, z) > 0.5) return false;
+  if (onDrive(wx, wz, 1.2)) return false;
+  const bh = hash21(Math.floor((wx + 50) / 100) + 17, Math.floor((wz - ST_Z0 + 60) / 120) + 17);
+  if (bh >= 0.10 && bh < 0.17) return false;                                   // car parks
+  const gx = Math.floor(wx / 20), gz = Math.floor((wz - 12) / 24);
+  if (bh < 0.10 || hash21(gx, gz) < 0.20) return true;                         // a park, or a lot with no house
+  const tx = (gx + 0.5) * 20, tz = (gz + 0.5) * 24 + 12, h22 = hash22(gx + 5, gz + 5);
+  const hx = (0.24 + 0.12 * h22[0]) * 20, hz = (0.22 + 0.12 * h22[1]) * 24;
+  return !(Math.abs(wx - tx) < hx + 2.0 && Math.abs(wz - tz) < hz + 2.0);
+}
+
 const placementMemo = new Map();
 export function suburbPlacements(maxR = 4200) {
   if (!placementMemo.has(maxR)) placementMemo.set(maxR, placeSuburbs(maxR));

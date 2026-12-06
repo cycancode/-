@@ -8479,8 +8479,8 @@ bool gPaved(vec2 p){
         // the lens: frosted glass, lit sodium-warm at night
         c = vec3(0.55, 0.55, 0.52); roughnessFactor = 0.3;
         // (the light that carries far is the round glow sprite below: boosting the lens itself with distance, to keep a
-        // sub-pixel lens bright, made one pixel so hot that bloom spread it into a square box round every lamp)
-        totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * 9.0 * uNight * (1.0 + min(length(cameraPosition - vWPos), 60.0) / 35.0);
+        // sub-pixel lens bright, made one pixel so hot that bloom spread it into a square box round every lamp; even capped at 60 m it showed)
+        totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * 9.0 * uNight;
       }
       diffuseColor.rgb = c;
       gAmbOcc = 0.9; gEnvOcc = 0.5;`,key:"sublamp"}),n=new fe(eV(),e,r.length),f=new it,s=new qe,a=new k,i=new k(1,1,1),o=new k(0,1,0);return r.forEach((v,l)=>n.setMatrixAt(l,f.compose(a.set(v.x,v.y,v.z),s.setFromAxisAngle(o,v.rot),i))),n.castShadow=!0,n.receiveShadow=!0,t.userData.cullDist=700,t.add(...Qe(n,300)),t.add(uf(r.map(v=>({p:[v.x+Math.cos(v.rot)*4.5,v.y+8.5,v.z-Math.sin(v.rot)*4.5],c:[5,3.4,1.8],s:1.5})))),t}var nV={rimR:20.53,rimY:152.12,haloR:21.03,haloY:151.85,roofY:162.6,crowY:172.2,tipY:184,railR:2.6,railAz:[Math.PI*5/6,Math.PI*3/2,Math.PI/6],travel:[1,147.5],cabYaw:0,deckR:16.3};function fV(r){let t=tr(Qn.needle),e=nV,n=new kt,f={uBaseY:{value:r}},s=`

@@ -88,8 +88,8 @@ export function createSubLamps() {
         // the lens: frosted glass, lit sodium-warm at night
         c = vec3(0.55, 0.55, 0.52); roughnessFactor = 0.3;
         // (the light that carries far is the round glow sprite below: boosting the lens itself with distance, to keep a
-        // sub-pixel lens bright, made one pixel so hot that bloom spread it into a square box round every lamp)
-        totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * 9.0 * uNight * (1.0 + min(length(cameraPosition - vWPos), 60.0) / 35.0);
+        // sub-pixel lens bright, made one pixel so hot that bloom spread it into a square box round every lamp; even capped at 60 m it showed)
+        totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * 9.0 * uNight;
       }
       diffuseColor.rgb = c;
       gAmbOcc = 0.9; gEnvOcc = 0.5;`,

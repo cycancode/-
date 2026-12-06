@@ -87,13 +87,17 @@ export function lotFree(x, z) {
 // clearing cut from the forest. The rule is shared with the ground shader (ground.js, rural block), which paints
 // the clearing and the streets; the houses are built here. One candidate per 1800 m cell.
 const HAM = 1800;
+const urbanD = (x, z) => sstep(5600, 2300, Math.hypot(x - 400, z - 500) + 1500 * (fbm3(x * 0.0006 + 5, z * 0.0006 + 5) - 0.5));
 export function hamletOf(cx, cz) {
   if (hash21(cx + 501, cz + 501) >= 0.35) return null;
   const x = (cx + 0.5 + (hash21(cx + 503, cz + 503) - 0.5) * 0.4) * HAM, z = (cz + 0.5 + (hash21(cx + 509, cz + 509) - 0.5) * 0.4) * HAM;
   if (Math.hypot(x - 400, z - 500) < 4300 || Math.hypot(x - 7000, (z - 700) * 0.5) < 4200) return null;
   if (fbm3(x * 0.0019 + 70, z * 0.0019 + 70) < 0.27) return null;
-  const a = hash21(cx + 521, cz + 521) * Math.PI;
-  return { x, z, dx: Math.cos(a), dz: Math.sin(a), a, L: 200 + 160 * hash21(cx + 523, cz + 523) };
+  const a = hash21(cx + 521, cz + 521) * Math.PI, L = 200 + 160 * hash21(cx + 523, cz + 523), dx = Math.cos(a), dz = Math.sin(a);
+  // only out in the true country, where the ground shader paints the clearing and the streets (its rural factor):
+  // in the suburban fringe it painted nothing, and the houses stood in a bare field with no street to face
+  if (Math.max(urbanD(x, z), urbanD(x + dx * L, z + dz * L), urbanD(x - dx * L, z - dz * L)) > 0.02) return null;
+  return { x, z, dx, dz, a, L };
 }
 /** JS twin of HAMLET_GLSL's painted ground: is (x, z) in a hamlet's clearing, on its country road out of town or on
  *  the log landing at the road's end (with a few metres' margin, for the trees that must keep off them)? */
@@ -129,6 +133,12 @@ float hamletMask(vec2 p, out float street, out float outRoad, out float outGrave
   if (fbm3(cen * 0.0019 + 70.0) < 0.27) return 0.0;
   float a = hash21(tc + 521.0) * 3.14159265, L = 200.0 + 160.0 * hash21(tc + 523.0);
   vec2 dir = vec2(cos(a), sin(a)), d = p - cen;
+  // (suburbs.js hamletOf: only where the land is rural at its centre and both ends of its main street)
+  vec2 q0 = cen, q1 = cen + dir * L, q2 = cen - dir * L;
+  float uD = max(smoothstep(5600.0, 2300.0, length(q0 - vec2(400.0, 500.0)) + 1500.0 * (fbm3(q0 * 0.0006 + 5.0) - 0.5)),
+             max(smoothstep(5600.0, 2300.0, length(q1 - vec2(400.0, 500.0)) + 1500.0 * (fbm3(q1 * 0.0006 + 5.0) - 0.5)),
+                 smoothstep(5600.0, 2300.0, length(q2 - vec2(400.0, 500.0)) + 1500.0 * (fbm3(q2 * 0.0006 + 5.0) - 0.5))));
+  if (uD > 0.02) return 0.0;
   float al = dot(d, dir), ac = dot(d, vec2(-dir.y, dir.x));
   float dS = length(vec2(al - clamp(al, -L, L), ac));
   float mpx = fwidth(p.x) + fwidth(p.y) + 1e-3;

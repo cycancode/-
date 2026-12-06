@@ -223,8 +223,12 @@ export function rainierHeight(px, pz) {
   const iceCap = 1 - 0.85 * iceK;
   h += (ridged(px * 0.0034 + 3, pz * 0.0034 + 8, 3) - 0.5) * 0.034 * flank * iceCap;
   h += (ridged(px * 0.011 + 1, pz * 0.011 + 5, 2) - 0.5) * 0.014 * flank * iceCap;
-  const dc = Math.hypot(px, pz), dw = Math.hypot(px + 330, pz - 120);
-  h += -0.013 * Math.exp(-((dc / 150) ** 2)) + 0.007 * Math.exp(-(((dc - 215) / 75) ** 2)) - 0.008 * Math.exp(-((dw / 110) ** 2));
+  // the twin summit craters, where the mountain shader draws them (mountains.js c1, c2): snow-filled bowls a few tens of
+  // metres deep inside raised rims. (They were 20-35 m dips, half of them off to one side of the drawn rims, and the
+  // summit read as a smooth dome)
+  const c1 = Math.hypot(px + 60, pz - 40), c2 = Math.hypot(px - 230, pz + 150);
+  h += -0.020 * Math.exp(-((c1 / 170) ** 2)) + 0.012 * Math.exp(-(((c1 - 235) / 60) ** 2));
+  h += -0.015 * Math.exp(-((c2 / 110) ** 2)) + 0.009 * Math.exp(-(((c2 - 155) / 45) ** 2)) * (1 - Math.exp(-((c1 / 200) ** 2)));
   // cirques: the cone is not turned on a lathe. Glaciers have bitten great amphitheatres out of its flanks, each walled
   // at its head by a cliff hundreds of metres high (Willis Wall on the north face, toward the city; Sunset Amphitheater
   // on the west), floored with ice that pours out through the gap. Each is a trough along a direction from the summit:

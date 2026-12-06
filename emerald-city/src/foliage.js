@@ -565,6 +565,7 @@ export function createCanopy() {
   const wild = createWildwood(crownMaterial, { ball, cone, ballE, coneE }); g.add(wild);
   const ferns = createFerns(); g.add(ferns);
   const lawn = createLawn(); g.add(lawn);
+  g.userData.setDetail = (name) => lawn.userData.setDetail(name);
   const AUT = [[0.24, 0.13, 0.04], [0.25, 0.08, 0.04], [0.2, 0.19, 0.06]];
   const TINT = [[1.9, 1.25, 0.55], [2.2, 0.75, 0.45], [1.7, 1.6, 0.6]];
   const swap = [], byKey = new Map(), keyOf = (x, z) => Math.round(x * 4) * 131071 + Math.round(z * 4);

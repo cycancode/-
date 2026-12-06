@@ -55,15 +55,18 @@ function tileGeometry() {
 }
 
 export function createLawn() {
-  const CAP = 1800;
+  const CAP = 2300;
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 });
+  // how far out the blades reach and how many of each tile's blades are drawn: set from the quality preset
+  const uLawnR = { value: R };
   patch(mat, {
-    vertPars: 'attribute float aTip;',
+    uniforms: { uLawnR },
+    vertPars: 'attribute float aTip; uniform float uLawnR;',
     // shrink into the painted turf with distance (per vertex, so a tile fades across itself), and sway the tips
     vertBegin: `{
       vec4 wq = modelMatrix * instanceMatrix * vec4(position.x, 0.0, position.z, 1.0);
       float fd = length(wq.xyz - cameraPosition);
-      float k = smoothstep(${R.toFixed(1)}, ${(R * 0.5).toFixed(1)}, fd);
+      float k = smoothstep(uLawnR, uLawnR * 0.5, fd);
       transformed.y *= k;
       transformed.xz = mix(position.xz, transformed.xz, k);
       float gust = sin(uTime * 1.7 + wq.x * 0.45 + wq.z * 0.3) * 0.6 + sin(uTime * 3.1 + wq.x * 1.3 - wq.z * 0.9) * 0.4;
@@ -100,8 +103,16 @@ export function createLawn() {
     return out;
   }
   const m4 = new THREE.Matrix4(), col = new THREE.Color();
-  let lastX = 1e9, lastZ = 1e9, acc = 1;
+  let lastX = 1e9, lastZ = 1e9, acc = 1, rad = R;
+  const DETAIL = { Ultra: [26, 1], High: [22, 1], Medium: [16, 0.75], Low: [0, 0] };
+  im.userData.setDetail = (name) => {
+    const [r, f] = DETAIL[name] || DETAIL.High;
+    rad = r; uLawnR.value = Math.max(r, 1); im.visible = r > 0;
+    im.geometry.setDrawRange(0, Math.round(BLADES * f) * 3);
+    lastX = 1e9;
+  };
   im.userData.update = (cam, dt = 0.016) => {
+    if (!im.visible) return;
     acc += dt; if (acc < 0.15) return; acc = 0;
     if (Math.abs(cam.x - lastX) < 0.8 && Math.abs(cam.z - lastZ) < 0.8) return;
     lastX = cam.x; lastZ = cam.z;
@@ -111,8 +122,8 @@ export function createLawn() {
     if (hy < 40) {
       const ci = Math.floor(cam.x), cj = Math.floor(cam.z);
       const list = [];
-      for (let j = cj - R; j <= cj + R; j++) for (let i = ci - R; i <= ci + R; i++) {
-        const d2 = (i + 0.5 - cam.x) ** 2 + (j + 0.5 - cam.z) ** 2; if (d2 > R * R) continue;
+      for (let j = cj - rad; j <= cj + rad; j++) for (let i = ci - rad; i <= ci + rad; i++) {
+        const d2 = (i + 0.5 - cam.x) ** 2 + (j + 0.5 - cam.z) ** 2; if (d2 > rad * rad) continue;
         const t = tile(i, j); if (t) list.push([d2, t]);
       }
       list.sort((a, b) => a[0] - b[0]);

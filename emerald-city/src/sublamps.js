@@ -7,6 +7,7 @@ import { H } from './world.js';
 import { patch } from './atmosphere.js';
 import { MB, splitInstanced } from './util.js';
 import { groundMeshH } from './ground.js';
+import { makeGlows } from './props.js';
 import { nearBridge } from './bridges.js';
 import { subWarp, subHash21, subFbm3, subStep, subInGrid, bellevueR } from './suburbs.js';
 
@@ -86,7 +87,9 @@ export function createSubLamps() {
       } else {
         // the lens: frosted glass, lit sodium-warm at night
         c = vec3(0.55, 0.55, 0.52); roughnessFactor = 0.3;
-        totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * 9.0 * uNight * (1.0 + length(cameraPosition - vWPos) / 35.0);   // far off the lens is under a pixel: keep its light
+        // (the light that carries far is the round glow sprite below: boosting the lens itself with distance, to keep a
+        // sub-pixel lens bright, made one pixel so hot that bloom spread it into a square box round every lamp)
+        totalEmissiveRadiance += vec3(1.0, 0.72, 0.42) * 9.0 * uNight * (1.0 + min(length(cameraPosition - vWPos), 60.0) / 35.0);
       }
       diffuseColor.rgb = c;
       gAmbOcc = 0.9; gEnvOcc = 0.5;`,
@@ -98,5 +101,7 @@ export function createSubLamps() {
   im.castShadow = true; im.receiveShadow = true;
   group.userData.cullDist = 700;
   group.add(...splitInstanced(im, 300));
+  // each lens's light as seen from afar: the same additive glow as the city's street lights
+  group.add(makeGlows(list.map((l) => ({ p: [l.x + Math.cos(l.rot) * 4.5, l.y + 8.5, l.z - Math.sin(l.rot) * 4.5], c: [5.0, 3.4, 1.8], s: 1.5 }))));
   return group;
 }
